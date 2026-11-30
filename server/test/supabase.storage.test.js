@@ -287,6 +287,45 @@ test('a new Firebase account is keyed by its UID, never adopted by email', async
   await fs.rm(dataDir, { recursive: true, force: true });
 });
 
+test('a verified Firebase sign-in binds a password-era row for the same address', async () => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'learnsphere-firebase-bind-'));
+  const store = await createStore({ dataDir, logger: null });
+
+  // A row created before Firebase became the identity provider: same address,
+  // no firebaseUid, and material already stored under its account id. The
+  // database has a unique index on the email column, so a second row for this
+  // address cannot be inserted - it has to be bound instead.
+  const legacy = await store.createUserRecord({
+    email: 'owner@example.com',
+    emailKey: 'owner@example.com',
+    displayName: 'Owner',
+    passwordHash: 'scrypt',
+  });
+  await store.createMaterial({
+    learnerId: legacy.id,
+    name: 'notes.md',
+    sizeBytes: 12,
+    kind: 'text',
+    ext: '.md',
+    hash: 'hash-1',
+  });
+
+  const bound = await store.upsertFirebaseUser({
+    uid: 'firebase-uid-bound',
+    email: 'OWNER@example.com',
+    emailVerified: true,
+  });
+
+  assert.equal(bound.id, legacy.id, 'the existing account is reused, not duplicated');
+  assert.equal(bound.firebaseUid, 'firebase-uid-bound');
+  assert.equal(bound.authProvider, 'firebase');
+  assert.equal(bound.emailVerified, true);
+  assert.equal((await store.users.read()).length, 1, 'no second row for the same address');
+  assert.equal((await store.listMaterials(legacy.id)).length, 1, 'its material still belongs to it');
+
+  await fs.rm(dataDir, { recursive: true, force: true });
+});
+
 test('PostgREST filters carry exactly one eq. prefix', async () => {
   const urls = [];
   const fetchImpl = async (url) => {

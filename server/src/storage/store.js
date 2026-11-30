@@ -221,10 +221,12 @@ export async function createStore({ dataDir, logger, adapters = null }) {
     /**
      * Bind a verified Firebase identity to an account row.
      *
-     * An account row is found by `firebaseUid` only, and a brand-new account is
-     * keyed by the Firebase UID directly. There is no email-based adoption of an
-     * older row: every account belongs to the Firebase identity that signed up
-     * for it, so its materials, quizzes and progress are that identity's own.
+     * An account row is found by `firebaseUid` first, and a brand-new account is
+     * keyed by the Firebase UID directly. The one exception is a row written
+     * before Firebase became the identity provider: it carries the same address
+     * but no `firebaseUid`, and the unique index on the email column means a
+     * second row for that address cannot exist. That row is bound to the verified
+     * identity, which is also what keeps the material already stored under it.
      */
     async upsertFirebaseUser({ uid, email, displayName, emailVerified = false }) {
       if (typeof uid !== 'string' || uid.length === 0) throw AppError.badRequest('A verified Firebase uid is required.');
@@ -234,9 +236,9 @@ export async function createStore({ dataDir, logger, adapters = null }) {
       // Fast path: this identity is already bound exactly as the token says, so
       // there is nothing to write. Without it every authenticated API request
       // would rewrite the account row (a whole-collection read plus a write).
-      // Accounts are keyed by the Firebase UID only. There is no email-based
-      // adoption of a pre-existing row: every account in this deployment is
-      // created by its own Firebase sign-up.
+      // Accounts are keyed by the Firebase UID. A password-era row with the same
+      // address is adopted by the update below: the address was proved by the
+      // verified token, and a second row for it cannot be inserted anyway.
       const known = await users.read();
       const bound = known.find((u) => u.firebaseUid === uid) ?? null;
       if (
@@ -250,6 +252,12 @@ export async function createStore({ dataDir, logger, adapters = null }) {
       }
       await users.update((list) => {
         let idx = list.findIndex((u) => u.firebaseUid === uid);
+        if (idx === -1 && emailKey && emailVerified === true) {
+          // Password-era row for the same verified address (see the note above).
+          idx = list.findIndex(
+            (u) => !u.firebaseUid && String(u.emailKey ?? '').toLowerCase() === emailKey,
+          );
+        }
         const stamp = nowIso();
         if (idx === -1) {
           record = {
