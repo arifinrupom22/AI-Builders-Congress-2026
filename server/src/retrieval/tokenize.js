@@ -219,6 +219,13 @@ export const BANGLISH_MIN_RATIO = 0.2;
  */
 export function detectQuestionLanguage(text) {
   if (detectLanguage(text) === 'bn') return 'bn';
+  // A Bangla question usually carries English technical terms: "photosynthesis
+  // \u0995\u09c0?", "DNA \u0995\u09c0\u09ad\u09be\u09ac\u09c7 \u0995\u09be\u099c \u0995\u09b0\u09c7?", "AI \u098f\u0996\u09a8 \u0995\u09c7\u09a8 \u098f\u09a4 \u09b2\u09cb\u0995\u09aa\u09cd\u09b0\u09bf\u09af\u09bc?". The Bangla letters
+  // are a small share of the sentence, so the ratio test alone called these
+  // English and answered them in English. Any Bangla script at all means the
+  // student is writing Bangla.
+  const banglaLetters = (String(text ?? '').match(/[\u0980-\u09FF]/g) ?? []).length;
+  if (banglaLetters >= 2) return 'bn';
   const tokens = tokenize(text);
   if (tokens.length === 0) return 'en';
   let hits = 0;

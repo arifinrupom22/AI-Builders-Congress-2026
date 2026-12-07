@@ -208,7 +208,7 @@ const SMALL_TALK_RULES = [
  * settled current fact.
  */
 const TIME_SENSITIVE_RE =
-  /(?:\b(?:today|tonight|yesterday|this (?:week|month|year)|right now|currently|current (?:prime minister|president|government|minister|chief|situation|lockdown|news)|latest|breaking|recent(?:ly)?|news|lockdown|curfew|election|prime minister|chief adviser|president|government|minister|stock market|weather|exchange rate|price of|pm)\b|ki chole|\b20(?:2[4-9]|3[0-9])\b|\b(?:ekhon|akhon|aj|ajke|ajk|ei somoy|ei muchhurte|khobor|notun|sorkar|prodhan ?montri|prodhanmontri|nirbachon|lockdown|curfew|bandho|bondho|dam|abar)\b)/i;
+  /(?:\b(?:today|tonight|yesterday|this (?:week|month|year)|right now|currently|current (?:prime minister|president|government|minister|chief|situation|lockdown|news)|latest|newest|breaking|recent(?:ly)?|nowadays|at present|these days|news|lockdown|curfew|election|prime minister|chief adviser|president|government|minister|stock market|weather|exchange rate|price of|pm|ceo|coach|captain|winner)\b|\bwho (?:is|are) the (?:current )?(?:pm|prime minister|president|ceo|head|leader|champion)\b|\bhow much (?:is|are|does)\b|\bwhat(?:'s| is) the (?:price|cost|rate|score|result)\b|ki chole|\b20(?:2[4-9]|3[0-9])\b|\b(?:ekhon|akhon|aj|ajke|ajk|ei somoy|ei muchhurte|khobor|notun|sorkar|prodhan ?montri|prodhanmontri|nirbachon|lockdown|curfew|bandho|bondho|dam|abar|khobor|notun)\b)/i;
 
 /**
  * The same test for Bangla script.
@@ -219,7 +219,7 @@ const TIME_SENSITIVE_RE =
  * These substrings are the Bangla words that make a question current.
  */
 const TIME_SENSITIVE_BANGLA_RE =
-  /(?:\u0986\u099c|\u0986\u099c\u0995\u09c7|\u098f\u0996\u09a8|\u09ac\u09b0\u09cd\u09a4\u09ae\u09be\u09a8|\u09b8\u09be\u09ae\u09cd\u09aa\u09cd\u09b0\u09a4\u09bf\u0995|\u0996\u09ac\u09b0|\u09b8\u09b0\u0995\u09be\u09b0|\u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0|\u09a8\u09bf\u09b0\u09cd\u09ac\u09be\u099a\u09a8|\u09b2\u0995\u09a1\u09be\u0989\u09a8|\u0995\u09be\u09b0\u09ab\u09bf\u0989|\u09a6\u09be\u09ae|\u0986\u09ac\u09b9\u09be\u0993\u09af\u09bc\u09be|\u099a\u09b2\u09a4\u09bf)/;
+  /(?:\u0986\u099c|\u0986\u099c\u0995\u09c7|\u098f\u0996\u09a8|\u09ac\u09b0\u09cd\u09a4\u09ae\u09be\u09a8|\u09ac\u09b0\u09cd\u09a4\u09ae\u09be\u09a8\u09c7|\u09b8\u09be\u09ae\u09cd\u09aa\u09cd\u09b0\u09a4\u09bf\u0995|\u09b8\u09b0\u09cd\u09ac\u09b6\u09c7\u09b7|\u09a8\u09a4\u09c1\u09a8|\u0996\u09ac\u09b0|\u09b8\u09b0\u0995\u09be\u09b0|\u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0|\u09b0\u09be\u09b7\u09cd\u099f\u09cd\u09b0\u09aa\u09a4\u09bf|\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0|\u09a8\u09bf\u09b0\u09cd\u09ac\u09be\u099a\u09a8|\u09b2\u0995\u09a1\u09be\u0989\u09a8|\u0995\u09be\u09b0\u09ab\u09bf\u0989|\u09a6\u09be\u09ae|\u0995\u09a4 \u099f\u09be\u0995\u09be|\u09ab\u09b2\u09be\u09ab\u09b2|\u09ae\u09cd\u09af\u09be\u099a|\u0986\u09ac\u09b9\u09be\u0993\u09af\u09bc\u09be|\u099a\u09b2\u09a4\u09bf)/;
 
 /**
  * @param {string} question

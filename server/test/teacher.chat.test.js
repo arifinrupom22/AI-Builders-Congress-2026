@@ -18,6 +18,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTeacher } from '../src/ai/teacher.js';
 import { detectSmallTalk, isFollowUp, isTimeSensitive } from '../src/ai/instructions.js';
+import { detectQuestionLanguage } from '../src/retrieval/tokenize.js';
 import {
   GENERAL_SYSTEM_PROMPT,
   buildChatFallback,
@@ -347,4 +348,41 @@ test('the general-knowledge prompt no longer asks for a disclaimer opening', () 
   assert.doesNotMatch(GENERAL_SYSTEM_PROMPT, /Open with one short, calm line/);
   assert.match(GENERAL_SYSTEM_PROMPT, /Do not open with a disclaimer/);
   assert.match(GENERAL_SYSTEM_PROMPT, /Never invent a citation/);
+});
+
+test('a Bangla question stays Bangla even when its technical terms are English', () => {
+  const bangla = [
+    'photosynthesis \u0995\u09c0?',
+    'DNA \u0995\u09c0\u09ad\u09be\u09ac\u09c7 \u0995\u09be\u099c \u0995\u09b0\u09c7?',
+    'AI \u098f\u0996\u09a8 \u0995\u09c7\u09a8 \u098f\u09a4 \u09b2\u09cb\u0995\u09aa\u09cd\u09b0\u09bf\u09af\u09bc?',
+    '\u0995\u09cd\u09b2\u09be\u0989\u099f \u0995\u09ae\u09cd\u09aa\u09cd\u09af\u09c1\u099f\u09bf\u0982 \u0995\u09c0?',
+  ];
+  for (const question of bangla) {
+    assert.equal(detectQuestionLanguage(question), 'bn', `${question} is a Bangla question`);
+  }
+  // English stays English.
+  assert.equal(detectQuestionLanguage('What is photosynthesis?'), 'en');
+  assert.equal(detectQuestionLanguage('Explain cloud computing in simple words'), 'en');
+});
+
+test('the answer language instruction follows the question', () => {
+  const bangla = buildAnswerMessages({
+    question: 'photosynthesis \u0995\u09c0?',
+    passages: [{ id: 'S1', documentName: 'a.pdf', pageNumber: 1, text: passage.text }],
+    mode: 'simple',
+    length: 'standard',
+    language: 'bn',
+    banglish: false,
+  });
+  assert.match(bangla[1].content, /Answer language: Bangla/);
+
+  const english = buildAnswerMessages({
+    question: 'what is photosynthesis?',
+    passages: [{ id: 'S1', documentName: 'a.pdf', pageNumber: 1, text: passage.text }],
+    mode: 'simple',
+    length: 'standard',
+    language: 'en',
+    banglish: false,
+  });
+  assert.match(english[1].content, /Answer language: English/);
 });

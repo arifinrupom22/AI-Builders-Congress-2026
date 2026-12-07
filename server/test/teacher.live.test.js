@@ -306,3 +306,48 @@ test('the live block is empty when there is nothing live to show', () => {
   assert.equal(buildLiveWebBlock(null), '');
   assert.equal(buildLiveWebBlock({ results: [] }), '');
 });
+
+test('a Bangla question matches an inflected headline word', async () => {
+  // Bangla inflects nouns: the question asks about "সোনার দাম" and the
+  // headline says "সোনা দাম". Requiring the exact word dropped every real
+  // headline for a Bangla question, so the lookup reported no results.
+  const xml = `<rss><channel><item><title>\u09b8\u09cb\u09a8\u09be \u09a6\u09be\u09ae \u0986\u099c \u09ac\u09be\u09dc\u09b2\u09cb</title><link>https://example.com/gold</link><pubDate>Sun, 07 Dec 2026 06:00:00 GMT</pubDate><source>Prothom Alo</source><description>\u09ac\u09be\u099c\u09be\u09b0\u09c7 \u09b8\u09cb\u09a8\u09be\u09b0 \u09a6\u09be\u09ae \u09ac\u09c7\u09dc\u09c7\u099b\u09c7\u0964</description></item></channel></rss>`;
+  const live = createLiveWeb({
+    config: { live: { enabled: true, timeoutMs: 1000, maxResults: 4 } },
+    logger: { info() {}, warn() {} },
+    fetchImpl: async (url) => {
+      if (url.includes('news.google.com')) return { ok: true, text: async () => xml };
+      return { ok: true, json: async () => ({ query: { search: [] } }) };
+    },
+  });
+
+  const result = await live.search({ query: '\u0986\u099c \u09b8\u09cb\u09a8\u09be\u09b0 \u09a6\u09be\u09ae \u0995\u09a4?', timeSensitive: true });
+  assert.equal(result.used, true);
+  assert.equal(result.results.length, 1);
+  assert.match(result.results[0].title, /\u09b8\u09cb\u09a8\u09be/);
+});
+
+test('a Bangla question with an English topic falls back to the English edition', async () => {
+  // "photosynthesis \u0995\u09c0?" asks in Bangla about an English term, and the
+  // Bangla Wikipedia has no article for it. The English edition is the useful
+  // second try, not a dead end.
+  const live = createLiveWeb({
+    config: { live: { enabled: true, timeoutMs: 1000, maxResults: 4 } },
+    logger: { info() {}, warn() {} },
+    fetchImpl: async (url) => {
+      if (url.includes('news.google.com')) return { ok: true, text: async () => '<rss><channel></channel></rss>' };
+      if (url.includes('bn.wikipedia.org')) return { ok: true, json: async () => ({ query: { search: [] } }) };
+      return {
+        ok: true,
+        json: async () => ({
+          query: { search: [{ title: 'Photosynthesis', snippet: 'Process used by plants to make food from light' }] },
+        }),
+      };
+    },
+  });
+
+  const result = await live.search({ query: 'photosynthesis \u0995\u09c0?', timeSensitive: false });
+  assert.equal(result.used, true);
+  assert.match(result.results[0].title, /Photosynthesis/);
+  assert.match(result.results[0].url, /en\.wikipedia\.org/);
+});

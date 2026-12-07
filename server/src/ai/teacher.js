@@ -35,7 +35,15 @@ import {
   findUnsupportedQuotes,
   clampAnswer,
 } from './grounding.js';
-import { buildDemoAnswer, buildInsufficientAnswer, buildNoMaterialsAnswer } from './demoTeacher.js';
+import {
+  buildAiBusyAnswer,
+  buildDemoAnswer,
+  buildInsufficientAnswer,
+  buildNoMaterialsAnswer,
+} from './demoTeacher.js';
+
+/** Marker returned when a configured provider failed, as distinct from none. */
+const AI_UNAVAILABLE = { aiUnavailable: true };
 import {
   IDENTITY_RETRY_DIRECTIVE,
   findIdentityClaims,
@@ -418,6 +426,9 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       // Best effort by design: no results simply keeps the honest caveat.
       let live = null;
       if (liveWeb) {
+        // A current-state question should never be answered from the model's
+        // memory when live sources can settle it.
+        if (timeSensitive) logger.info('current question, checking live sources', { learnerId });
         try {
           live = await liveWeb.search({ query: askedQuestion, language, timeSensitive });
         } catch (err) {
@@ -447,7 +458,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
           code: err.code ?? 'ai_provider_error',
           message: err.message,
         });
-        return null;
+        return AI_UNAVAILABLE;
       }
 
       logger.info('general answer generated', {
@@ -491,9 +502,32 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       };
     }
 
+    // A provider that is configured but unreachable must not be reported as an
+    // empty library: the student asked a topic question, not a material one.
+    function unavailableAnswer() {
+      return {
+        answer: buildAiBusyAnswer({ language }),
+        kind: 'ai_unavailable',
+        generationMode: 'demo',
+        provider: providerInfo,
+        fallback: null,
+        citations: [],
+        warnings: [
+          {
+            code: 'ai_unavailable',
+            message: 'The AI service did not answer this request, so nothing was generated from it.',
+          },
+        ],
+        unsupportedQuotes: [],
+        retrieval: baseRetrieval,
+        provenance: 'The AI provider returned an error, so no model answer was produced.',
+      };
+    }
+
     // --- nothing uploaded yet -------------------------------------------------
     if (!search.hasMaterials) {
       const general = await generateGeneral([]);
+      if (general === AI_UNAVAILABLE) return unavailableAnswer();
       if (general) return general;
       return {
         answer: buildNoMaterialsAnswer({ language }),
@@ -515,6 +549,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       const owned = await retrieval.allPassages(learnerId, materialIds);
       const availableTopics = uniqueTopics(owned);
       const general = await generateGeneral(availableTopics);
+      if (general === AI_UNAVAILABLE) return unavailableAnswer();
       if (general) return general;
       return {
         answer: buildInsufficientAnswer({

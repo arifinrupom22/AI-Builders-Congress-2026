@@ -266,4 +266,23 @@ export function buildNoMaterialsAnswer({ language }) {
   ].join('\n');
 }
 
+/**
+ * Honest message when the AI provider itself failed.
+ *
+ * Without this the student got the empty-library message for a topical question
+ * ("আজ সোনার দাম কত?" answered with "upload a PDF"), which reads as a broken
+ * answer rather than a busy service. The question was not the problem.
+ */
+export function buildAiBusyAnswer({ language }) {
+  const bn = language === 'bn';
+  return [
+    `**${bn ? 'এই মুহূর্তে উত্তর দেওয়া যাচ্ছে না' : 'The AI teacher cannot answer right now'}**`,
+    bn
+      ? 'AI সেবাটি এখন ব্যস্ত অথবা হারের সীমা ছাড়িয়ে গেছে, তাই কোনো উত্তর তৈরি হয়নি। কয়েক সেকেন্ড অপেক্ষা করে একই প্রশ্নটি আবার পাঠাও।'
+      : 'The AI service is busy or over its rate limit, so no answer was generated. Wait a few seconds and send the same question again.',
+    '',
+    `_${bn ? 'তোমার প্রশ্নটি হারায়নি, শুধু উত্তরটি তৈরি হয়নি।' : 'Your question was received; only the answer failed to generate.'}_`,
+  ].join('\n');
+}
+
 export default buildDemoAnswer;

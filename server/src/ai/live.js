@@ -143,9 +143,12 @@ const QUERY_NOISE = new Set([
   'me', 'about', 'what', 'which', 'who', 'whom', 'is', 'are', 'was', 'were', 'the',
   'of', 'in', 'on', 'at', 'to', 'for', 'and', 'or', 'a', 'an', 'do', 'does', 'did',
   'explain', 'describe', 'say', 'give', 'now', 'today', 'current', 'currently',
+  'how', 'much', 'many', 'cost',
   'কি', 'কী', 'কেন', 'কিভাবে', 'কীভাবে', 'বলো', 'বলেন', 'দাও', 'দিন', 'করো', 'করে',
   'কর্তে', 'করব', 'হচ্ছে', 'হয়েছে', 'আছে', 'এখন', 'আজ', 'তাহলে', 'এটা', 'ওটা', 'এর',
   'আমার', 'আমাকে', 'আমাদের', 'আপনি', 'তুমি', 'এবং', 'বা', 'একটা', 'একটি', 'কোন',
+  'কত', 'কতটা', 'কতো', 'কতজন', 'কখন', 'কোথায়', 'সহজ', 'সহজে', 'বুঝাও', 'বুঝিয়ে',
+  'একটু', 'জানতে', 'চাই', 'বলুন', 'হয়', 'যায়', 'দিকে', 'সম্পর্কে',
 ]);
 
 /** Search terms a real headline should share with the question. */
@@ -170,15 +173,35 @@ function relevanceTerms(query) {
   return String(query ?? '')
     .toLowerCase()
     .split(/\s+/)
-    .map((word) => word.replace(/[^\p{L}\p{N}]/gu, ''))
+    // \p{M} keeps Bangla vowel signs: without it "সোনার" became the
+    // consonant skeleton "সনর", which matched no headline at all.
+    .map((word) => word.replace(/[^\p{L}\p{N}\p{M}]/gu, ''))
     .filter((word) => word.length >= 3);
+}
+
+/**
+ * The forms of one question word that a headline may use.
+ *
+ * Bangla inflects nouns, so "সোনার দাম" never matches a headline that says
+ * "সোনা দাম বাড়লো" and the relevance filter threw away every real headline for
+ * a Bangla question. The case suffixes are stripped so the stem matches, and a
+ * long word is also compared on its first four characters.
+ */
+function termStems(term) {
+  const stems = new Set([term]);
+  if (/[\u0980-\u09FF]/.test(term)) {
+    const stripped = term.replace(/(?:য়ের|ের|গুলো|গুলি|টার|টি|টা|কে|তে|তেই|য়ে|য়|ে|র)$/u, '');
+    if (stripped.length >= 2) stems.add(stripped);
+    if (term.length >= 5) stems.add(term.slice(0, 4));
+  }
+  return [...stems];
 }
 
 /** A result that shares no term with the question is noise, not context. */
 function isRelevant(result, terms) {
   if (terms.length === 0) return true;
   const haystack = `${result.title ?? ''} ${result.snippet ?? ''}`.toLowerCase();
-  return terms.some((term) => haystack.includes(term));
+  return terms.some((term) => termStems(term).some((stem) => haystack.includes(stem)));
 }
 
 /**
@@ -301,7 +324,13 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
       // News headlines settle "what is happening now"; Wikipedia settles "what
       // is this". A current-affairs question needs both, so they run together
       // rather than adding two round trips to the answer time.
-      const lookup = async (query) => {
+      // A Bangla question often names its topic in English ("photosynthesis
+      // \u0995\u09c0?", "OpenAI CEO \u0995\u09c7?"), and the Bangla edition then has nothing.
+      // The English edition is the second try rather than a dead end; it is only
+      // consulted after the matching edition returns no results.
+      const editions = edition === 'bn' ? ['bn', 'en'] : ['en'];
+
+      const lookup = async (query, lookupEdition) => {
         try {
           if (timeSensitive) {
             // For "what happened today", only dated headlines are an answer. An
@@ -315,12 +344,12 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
             // its publication date for the answer to state.
             const windows = todayNews ? ['when:1d', 'when:7d', ''] : [''];
             for (const window of windows) {
-              const news = await newsLookup(query, edition, maxResults * 2, window);
+              const news = await newsLookup(query, lookupEdition, maxResults * 2, window);
               if (news.length > 0) return news;
             }
             return [];
           }
-          return await wikiLookup(query, edition, maxResults);
+          return await wikiLookup(query, lookupEdition, maxResults);
         } catch (err) {
           logger?.warn('live web lookup failed', { message: err?.message ?? 'unknown' });
           return null;
@@ -331,12 +360,28 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
       // update dao") makes a poor search query, and its extra words can filter
       // out every real headline. Try the content words first, then only the
       // three most important ones, and give up only after both.
+      // "photosynthesis \u0995\u09c0? \u09b8\u09b9\u099c \u0995\u09b0\u09c7 \u09ac\u09c1\u099d\u09be\u0993" is a Bangla question that names an
+      // English topic; the full mixed-script query matches nothing in either
+      // edition, while the English term alone finds the article.
+      const latinOnly = String(text)
+        .split(/\s+/)
+        .filter((word) => /^[A-Za-z][A-Za-z0-9'.-]*$/.test(word) && !QUERY_NOISE.has(word.toLowerCase()))
+        .join(' ');
+      const candidates = latinOnly.length >= 3 && latinOnly !== text ? [latinOnly] : [];
+
       let unique = [];
       for (const width of [6, 3]) {
         const query = buildLiveQuery(text, width);
-        const results = await lookup(query);
-        if (results === null) return empty('lookup_failed');
-        unique = collect(results, query);
+        if (!candidates.includes(query)) candidates.push(query);
+      }
+
+      for (const query of candidates) {
+        for (const lookupEdition of editions) {
+          const results = await lookup(query, lookupEdition);
+          if (results === null) return empty('lookup_failed');
+          unique = collect(results, query);
+          if (unique.length > 0) break;
+        }
         if (unique.length > 0) break;
       }
 
