@@ -32,6 +32,7 @@ import {
   preparePassages,
   validateCitations,
   stripInvalidCitations,
+  stripInvalidWebCitations,
   findUnsupportedQuotes,
   clampAnswer,
 } from './grounding.js';
@@ -425,10 +426,16 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       // on something the student can open rather than on a training snapshot.
       // Best effort by design: no results simply keeps the honest caveat.
       let live = null;
-      if (liveWeb) {
+      // Live results exist to settle questions that change over time. They used
+      // to run for every question, and an ordinary "what is X" then arrived with
+      // an unrelated encyclopedia page attached: the model followed the page
+      // instead of the question and answered a different topic. A study question
+      // is answered from the model's own knowledge; a current-affairs question
+      // is answered from dated sources.
+      if (liveWeb && timeSensitive) {
         // A current-state question should never be answered from the model's
         // memory when live sources can settle it.
-        if (timeSensitive) logger.info('current question, checking live sources', { learnerId });
+        logger.info('current question, checking live sources', { learnerId });
         try {
           live = await liveWeb.search({ query: askedQuestion, language, timeSensitive });
         } catch (err) {
@@ -483,8 +490,22 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         });
       }
 
+      // A [W#] marker that matches no supplied result is a fabricated source.
+      // The model invents them as soon as any part of the prompt mentions the
+      // marker, so they are checked against what was actually retrieved.
+      const localised = normaliseAnswerFormat(response.content, language);
+      const cleanedAnswer = stripInvalidWebCitations(localised, live?.results);
+      if (cleanedAnswer !== localised) {
+        logger.warn('model cited live results that were not retrieved', { learnerId });
+        generalWarnings.push({
+          code: 'invalid_web_citations_removed',
+          message:
+            'Source markers that did not match any live result were removed from this answer, so every remaining citation opens a real link.',
+        });
+      }
+
       return {
-        answer: normaliseAnswerFormat(response.content, language),
+        answer: cleanedAnswer,
         kind: 'general',
         generationMode: 'live',
         provider: providerInfo,

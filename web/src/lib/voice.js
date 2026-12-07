@@ -47,13 +47,21 @@ export function defaultVoiceLanguage() {
   }
 }
 
-/** Which voice suits a piece of text: Bangla script gets a Bangla voice. */
+/**
+ * Which voice suits a piece of text: Bangla script gets a Bangla voice.
+ *
+ * Combining marks (\p{M}) count as letters here on purpose. Bangla vowel signs
+ * are marks rather than letters, so a Bangla sentence measured with \p{L} along
+ * looks like it has far fewer Bangla characters than it does, and a Bangla
+ * answer with a few English technical terms could be handed to an English
+ * voice - which then reads the Bangla script as gibberish.
+ */
 export function speechLanguageFor(text) {
   const value = String(text ?? '');
-  const letters = value.match(/[\p{L}]/gu) ?? [];
+  const letters = value.match(/[\p{L}\p{M}]/gu) ?? [];
   if (letters.length === 0) return 'en-US';
   const bangla = letters.filter((char) => /[\u0980-\u09FF]/.test(char)).length;
-  return bangla / letters.length >= 0.25 ? 'bn-BD' : 'en-US';
+  return bangla / letters.length >= 0.2 ? 'bn-BD' : 'en-US';
 }
 
 /**
@@ -104,13 +112,31 @@ export function splitForSpeech(text, maxChars = MAX_UTTERANCE_CHARS) {
   return chunks;
 }
 
-function pickVoice(language) {
+/**
+ * The voice for a language tag, or null when this browser has none.
+ *
+ * An exact tag wins (bn-BD over bn-IN), then any voice in the same language.
+ * Returning null matters: a browser with only English voices used to be handed
+ * Bangla text with no voice set, fell back to its default English voice, and
+ * read Bangla script in English pronunciation - which sounds like a different
+ * language entirely. Callers now stop and explain instead.
+ */
+export function findVoice(voices, language) {
+  const list = Array.isArray(voices) ? voices : [];
+  const wanted = String(language ?? '').toLowerCase();
+  if (!wanted) return null;
+  const exact = list.find((voice) => String(voice?.lang ?? '').toLowerCase() === wanted);
+  if (exact) return exact;
+  const prefix = wanted.slice(0, 2);
+  return list.find((voice) => String(voice?.lang ?? '').toLowerCase().startsWith(prefix)) ?? null;
+}
+
+/** Does this browser have a voice for the language tag? */
+export function hasVoiceFor(language) {
   try {
-    const voices = window.speechSynthesis.getVoices?.() ?? [];
-    const prefix = String(language).slice(0, 2).toLowerCase();
-    return voices.find((voice) => voice.lang?.toLowerCase().startsWith(prefix)) ?? null;
+    return Boolean(findVoice(window.speechSynthesis.getVoices?.() ?? [], language));
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -186,7 +212,7 @@ export function startDictation({ language = 'en-US', onInterim, onFinal, onError
  * Returns false when speech synthesis is unavailable or there is nothing to
  * say, so a caller can leave its "speaking" indicator off.
  */
-export function speakText(text, { lang, onEnd, onError, rate = 1 } = {}) {
+export function speakText(text, { lang, onEnd, onError, onVoiceMissing, rate = 1 } = {}) {
   if (!speechSynthesisSupported()) return false;
   const spoken = plainTextForSpeech(text);
   const chunks = splitForSpeech(spoken);
@@ -196,31 +222,68 @@ export function speakText(text, { lang, onEnd, onError, rate = 1 } = {}) {
   synth.cancel();
 
   const language = lang && lang !== 'auto' ? lang : speechLanguageFor(spoken);
-  let index = 0;
 
-  const speakNext = () => {
-    if (index >= chunks.length) {
+  const begin = (voices) => {
+    const voice = findVoice(voices, language);
+    // No voice in this language is a refusal, not a reason to use the default
+    // one: an English voice reading Bangla script produces nonsense syllables.
+    if (!voice) {
+      onVoiceMissing?.(language);
       onEnd?.();
       return;
     }
-    const utterance = new window.SpeechSynthesisUtterance(chunks[index]);
-    index += 1;
-    utterance.lang = language;
-    utterance.rate = rate;
-    const voice = pickVoice(language);
-    if (voice) utterance.voice = voice;
-    utterance.onend = speakNext;
-    utterance.onerror = (event) => {
-      // "interrupted" is the normal result of the student pressing Stop.
-      if (event.error === 'interrupted' || event.error === 'canceled') return;
-      onError?.(event.error ?? 'speech_failed');
+
+    let index = 0;
+    const speakNext = () => {
+      if (index >= chunks.length) {
+        onEnd?.();
+        return;
+      }
+      const utterance = new window.SpeechSynthesisUtterance(chunks[index]);
+      index += 1;
+      utterance.lang = language;
+      utterance.rate = rate;
+      utterance.voice = voice;
+      utterance.onend = speakNext;
+      utterance.onerror = (event) => {
+        // "interrupted" is the normal result of the student pressing Stop.
+        if (event.error === 'interrupted' || event.error === 'canceled') return;
+        onError?.(event.error ?? 'speech_failed');
+      };
+      synth.speak(utterance);
     };
-    synth.speak(utterance);
+
+    // Chrome can drop an utterance queued in the same tick as cancel(); one
+    // macrotask is enough to make the first chunk reliably audible.
+    window.setTimeout(speakNext, 40);
   };
 
-  // Chrome can drop an utterance queued in the same tick as cancel(); one
-  // macrotask is enough to make the first chunk reliably audible.
-  window.setTimeout(speakNext, 40);
+  // Chrome returns an empty list until its voice list has loaded, and a voice
+  // decision made against an empty list is always "missing". Wait for the
+  // event, with a short timeout so a browser that never fires it still speaks.
+  const ready = synth.getVoices?.() ?? [];
+  if (ready.length > 0) {
+    begin(ready);
+    return true;
+  }
+
+  let settled = false;
+  const start = () => {
+    if (settled) return;
+    settled = true;
+    try {
+      synth.removeEventListener?.('voiceschanged', start);
+    } catch {
+      /* older browsers have no removeEventListener here */
+    }
+    begin(synth.getVoices?.() ?? []);
+  };
+  try {
+    synth.addEventListener?.('voiceschanged', start);
+  } catch {
+    /* fall through to the timeout below */
+  }
+  window.setTimeout(start, 1200);
   return true;
 }
 

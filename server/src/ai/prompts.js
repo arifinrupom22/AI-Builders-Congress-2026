@@ -109,6 +109,24 @@ A useful answer explains the idea; it does not re-serve the notes.
 export const BANGLA_RETRY_DIRECTIVE = `## LANGUAGE - THIS OVERRIDES EVERYTHING ABOVE
 The student asked in Bangla. The previous attempt answered in English, which is wrong. Rewrite the whole answer in Bangla script (\u09AC\u09BE\u0982\u09B2\u09BE \u09B9\u09B0\u09AB\u09C7). Keep formulas, code and technical terms in English where that is clearer, but every sentence of explanation must be Bangla. Do not answer in English.`;
 
+/**
+ * The language rule, stated once more as the very last thing the model reads.
+ *
+ * The style block that names the answer language sits far above the live
+ * results and the output format. A small model follows the last instruction it
+ * saw, so a Bangla question would start in Bangla and slide into English once
+ * it reached the English source excerpts - or answer in a third language when
+ * the cited pages were in one. Repeating the rule at the end fixes that without
+ * touching the body of the answer.
+ */
+export function finalLanguageInstruction(language) {
+  const rule =
+    language === 'bn'
+      ? 'Write the whole answer in Bangla script (\u09ac\u09be\u0982\u09b2\u09be \u09b9\u09b0\u09ab\u09c7): every heading, every sentence and the closing question. Keep code, formulas and widely used technical terms in English where that is clearer, but never write the explanation in English and never switch language partway through. A question written in Bangla script or in Banglish is answered in Bangla, whatever language the sources are in.'
+      : 'Write the whole answer in English: every heading, every sentence and the closing question. Do not answer in Bangla, Hindi or any other language, even when the sources or earlier turns were in another language.';
+  return `\n\n## ANSWER LANGUAGE - THIS IS THE LAST RULE AND IT WINS\n${rule}`;
+}
+
 export const MODE_INSTRUCTIONS = {
   simple:
     'Explain it as if the student has never seen the topic. Short sentences, no unexplained jargon. Define every technical term the first time you use it.',
@@ -185,7 +203,14 @@ export function normaliseAnswerFormat(text, language = 'en') {
   out = out.replace(/[\u3010\uFF3B]/g, '[').replace(/[\u3011\uFF3D]/g, ']');
   if (language === 'bn') {
     for (const [english, bangla] of Object.entries(BANGLA_HEADINGS)) {
-      out = out.replace(new RegExp(`\\*\\*${english}\\*\\*`, 'gi'), `**${bangla}**`);
+      const name = english.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      // The model writes these headings in three shapes: bold inline
+      // (**Short answer**), a markdown heading (## Short answer) and a bare
+      // line. Only the bold form used to be translated, so a Bangla answer
+      // still carried English section titles - it read half-translated.
+      out = out.replace(new RegExp(`(\\*\\*\\s*)${name}(\\s*\\*\\*)`, 'gi'), `$1${bangla}$2`);
+      out = out.replace(new RegExp(`(^#{1,6}\\s*)${name}\\s*$`, 'gim'), `$1${bangla}`);
+      out = out.replace(new RegExp(`(^[ \\t]*)${name}[ \\t]*$`, 'gim'), `$1**${bangla}**`);
     }
   }
   return out.replace(/\n{3,}/g, '\n\n').trim();
@@ -229,7 +254,7 @@ Use short markdown headings, in the student's language. Required sections:
 **How it works** - teach the idea properly: the mechanism, the steps, the cause and effect, in your own words. Cite [S#] after each claim you take from the material. This must read like an explanation, not a list of quoted lines.
 **Example** - one concrete example or analogy that makes it click. Cite it if it comes from the material; leave it uncited if you supplied it.
 **Beyond your material** - only the background a good textbook would add and the passages do not contain. Say plainly that it is general knowledge. If the passages are enough, write "Nothing beyond your material is needed here."
-**Remember** - one line worth recalling in an exam, then one question the student should now be able to answer.`;
+**Remember** - one line worth recalling in an exam, then one question the student should now be able to answer.${finalLanguageInstruction(language)}`;
 
   return [
     { role: 'system', content: TUTOR_SYSTEM_PROMPT },
@@ -262,7 +287,8 @@ A student may send one long prompt with several questions or numbered parts. Ans
 5. Match the student's language: Bangla script when the question is Bangla or Banglish, English for a genuinely English question.
 6. Never claim the student has improved or mastered anything.
 7. Never mention a training cutoff, a knowledge cutoff, an "as of my last update", or that you "cannot access real-time information". That is never the answer. If LIVE WEB RESULTS are supplied they are the current truth: prefer them over your memory, cite them, and never contradict them with an older fact. If they are not supplied and the question depends on current facts, say in one sentence what you cannot verify, then teach the stable part.
-8. Match the student's language exactly. A question written in Bangla script is answered in Bangla script even when its technical terms are English ("photosynthesis \u0995\u09c0?" gets a Bangla answer). A genuinely English question gets an English answer. Never switch language halfway through.`;
+8. Match the student's language exactly. A question written in Bangla script is answered in Bangla script even when its technical terms are English ("photosynthesis \u0995\u09c0?" gets a Bangla answer). A genuinely English question gets an English answer. Never switch language halfway through.
+9. If you cannot tell what is being asked - the key words name no topic you recognise, or they look like a mistyped or mis-heard word - do not pick a topic and explain it. Say in one sentence what you think they meant ("did you mean photosynthesis?") and stop. Inventing a subject for an unclear word is the worst answer you can give: it is confidently about something the student never asked.`;
 
 /**
  * The live-web block for a general-knowledge answer.
@@ -362,7 +388,7 @@ Use short markdown headings, in the answer language:
 **Short answer** - the direct answer in one or two sentences.
 **How it works** - teach the idea in your own words, step by step.
 **Example** - one concrete example or analogy.
-**Remember** - one line worth recalling, then one question the student should now be able to answer.`;
+**Remember** - one line worth recalling, then one question the student should now be able to answer.${finalLanguageInstruction(language)}`;
 
   return [
     { role: 'system', content: GENERAL_SYSTEM_PROMPT },

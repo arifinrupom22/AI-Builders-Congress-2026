@@ -14,6 +14,8 @@ const FEATURES = [
   { icon: 'quiz', title: 'welcome.f2t', body: 'welcome.f2b' },
   { icon: 'calendar', title: 'welcome.f3t', body: 'welcome.f3b' },
   { icon: 'shield', title: 'welcome.f4t', body: 'welcome.f4b' },
+  { icon: 'mic', title: 'welcome.f5t', body: 'welcome.f5b' },
+  { icon: 'globe', title: 'welcome.f6t', body: 'welcome.f6b' },
 ];
 
 const STEPS = [

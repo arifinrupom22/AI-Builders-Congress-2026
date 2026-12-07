@@ -129,6 +129,27 @@ export function stripInvalidCitations(answerText, invalidIds) {
   );
 }
 
+/**
+ * Remove live-web citation markers that match no retrieved result.
+ *
+ * [S#] markers have always been verified; [W#] were not, and the prompt tells
+ * the model to write them. The result was an answer citing [W1] with no live
+ * results at all - a fabricated source shown to the student as a chip that
+ * opens nothing. Any marker without a matching result is removed.
+ *
+ * @param {string} answerText
+ * @param {{id:string}[]|null|undefined} results the live results actually supplied
+ */
+export function stripInvalidWebCitations(answerText, results) {
+  const allowed = new Set((Array.isArray(results) ? results : []).map((result) => result?.id).filter(Boolean));
+  return String(answerText ?? '')
+    .replace(/\s*\[W\d+\]/g, (match) => {
+      const id = match.trim().slice(1, -1);
+      return allowed.has(id) ? match : '';
+    })
+    .replace(/[ \t]{2,}/g, ' ');
+}
+
 const QUOTE_RE = /[""]([^""]{40,400})[""]|"([^"]{40,400})"/g;
 
 /**
@@ -157,4 +178,4 @@ export function clampAnswer(text, maxChars = 12000) {
   return clean.length <= maxChars ? clean : `${clean.slice(0, maxChars)}\n\n_(answer truncated)_`;
 }
 
-export default { preparePassages, validateCitations, stripInvalidCitations, findUnsupportedQuotes, screenPassage };
+export default { preparePassages, validateCitations, stripInvalidCitations, stripInvalidWebCitations, findUnsupportedQuotes, screenPassage };

@@ -28,6 +28,40 @@ import {
 } from '../lib/voice.js';
 import { formatRelative, pluralise, truncate } from '../lib/format.js';
 
+/**
+ * The language the student dictates in, remembered between visits.
+ *
+ * This is the difference between a voice question and a nonsense one. A Bangla
+ * speaker left with the browser's English recogniser does not get Bangla back:
+ * the recogniser writes down English-sounding words that mean nothing, and a
+ * tutor asked nonsense confidently invents a topic. The choice is stored so it
+ * only has to be made once, and it defaults to the language the interface is
+ * already in rather than to the operating system's English.
+ */
+const DICTATION_LANG_KEY = 'learnsphere.dictationLanguage';
+
+function rememberedDictationLanguage(appLanguage) {
+  try {
+    const saved = window.localStorage.getItem(DICTATION_LANG_KEY);
+    if (saved && VOICE_LANGUAGE_OPTIONS.some((option) => option.id === saved)) return saved;
+  } catch {
+    /* private mode can block storage; the default below still works */
+  }
+  return appLanguage === 'bn' ? 'bn-BD' : defaultVoiceLanguage();
+}
+
+function rememberDictationLanguage(id) {
+  try {
+    window.localStorage.setItem(DICTATION_LANG_KEY, id);
+  } catch {
+    /* nothing to do: the setting simply is not remembered */
+  }
+}
+
+/** Shown when an answer is in Bangla but this browser has no Bangla voice. */
+const NO_BANGLA_VOICE =
+  'This browser has no Bangla voice installed, so a Bangla answer cannot be read aloud here — an English voice would just read the Bangla letters as nonsense. On Windows: Settings → Time & language → Speech → Add voices → বাংলা. English answers still play normally.';
+
 const KIND_LABELS = {
   grounded: { tone: 'success', label: 'Grounded in your material' },
   general: { tone: 'neutral', label: 'General knowledge' },
@@ -265,7 +299,7 @@ function SourceModal({ citation, onClose }) {
 }
 
 export default function ChatPage({ route }) {
-  const { config, materials, notify, learnerId } = useApp();
+  const { config, materials, notify, learnerId, language } = useApp();
   const modes = config?.answerModes ?? [{ id: 'simple', label: 'Explain simply', description: '' }];
   const lengths = config?.answerLengths ?? [{ id: 'standard', label: 'Standard' }];
 
@@ -283,7 +317,7 @@ export default function ChatPage({ route }) {
   // synthesizer. Neither is required for the teacher to work, so both are
   // feature-detected and simply absent where the browser has no support.
   const [listening, setListening] = useState(false);
-  const [dictationLang, setDictationLang] = useState(defaultVoiceLanguage);
+  const [dictationLang, setDictationLang] = useState(() => rememberedDictationLanguage(language));
   const [readAloud, setReadAloud] = useState(true);
   const [speakingId, setSpeakingId] = useState(null);
   // A message stays on screen when dictation produced nothing, so a missing
@@ -366,11 +400,21 @@ export default function ChatPage({ route }) {
       if (!canSpeak) return;
       const id = messageId(message);
       stopSpeaking();
+      // A new answer replaces whatever the last one could not do (no Bangla
+      // voice, say): the notice must not follow the student to the next answer.
+      setVoiceNotice(null);
       setSpeakingId(id);
       const started = speakText(message.content, {
         lang: 'auto',
         onEnd: () => setSpeakingId((current) => (current === id ? null : current)),
         onError: () => setSpeakingId(null),
+        // Speaking Bangla with an English voice is not a fallback, it is noise.
+        // Say why nothing played, with the one setting that fixes it.
+        onVoiceMissing: (voiceLanguage) => {
+          setSpeakingId(null);
+          if (String(voiceLanguage).startsWith('bn')) setVoiceNotice(NO_BANGLA_VOICE);
+          else setVoiceNotice('This browser has no voice installed for this answer, so it cannot be read aloud.');
+        },
       });
       if (!started) setSpeakingId(null);
     },
@@ -727,7 +771,11 @@ export default function ChatPage({ route }) {
                         id="chat-voice-language"
                         className="ls-input composer__voice-lang"
                         value={dictationLang}
-                        onChange={(e) => setDictationLang(e.target.value)}
+                        onChange={(e) => {
+                          setDictationLang(e.target.value);
+                          rememberDictationLanguage(e.target.value);
+                          setVoiceNotice(null);
+                        }}
                         disabled={listening || asking}
                         title="Which language you will speak"
                       >
