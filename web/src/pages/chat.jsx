@@ -17,6 +17,15 @@ import { Icon } from '../components/Icons.jsx';
 import { RichText } from '../lib/markdown.jsx';
 import { Badge, Button, Card, EmptyState, ErrorPanel, Field, SourceCard, Spinner } from '../components/ui.jsx';
 import { ScopePicker } from '../components/ScopePicker.jsx';
+import {
+  VOICE_LANGUAGE_OPTIONS,
+  defaultVoiceLanguage,
+  speechRecognitionSupported,
+  speechSynthesisSupported,
+  speakText,
+  startDictation,
+  stopSpeaking,
+} from '../lib/voice.js';
 import { formatRelative, pluralise, truncate } from '../lib/format.js';
 
 const KIND_LABELS = {
@@ -62,7 +71,7 @@ function ModeHint({ modes, mode }) {
   return <p className="composer__hint">{active.description}</p>;
 }
 
-function MessageBubble({ message, onCitation }) {
+function MessageBubble({ message, onCitation, onSpeak, speaking, canSpeak }) {
   if (message.role === 'user') {
     return (
       <div className="msg msg--user">
@@ -76,6 +85,19 @@ function MessageBubble({ message, onCitation }) {
 
   const kind = KIND_LABELS[message.kind] ?? null;
   const retrieval = message.retrieval;
+  // Live web results: shown as their own source list, and merged into the
+  // citation list so an inline [W1] opens the article it came from.
+  const webSources = message.live?.results ?? [];
+  const webCitations = webSources.map((source) => ({
+    id: source.id,
+    documentName: source.title,
+    pageNumber: null,
+    snippet: source.snippet ?? '',
+    url: source.url,
+  }));
+  const liveRetrieved = message.live?.retrievedAt
+    ? new Date(message.live.retrievedAt).toLocaleTimeString()
+    : null;
 
   return (
     <div className="msg msg--assistant">
@@ -96,10 +118,32 @@ function MessageBubble({ message, onCitation }) {
                 : 'Local extractive answer'}
           </Badge>
           {message.mode ? <span className="msg__mode">{message.mode.replace(/_/g, ' ')}</span> : null}
+          {webSources.length ? (
+            <Badge tone="success" icon="globe">
+              Live web
+            </Badge>
+          ) : null}
+          {canSpeak ? (
+            <button
+              type="button"
+              className={`msg__speak${speaking ? ' is-active' : ''}`}
+              onClick={() => onSpeak?.(message)}
+              aria-pressed={speaking}
+              title={speaking ? 'Stop reading this answer' : 'Read this answer aloud'}
+            >
+              <Icon name={speaking ? 'stop' : 'speaker'} size={13} />
+              <span>{speaking ? 'Stop' : 'Listen'}</span>
+            </button>
+          ) : null}
           <span className="msg__time">{formatRelative(message.createdAt)}</span>
         </div>
 
-        <RichText text={message.content} citations={message.citations ?? []} onCitation={onCitation} className="msg__rich" />
+        <RichText
+          text={message.content}
+          citations={[...(message.citations ?? []), ...webCitations]}
+          onCitation={onCitation}
+          className="msg__rich"
+        />
 
         {message.citations?.length ? (
           <details className="sources">
@@ -112,6 +156,34 @@ function MessageBubble({ message, onCitation }) {
                 <SourceCard key={citation.id} citation={citation} onInspect={onCitation} />
               ))}
             </div>
+          </details>
+        ) : null}
+
+        {webSources.length ? (
+          <details className="sources sources--live" open>
+            <summary>
+              <Icon name="globe" size={14} />
+              {webSources.length} live web source{pluralise(webSources.length, '', 's')}
+              {liveRetrieved ? ` · retrieved ${liveRetrieved}` : ''}
+            </summary>
+            <ul className="live-list">
+              {webSources.map((source) => (
+                <li key={source.id}>
+                  <a href={source.url} target="_blank" rel="noreferrer noopener">
+                    {source.title}
+                  </a>
+                  <span>
+                    {[
+                      source.id,
+                      source.source,
+                      source.publishedAt ? new Date(source.publishedAt).toLocaleString() : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </details>
         ) : null}
 
@@ -207,6 +279,19 @@ export default function ChatPage({ route }) {
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState(null);
   const [source, setSource] = useState(null);
+  // Voice in: the browser's own recognizer. Voice out: the browser's own
+  // synthesizer. Neither is required for the teacher to work, so both are
+  // feature-detected and simply absent where the browser has no support.
+  const [listening, setListening] = useState(false);
+  const [dictationLang, setDictationLang] = useState(defaultVoiceLanguage);
+  const [readAloud, setReadAloud] = useState(true);
+  const [speakingId, setSpeakingId] = useState(null);
+  // A message stays on screen when dictation produced nothing, so a missing
+  // microphone or a denied permission cannot look like a dead button.
+  const [voiceNotice, setVoiceNotice] = useState(null);
+  const recognitionRef = useRef(null);
+  const canDictate = useMemo(() => speechRecognitionSupported(), []);
+  const canSpeak = useMemo(() => speechSynthesisSupported(), []);
 
   const streamRef = useRef(null);
   const readyMaterials = materials.filter((m) => m.status === 'ready');
@@ -267,6 +352,43 @@ export default function ChatPage({ route }) {
     ].filter(Boolean);
   }, [readyMaterials]);
 
+  const messageId = (message) => message.id ?? message.createdAt;
+
+  /**
+   * Read one answer out loud, or stop if it is already being read.
+   *
+   * Speech synthesis is cancelled before a new answer starts so two answers can
+   * never play over each other, and the indicator follows the utterance chain
+   * rather than a timer.
+   */
+  const speakAnswer = useCallback(
+    (message) => {
+      if (!canSpeak) return;
+      const id = messageId(message);
+      stopSpeaking();
+      setSpeakingId(id);
+      const started = speakText(message.content, {
+        lang: 'auto',
+        onEnd: () => setSpeakingId((current) => (current === id ? null : current)),
+        onError: () => setSpeakingId(null),
+      });
+      if (!started) setSpeakingId(null);
+    },
+    [canSpeak],
+  );
+
+  const toggleSpeak = useCallback(
+    (message) => {
+      if (speakingId === messageId(message)) {
+        stopSpeaking();
+        setSpeakingId(null);
+        return;
+      }
+      speakAnswer(message);
+    },
+    [speakAnswer, speakingId],
+  );
+
   const ask = useCallback(
     async (text) => {
       const value = String(text ?? question).trim();
@@ -274,11 +396,15 @@ export default function ChatPage({ route }) {
         notify('Type a question first.', 'warning');
         return;
       }
-      if (readyMaterials.length === 0) {
-        notify('Upload a study material first — there is nothing to teach from yet.', 'warning');
-        return;
+      // A new question ends any dictation and any answer being read out, so the
+      // microphone is not still listening while the teacher writes.
+      if (recognitionRef.current) {
+        recognitionRef.current.stop();
+        recognitionRef.current = null;
+        setListening(false);
       }
-
+      stopSpeaking();
+      setSpeakingId(null);
       setAsking(true);
       setError(null);
       const optimistic = {
@@ -299,6 +425,7 @@ export default function ChatPage({ route }) {
           sessionId,
         });
 
+        const answerId = globalThis.crypto?.randomUUID?.() ?? `a-${Date.now()}`;
         setSessionId(result.sessionId);
         setMessages((list) => [
           ...list,
@@ -314,8 +441,13 @@ export default function ChatPage({ route }) {
             provenance: result.provenance,
             retrieval: result.retrieval,
             createdAt: new Date().toISOString(),
+            id: answerId,
+            live: result.live ?? null,
           },
         ]);
+        // A voice-asked question is answered by voice too: the student is
+        // already listening rather than looking at the screen.
+        if (readAloud && canSpeak) speakAnswer({ id: answerId, content: result.answer });
         loadSessions();
       } catch (err) {
         setError(err);
@@ -324,10 +456,77 @@ export default function ChatPage({ route }) {
         setAsking(false);
       }
     },
-    [question, mode, length, scope, sessionId, readyMaterials.length, notify, loadSessions],
+    [question, mode, length, scope, sessionId, readyMaterials.length, notify, loadSessions, readAloud, canSpeak, speakAnswer],
+  );
+
+  /**
+   * Start or stop dictation.
+   *
+   * The transcript fills the composer as it is heard, and the question is sent
+   * as soon as the recognizer finishes - that is what makes "ask by voice" a
+   * single action instead of typing the result by hand.
+   */
+  const toggleDictation = useCallback(() => {
+    const draft = question;
+    if (listening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+    if (!canDictate) {
+      notify('Voice input is not available in this browser. Chrome, Edge and Safari support it.', 'warning');
+      return;
+    }
+    stopSpeaking();
+    setSpeakingId(null);
+    setError(null);
+    setVoiceNotice(null);
+    // A recognizer that ends without a result and without an error used to fail
+    // silently, which looked exactly like a broken microphone. Track the error so
+    // the student is always told what happened.
+    let voiceFailed = false;
+    const recognition = startDictation({
+      language: dictationLang,
+      onInterim: (text) => setQuestion(text),
+      onError: (message) => {
+        voiceFailed = true;
+        setVoiceNotice(message);
+        notify(message, 'error');
+      },
+      onEnd: (finalText) => {
+        recognitionRef.current = null;
+        setListening(false);
+        const text = String(finalText ?? '').trim();
+        if (text.length >= 2) ask(text);
+        else {
+          // Nothing was heard: put the typed draft back instead of clearing it,
+          // and say so rather than leaving the student guessing.
+          setQuestion(draft);
+          if (!voiceFailed) {
+            setVoiceNotice(
+              'No speech was heard. Check that a microphone is connected and allowed for this site, then try again.',
+            );
+          }
+        }
+      },
+    });
+    if (recognition) {
+      recognitionRef.current = recognition;
+      setListening(true);
+    }
+  }, [question, listening, canDictate, dictationLang, notify, ask]);
+
+  // Leaving the page must not leave the microphone on or an answer talking.
+  useEffect(
+    () => () => {
+      recognitionRef.current?.abort?.();
+      stopSpeaking();
+    },
+    [],
   );
 
   const startNewSession = useCallback(() => {
+    stopSpeaking();
+    setSpeakingId(null);
     setSessionId(null);
     setMessages([]);
     setError(null);
@@ -393,8 +592,8 @@ export default function ChatPage({ route }) {
               readyMaterials.length === 0 ? (
                 <EmptyState
                   icon="library"
-                  title="Upload something to teach from"
-                  description="The AI Teacher only answers from your own documents, so an empty library means there is nothing to explain yet."
+                  title="Ask anything — upload a document for cited answers"
+                  description="With a document in your library, answers quote it and cite the page. Without one, the teacher answers from general knowledge and live web sources, and labels the answer as such."
                   action={
                     <a className="ls-btn ls-btn--primary ls-btn--md" href="#/materials">
                       <Icon name="upload" size={17} />
@@ -424,7 +623,14 @@ export default function ChatPage({ route }) {
               )
             ) : (
               messages.map((message, index) => (
-                <MessageBubble key={`${message.role}-${index}-${message.createdAt}`} message={message} onCitation={setSource} />
+                <MessageBubble
+                  key={`${message.role}-${index}-${message.createdAt}`}
+                  message={message}
+                  onCitation={setSource}
+                  onSpeak={toggleSpeak}
+                  speaking={speakingId === (message.id ?? message.createdAt)}
+                  canSpeak={canSpeak}
+                />
               ))
             )}
 
@@ -456,10 +662,39 @@ export default function ChatPage({ route }) {
             }}
           >
             <ModeControls modes={modes} lengths={lengths} mode={mode} length={length} onMode={setMode} onLength={setLength} />
-            <ModeHint modes={modes} mode={mode} />
+            <div className="composer__options">
+              <ModeHint modes={modes} mode={mode} />
+              {canSpeak ? (
+                <label className="composer__switch">
+                  <input
+                    type="checkbox"
+                    checked={readAloud}
+                    onChange={(e) => {
+                      setReadAloud(e.target.checked);
+                      if (!e.target.checked) {
+                        stopSpeaking();
+                        setSpeakingId(null);
+                      }
+                    }}
+                  />
+                  <span>Read answers aloud</span>
+                </label>
+              ) : null}
+            </div>
             <ScopePicker materials={materials} selected={scope} onChange={setScope} />
 
             <div className="composer__input">
+              {listening ? (
+                <p className="composer__hint composer__hint--live">
+                  <Icon name="mic" size={13} /> Listening ({dictationLang === 'bn-BD' ? 'বাংলা' : 'English'}) — speak your
+                  question. It is sent when you stop.
+                </p>
+              ) : null}
+              {!listening && voiceNotice ? (
+                <p className="composer__hint composer__hint--warn">
+                  <Icon name="alert" size={13} /> {voiceNotice}
+                </p>
+              ) : null}
               <label className="sr-only" htmlFor="chat-question">
                 Your question
               </label>
@@ -482,9 +717,42 @@ export default function ChatPage({ route }) {
                 <span className="composer__count">
                   {question.length}/{config?.limits?.chatQuestionMaxChars ?? 2000} · Ctrl+Enter to send
                 </span>
-                <Button type="submit" icon="send" loading={asking} disabled={question.trim().length < 2}>
-                  Ask
-                </Button>
+                <div className="composer__send">
+                  {canDictate ? (
+                    <div className="composer__voice">
+                      <label className="sr-only" htmlFor="chat-voice-language">
+                        Voice input language
+                      </label>
+                      <select
+                        id="chat-voice-language"
+                        className="ls-input composer__voice-lang"
+                        value={dictationLang}
+                        onChange={(e) => setDictationLang(e.target.value)}
+                        disabled={listening || asking}
+                        title="Which language you will speak"
+                      >
+                        {VOICE_LANGUAGE_OPTIONS.map((option) => (
+                          <option key={option.id} value={option.id}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                      <Button
+                        variant={listening ? 'danger' : 'secondary'}
+                        icon={listening ? 'stop' : 'mic'}
+                        onClick={toggleDictation}
+                        disabled={asking}
+                        aria-pressed={listening}
+                        title={listening ? 'Stop listening' : 'Ask by voice'}
+                      >
+                        {listening ? 'Stop' : 'Speak'}
+                      </Button>
+                    </div>
+                  ) : null}
+                  <Button type="submit" icon="send" loading={asking} disabled={question.trim().length < 2}>
+                    Ask
+                  </Button>
+                </div>
               </div>
             </div>
           </form>

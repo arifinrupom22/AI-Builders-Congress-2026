@@ -331,6 +331,18 @@ export const config = Object.freeze({
     summaryChars: num('SUMMARY_CONTEXT_CHARS', 9000, { min: 2000, max: 40000 }),
   },
 
+  //
+  // Live web context. Answers about current affairs used to be a caveat and
+  // nothing else; this lets the teacher read a few live headlines instead of
+  // reciting a training snapshot. Both sources are keyless, so this works on a
+  // deployment with no extra account. LIVE_WEB=off disables every outbound
+  // lookup, which is what the test suite uses.
+  live: {
+    enabled: (str('LIVE_WEB') || 'on').toLowerCase() !== 'off',
+    timeoutMs: num('LIVE_WEB_TIMEOUT_MS', 5000, { min: 1000, max: 20000 }),
+    maxResults: num('LIVE_WEB_MAX_RESULTS', 4, { min: 1, max: 8 }),
+  },
+
   limits: {
     rateLimitPerMinute: num('RATE_LIMIT_PER_MINUTE', 120, { min: 10, max: 10000 }),
     jsonBodyLimit: '256kb',

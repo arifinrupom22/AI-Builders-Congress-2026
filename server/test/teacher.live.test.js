@@ -1,0 +1,308 @@
+/**
+ * Live web context for the AI Teacher.
+ *
+ * These tests pin the behaviour that makes a "realtime" answer honest:
+ *   - the dated excerpts reach the prompt with their links,
+ *   - a current-affairs answer that HAS live results no longer carries the
+ *     "information may be out of date" warning,
+ *   - every failure (disabled, blocked host, empty feed) degrades to the old
+ *     caveat instead of breaking the answer,
+ *   - the feed parsers keep the source and the publication date.
+ *
+ * No test touches the network: the lookup is either disabled or given a stub.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createTeacher } from '../src/ai/teacher.js';
+import { buildLiveWebBlock } from '../src/ai/prompts.js';
+import { buildLiveQuery, createLiveWeb, parseNewsRss, parseWikipediaSearch, wantsTodayNews } from '../src/ai/live.js';
+import { isTimeSensitive } from '../src/ai/instructions.js';
+import { normaliseAnswerFormat } from '../src/ai/prompts.js';
+
+const passage = {
+  passageId: 'p1',
+  materialId: 'm1',
+  documentName: 'algorithm.pdf',
+  pageNumber: 3,
+  heading: 'Algorithm basics',
+  text: 'An algorithm is a finite sequence of instructions that solves a specific problem.',
+  score: 0.9,
+  matchedTerms: ['algorithm'],
+};
+
+function stubRetrieval() {
+  return {
+    async search({ query }) {
+      const supported = /algorithm/i.test(query);
+      return {
+        results: supported ? [passage] : [],
+        queryTerms: query.split(/\s+/).filter(Boolean),
+        unknownTerms: supported ? [] : ['lockdown'],
+        knownTerms: supported ? 1 : 0,
+        vocabularyOk: supported,
+        reason: supported ? null : 'too_many_unknown_terms',
+        candidates: [],
+        documentsSearched: 1,
+        hasMaterials: true,
+        searchedMaterialIds: ['m1'],
+        minScore: 0.35,
+        topK: 4,
+        supported,
+      };
+    },
+    async allPassages() {
+      return [passage];
+    },
+    async listMaterials() {
+      return [{ id: 'm1', name: 'algorithm.pdf', status: 'ready' }];
+    },
+  };
+}
+
+const liveResult = {
+  used: true,
+  provider: 'The Daily Star',
+  retrievedAt: '2026-12-07T09:00:00.000Z',
+  results: [
+    {
+      id: 'W1',
+      title: 'Bangladesh announces a new public holiday',
+      url: 'https://example.com/story',
+      source: 'The Daily Star',
+      publishedAt: '2026-12-07T06:00:00.000Z',
+      snippet: 'The government announced the holiday on Sunday morning.',
+    },
+  ],
+};
+
+function makeTeacher({ liveWeb = null } = {}) {
+  const calls = [];
+  const provider = {
+    id: 'stub',
+    label: 'Stub',
+    model: 'stub-1',
+    async chat({ messages }) {
+      calls.push(messages);
+      return {
+        content:
+          '**Short answer** A holiday was announced today [W1].\n\n**How it works** The government published the notice this morning [W1].\n\n**Example** Offices are closed.\n\n**Remember** Check the linked report.',
+        providerId: 'stub',
+      };
+    },
+  };
+  const teacher = createTeacher({
+    retrieval: stubRetrieval(),
+    provider,
+    config: { retrieval: { contextChars: 6000 } },
+    logger: { info() {}, warn() {}, debug() {} },
+    liveWeb,
+  });
+  return { teacher, calls };
+}
+
+test('a current-affairs answer uses live results, cites them and drops the stale caveat', async () => {
+  const { teacher, calls } = makeTeacher({ liveWeb: { search: async () => liveResult } });
+  const result = await teacher.answer({ learnerId: 'local', question: 'Ajk ki chuti ache?' });
+
+  assert.equal(result.kind, 'general');
+  assert.equal(result.live?.used, true);
+  assert.equal(result.live.results[0].id, 'W1');
+  assert.equal(result.live.results[0].url, 'https://example.com/story');
+  assert.ok(
+    !result.warnings.some((warning) => warning.code === 'time_sensitive_unverified'),
+    'live results make the "may be out of date" warning false',
+  );
+  assert.match(result.provenance, /live web result/i);
+
+  const prompt = calls[0][1].content;
+  assert.match(prompt, /LIVE WEB RESULTS/);
+  assert.match(prompt, /\[W1\] Bangladesh announces/);
+  assert.match(prompt, /published 2026-12-07T06:00:00.000Z/);
+  assert.match(prompt, /THESE LIVE RESULTS OVERRIDE/);
+  assert.doesNotMatch(prompt, /you do NOT know today's news/);
+});
+
+test('when the live lookup finds nothing the honest caveat is kept', async () => {
+  const { teacher } = makeTeacher({ liveWeb: { search: async () => ({ used: false, results: [] }) } });
+  const result = await teacher.answer({ learnerId: 'local', question: 'Ajk ki chuti ache?' });
+
+  assert.equal(result.kind, 'general');
+  assert.equal(result.live, null);
+  assert.ok(result.warnings.some((warning) => warning.code === 'time_sensitive_unverified'));
+});
+
+test('a live lookup that throws never fails the answer', async () => {
+  const { teacher } = makeTeacher({
+    liveWeb: {
+      async search() {
+        throw new Error('network down');
+      },
+    },
+  });
+  const result = await teacher.answer({ learnerId: 'local', question: 'Ajk ki chuti ache?' });
+  assert.equal(result.kind, 'general');
+  assert.equal(result.live, null);
+});
+
+test('a broken fetch degrades to "no results" instead of throwing', async () => {
+  const live = createLiveWeb({
+    config: { live: { enabled: true, timeoutMs: 1000, maxResults: 3 } },
+    logger: { info() {}, warn() {} },
+    fetchImpl: async () => {
+      throw new Error('host blocked');
+    },
+  });
+  const result = await live.search({ query: 'today news', timeSensitive: true });
+  assert.equal(result.used, false);
+  assert.deepEqual(result.results, []);
+});
+
+test('LIVE_WEB=off makes no request at all', async () => {
+  let called = 0;
+  const live = createLiveWeb({
+    config: { live: { enabled: false } },
+    logger: { info() {}, warn() {} },
+    fetchImpl: async () => {
+      called += 1;
+      throw new Error('must not be called');
+    },
+  });
+  const result = await live.search({ query: 'today news', timeSensitive: true });
+  assert.equal(result.used, false);
+  assert.equal(called, 0);
+});
+
+test('the news parser keeps the source, the date and a clean headline', () => {
+  const xml = `<?xml version="1.0"?><rss><channel><item>
+    <title>Budget approved for the new term - The Daily Star</title>
+    <link>https://example.com/budget</link>
+    <pubDate>Sun, 07 Dec 2026 06:00:00 GMT</pubDate>
+    <source url="https://example.com">The Daily Star</source>
+    <description><![CDATA[<a href="x">The budget</a> was approved.]]></description>
+  </item></channel></rss>`;
+
+  const [item] = parseNewsRss(xml, { max: 3 });
+  assert.equal(item.title, 'Budget approved for the new term');
+  assert.equal(item.source, 'The Daily Star');
+  assert.equal(item.url, 'https://example.com/budget');
+  assert.equal(item.publishedAt, '2026-12-07T06:00:00.000Z');
+  assert.equal(item.snippet, 'The budget was approved.');
+});
+
+test('the Wikipedia parser links the article it cites', () => {
+  const json = {
+    query: {
+      search: [
+        {
+          title: 'Photosynthesis',
+          snippet: '<span class="searchmatch">Photosynthesis</span> is the process used by plants.',
+          timestamp: '2026-11-01T00:00:00Z',
+        },
+      ],
+    },
+  };
+  const [item] = parseWikipediaSearch(json, { max: 2, lang: 'en' });
+  assert.equal(item.url, 'https://en.wikipedia.org/wiki/Photosynthesis');
+  assert.equal(item.snippet, 'Photosynthesis is the process used by plants.');
+});
+
+test('the live search asks with the content words, not the question filler', () => {
+  const query = buildLiveQuery('Bangladesh er PM er name ki bolo toh');
+  assert.match(query, /Bangladesh/i);
+  assert.match(query, /PM/i);
+  assert.doesNotMatch(query, /\bbolo\b/i);
+  // A question made only of filler still produces something to search for.
+  assert.ok(buildLiveQuery('ki bolo').length > 0);
+});
+
+test('a headline that shares no word with the question is dropped', async () => {
+  const xml = `<rss><channel>
+    <item><title>Bangladesh president appoints new prime minister - Daily Star</title><link>https://example.com/pm</link><pubDate>Sun, 07 Dec 2026 06:00:00 GMT</pubDate><source>Daily Star</source><description>The new prime minister was sworn in.</description></item>
+    <item><title>Iron Man finally suits up for 2027</title><link>https://example.com/ironman</link><pubDate>Sun, 07 Dec 2026 07:00:00 GMT</pubDate><source>Film Weekly</source><description>A film sequel.</description></item>
+  </channel></rss>`;
+  const requested = [];
+  const live = createLiveWeb({
+    config: { live: { enabled: true, timeoutMs: 1000, maxResults: 4 } },
+    logger: { info() {}, warn() {} },
+    fetchImpl: async (url) => {
+      requested.push(url);
+      if (url.includes('news.google.com')) return { ok: true, text: async () => xml };
+      return { ok: true, json: async () => ({ query: { search: [] } }) };
+    },
+  });
+
+  const result = await live.search({ query: 'Bangladesh er PM er name ki bolo toh', timeSensitive: true });
+  assert.equal(result.used, true);
+  assert.equal(result.results.length, 1);
+  assert.match(result.results[0].title, /prime minister/i);
+  assert.doesNotMatch(decodeURIComponent(requested[0]), /bolo/i);
+});
+
+test('a Bangla-script current-affairs question counts as time-sensitive', () => {
+  for (const question of [
+    '\u0986\u099c \u09ac\u09be\u0982\u09b2\u09be\u09a6\u09c7\u09b6\u09c7 \u0995\u09c0 \u09ac\u09dc \u0996\u09ac\u09b0 \u09b9\u09af\u09bc\u09c7\u099b\u09c7?',
+    '\u098f\u0996\u09a8 \u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0 \u0995\u09c7',
+    '\u0986\u099c\u0995\u09c7\u09b0 \u0986\u09ac\u09b9\u09be\u0993\u09af\u09bc\u09be \u0995\u09c7\u09ae\u09a8',
+  ]) {
+    assert.equal(isTimeSensitive(question), true, question);
+  }
+  assert.equal(isTimeSensitive('\u09b8\u09be\u09b2\u09cb\u0995\u09b8\u0982\u09b6\u09cd\u09b2\u09c7\u09b7\u09a3 \u0995\u09c0'), false);
+});
+
+test('a "what happened today" question is narrowed to the last day', async () => {
+  for (const question of ['aaj ki khobor', 'what is the latest news', 'আজ কী বড় খবর']) {
+    assert.equal(wantsTodayNews(question), true, question);
+  }
+  assert.equal(wantsTodayNews('Bangladesh er ekhonkar PM ke?'), false);
+  assert.equal(wantsTodayNews('photosynthesis ki vabe hoy'), false);
+});
+
+test('a current-affairs lookup prefers dated headlines over encyclopedia pages', async () => {
+  let wikiCalls = 0;
+  const xml = `<rss><channel><item><title>Bangladesh budget passed - Daily Star</title><link>https://example.com/budget</link><pubDate>Sun, 07 Dec 2026 06:00:00 GMT</pubDate><source>Daily Star</source><description>The budget was passed.</description></item></channel></rss>`;
+  const live = createLiveWeb({
+    config: { live: { enabled: true, timeoutMs: 1000, maxResults: 4 } },
+    logger: { info() {}, warn() {} },
+    fetchImpl: async (url) => {
+      if (url.includes('news.google.com')) return { ok: true, text: async () => xml };
+      wikiCalls += 1;
+      return { ok: true, json: async () => ({ query: { search: [] } }) };
+    },
+  });
+
+  const result = await live.search({ query: 'Bangladesh budget news today', timeSensitive: true });
+  assert.equal(result.used, true);
+  assert.equal(wikiCalls, 0);
+  assert.doesNotMatch(result.provider, /Wikipedia/);
+});
+
+test('an encyclopedia or biography page is never passed off as current news', async () => {
+  const xml = `<rss><channel>
+    <item><title>Sheikh Hasina Wazed | Biography, Resignation &amp; Facts</title><link>https://example.com/bio</link><pubDate>Sun, 07 Dec 2026 06:00:00 GMT</pubDate><source>Britannica</source><description>A reference entry.</description></item>
+    <item><title>New Bangladesh prime minister sworn in - Daily Star</title><link>https://example.com/pm</link><pubDate>Sun, 07 Dec 2026 07:00:00 GMT</pubDate><source>Daily Star</source><description>The new prime minister took office.</description></item>
+  </channel></rss>`;
+  const live = createLiveWeb({
+    config: { live: { enabled: true, timeoutMs: 1000, maxResults: 4 } },
+    logger: { info() {}, warn() {} },
+    fetchImpl: async (url) => {
+      if (url.includes('news.google.com')) return { ok: true, text: async () => xml };
+      return { ok: true, json: async () => ({ query: { search: [] } }) };
+    },
+  });
+
+  const result = await live.search({ query: 'Bangladesh prime minister news', timeSensitive: true });
+  assert.equal(result.used, true);
+  assert.equal(result.results.length, 1);
+  assert.match(result.results[0].title, /prime minister sworn in/i);
+});
+
+test('full-width citation brackets are normalised so the chip still renders', () => {
+  const formatted = normaliseAnswerFormat('A new PM took office \u3010W2\u3011 today.', 'en');
+  assert.match(formatted, /\[W2\]/);
+  assert.doesNotMatch(formatted, /\u3010|\u3011/);
+});
+
+test('the live block is empty when there is nothing live to show', () => {
+  assert.equal(buildLiveWebBlock(null), '');
+  assert.equal(buildLiveWebBlock({ results: [] }), '');
+});

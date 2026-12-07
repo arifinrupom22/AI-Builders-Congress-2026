@@ -13,7 +13,7 @@
 import { useMemo } from 'react';
 
 const INLINE_PATTERN =
-  '(\\*\\*[^*]+\\*\\*|`[^`]+`|\\*[^*\\n]+\\*|_[^_\\n]+_|\\[[^\\]]+\\]\\([^)\\s]+\\)|\\[S\\d+\\])';
+  '(\\*\\*[^*]+\\*\\*|`[^`]+`|\\*[^*\\n]+\\*|_[^_\\n]+_|\\[[^\\]]+\\]\\([^)\\s]+\\)|\\[[SW]\\d+\\])';
 
 function InlineText({ text, citations, onCitation, idPrefix }) {
   const nodes = useMemo(() => {
@@ -45,10 +45,26 @@ function InlineText({ text, citations, onCitation, idPrefix }) {
         );
       } else if (token[0] === '*' || token[0] === '_') {
         push(<em key={key}>{token.slice(1, -1)}</em>);
-      } else if (/^\[S\d+\]$/.test(token)) {
+      } else if (/^\[[SW]\d+\]$/.test(token)) {
         const citationId = token.slice(1, -1);
         const citation = citations.find((c) => c.id === citationId);
-        if (citation) {
+        if (citation?.url) {
+          // A live web marker opens the article it refers to. It is a link, not
+          // a passage chip: there is no page to inspect in the reader.
+          push(
+            <a
+              key={key}
+              className="cite-chip cite-chip--web"
+              href={citation.url}
+              target="_blank"
+              rel="noreferrer noopener"
+              title={citation.documentName}
+              aria-label={`Live web source ${citationId}: ${citation.documentName}`}
+            >
+              {citationId}
+            </a>,
+          );
+        } else if (citation) {
           push(
             <button
               key={key}

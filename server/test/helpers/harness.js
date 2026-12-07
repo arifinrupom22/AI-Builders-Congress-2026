@@ -18,6 +18,8 @@ process.env.LEARNSPHERE_AI_PROVIDER = 'none';
 process.env.LEARNSPHERE_AI_API_KEY = '';
 process.env.LEARNSPHERE_AI_MODEL = '';
 process.env.LOG_LEVEL ??= 'silent';
+// Live web lookups are a real network call; the suite must never make one.
+process.env.LIVE_WEB = 'off';
 process.env.LEARNSPHERE_DATA_DIR ??= await fs.mkdtemp(path.join(os.tmpdir(), 'learnsphere-boot-'));
 // The real .env may set AUTH_MODE=required for the deployment. The suites pick
 // their own identity mode per harness (`env.auth.mode`), so the process default
@@ -39,6 +41,7 @@ const { createStore } = await import('../../src/storage/store.js');
 const { createRetrievalService } = await import('../../src/retrieval/service.js');
 const { createProvider } = await import('../../src/ai/provider.js');
 const { createTeacher } = await import('../../src/ai/teacher.js');
+const { createLiveWeb } = await import('../../src/ai/live.js');
 const { createQuizService } = await import('../../src/quiz/generator.js');
 const { createFlashcardService } = await import('../../src/flashcards/service.js');
 const { createSummaryService } = await import('../../src/summary/service.js');
@@ -130,7 +133,8 @@ export async function createCore({ env = {} } = {}) {
   const store = await createStore({ dataDir: dir, logger });
   const retrieval = createRetrievalService({ store, config: testConfig, logger });
   const provider = createProvider(testConfig.ai, logger);
-  const teacher = createTeacher({ retrieval, provider, config: testConfig, logger });
+  const liveWeb = createLiveWeb({ config: testConfig, logger });
+  const teacher = createTeacher({ retrieval, provider, config: testConfig, logger, liveWeb });
   const quizService = createQuizService({ retrieval, provider, config: testConfig, logger, store });
   const flashcardService = createFlashcardService({ retrieval, provider, config: testConfig, logger, store });
   const summaryService = createSummaryService({ store, retrieval, provider, config: testConfig, logger });

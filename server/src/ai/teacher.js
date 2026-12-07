@@ -129,7 +129,7 @@ function uniqueTopics(passages, limit = 6) {
   return topics;
 }
 
-export function createTeacher({ retrieval, provider, config, logger }) {
+export function createTeacher({ retrieval, provider, config, logger, liveWeb = null }) {
   const providerInfo = provider
     ? { id: provider.id, label: provider.label, model: provider.model }
     : null;
@@ -412,6 +412,19 @@ export function createTeacher({ retrieval, provider, config, logger }) {
       // a snapshot of its training data. Flag it so the prompt forbids present-
       // tense claims and the UI says the information may be out of date.
       const timeSensitive = isTimeSensitive(askedQuestion);
+      // A model cannot know this morning's news. Ask the live sources first and
+      // hand the model dated excerpts, so the current part of the answer rests
+      // on something the student can open rather than on a training snapshot.
+      // Best effort by design: no results simply keeps the honest caveat.
+      let live = null;
+      if (liveWeb) {
+        try {
+          live = await liveWeb.search({ query: askedQuestion, language, timeSensitive });
+        } catch (err) {
+          logger.warn('live web lookup failed', { learnerId, message: err.message });
+        }
+        if (live && !live.used) live = null;
+      }
       const messages = buildGeneralMessages({
         question: askedQuestion,
         mode: safeMode,
@@ -422,6 +435,7 @@ export function createTeacher({ retrieval, provider, config, logger }) {
         history,
         timeSensitive,
         today: new Date().toISOString().slice(0, 10),
+        live,
       });
 
       let response;
@@ -450,7 +464,7 @@ export function createTeacher({ retrieval, provider, config, logger }) {
             'Your uploaded material does not cover this question, so this answer is general knowledge. Nothing here is cited from your files.',
         },
       ];
-      if (timeSensitive) {
+      if (timeSensitive && !live) {
         generalWarnings.push({
           code: 'time_sensitive_unverified',
           message:
@@ -468,7 +482,10 @@ export function createTeacher({ retrieval, provider, config, logger }) {
         warnings: generalWarnings,
         unsupportedQuotes: [],
         retrieval: { ...baseRetrieval, outsideMaterial: true },
-        provenance: timeSensitive
+        live,
+        provenance: live
+          ? `${providerInfo.label} (${providerInfo.model}) answered from general knowledge using ${live.results.length} live web result(s) from ${live.provider} retrieved just now. Open a source below to check the original reporting.`
+          : timeSensitive
           ? `${providerInfo.label} (${providerInfo.model}) answered this from general knowledge, and it cannot browse live news. The model's knowledge has a cutoff, so any current fact here may be out of date.`
           : `${providerInfo.label} (${providerInfo.model}) answered this from general knowledge. Your uploaded material does not contain it, so no citation could be verified.`,
       };

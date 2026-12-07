@@ -10,6 +10,7 @@ import { createDataStore } from './storage/index.js';
 import { createRetrievalService } from './retrieval/service.js';
 import { createProvider } from './ai/provider.js';
 import { createTeacher } from './ai/teacher.js';
+import { createLiveWeb } from './ai/live.js';
 import { createQuizService } from './quiz/generator.js';
 import { createFlashcardService } from './flashcards/service.js';
 import { createSummaryService } from './summary/service.js';
@@ -27,7 +28,8 @@ const logger = createLogger({ level: process.env.LOG_LEVEL ?? (config.env === 'p
 const store = await createDataStore({ config, logger });
 const retrieval = createRetrievalService({ store, config, logger });
 const provider = createProvider(config.ai, logger);
-const teacher = createTeacher({ retrieval, provider, config, logger });
+const liveWeb = createLiveWeb({ config, logger });
+const teacher = createTeacher({ retrieval, provider, config, logger, liveWeb });
 const quizService = createQuizService({ retrieval, provider, config, logger, store });
 const flashcardService = createFlashcardService({ retrieval, provider, config, logger, store });
 const summaryService = createSummaryService({ store, retrieval, provider, config, logger });

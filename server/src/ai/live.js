@@ -1,0 +1,363 @@
+/**
+ * Live web context for the AI Teacher.
+ *
+ * A language model cannot know what happened this morning, and the app must not
+ * pretend it can. When a question depends on current information the teacher
+ * makes a short, keyless lookup, passes the short excerpts to the model as
+ * clearly-labelled untrusted data, and returns the links so the student can
+ * check the original source.
+ *
+ * Two keyless sources are used:
+ *   - Google News RSS for anything that changes day to day (news, who holds an
+ *     office, prices, schedules, results),
+ *   - Wikipedia's search API for stable topics the student has no material on.
+ *
+ * Rules that keep this honest:
+ *   - The lookup is best effort. A timeout, a blocked host or unparseable XML
+ *     returns "no results"; it never fails the answer, and the student's
+ *     question is never written to a log line.
+ *   - Every result keeps its source URL and publication date, so the UI can show
+ *     exactly where a claim came from.
+ *   - Excerpts are clipped and stripped of markup before they reach a prompt.
+ */
+
+const USER_AGENT = 'LearnSphereAI/0.1 (AI teacher live lookup; educational project)';
+const NEWS_ENDPOINT = 'https://news.google.com/rss/search';
+const WIKI_ENDPOINT = 'https://{lang}.wikipedia.org/w/api.php';
+const MAX_SNIPPET_CHARS = 280;
+
+/**
+ * Pages that are reference material rather than reporting.
+ *
+ * A news index happily returns "Sheikh Hasina Wazed | Biography, Resignation..."
+ * for "who is the PM of Bangladesh". A model that reads that title as a current
+ * fact names the wrong prime minister - which is worse than saying it cannot
+ * verify the name. These are dropped from the live context.
+ */
+const REFERENCE_TITLE = /(biography|disambiguation|encyclop|profile|team records|stats|full list|timeline|history of|wikipedia)/i;
+
+const ENTITIES = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+};
+
+/** Decode the handful of entities that appear in RSS/Wikipedia text. */
+export function decodeEntities(value) {
+  return String(value ?? '')
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(Number.parseInt(code, 16)))
+    .replace(/&([a-z]+);/gi, (match, name) => ENTITIES[name.toLowerCase()] ?? match);
+}
+
+/** Strip markup, CDATA wrappers and decode entities, collapsed to one line. */
+export function cleanText(value, maxChars = MAX_SNIPPET_CHARS) {
+  const text = decodeEntities(
+    String(value ?? '')
+      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+      .replace(/<[^>]+>/g, ' '),
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > maxChars ? `${text.slice(0, maxChars - 1).trimEnd()}…` : text;
+}
+
+function firstTag(xml, tag) {
+  const match = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i').exec(String(xml ?? ''));
+  return match ? match[1] : '';
+}
+
+function toIsoDate(raw) {
+  const value = String(raw ?? '').trim();
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+/**
+ * Parse a Google News RSS feed into result records.
+ *
+ * Headlines arrive as "Headline - Publication"; the publication is already in
+ * its own tag, so the suffix is removed to keep the label readable.
+ */
+export function parseNewsRss(xml, { max = 4 } = {}) {
+  const items = String(xml ?? '').match(/<item>[\s\S]*?<\/item>/gi) ?? [];
+  const results = [];
+  for (const item of items) {
+    const source = cleanText(firstTag(item, 'source'), 80) || null;
+    let title = cleanText(firstTag(item, 'title'), 220);
+    if (source && title.endsWith(` - ${source}`)) title = title.slice(0, -(source.length + 3)).trim();
+    const url = cleanText(firstTag(item, 'link'), 600);
+    if (!title || !/^https?:\/\//i.test(url)) continue;
+    results.push({
+      title,
+      url,
+      source,
+      publishedAt: toIsoDate(firstTag(item, 'pubDate')),
+      snippet: cleanText(firstTag(item, 'description')),
+    });
+    if (results.length >= max) break;
+  }
+  return results;
+}
+
+/** Parse Wikipedia's list=search response into result records. */
+export function parseWikipediaSearch(json, { max = 4, lang = 'en' } = {}) {
+  const rows = json?.query?.search;
+  if (!Array.isArray(rows)) return [];
+  const results = [];
+  for (const row of rows) {
+    const title = cleanText(row?.title, 160);
+    if (!title) continue;
+    results.push({
+      title,
+      url: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title.replace(/\s+/g, '_'))}`,
+      source: 'Wikipedia',
+      publishedAt: toIsoDate(row?.timestamp),
+      snippet: cleanText(row?.snippet),
+    });
+    if (results.length >= max) break;
+  }
+  return results;
+}
+
+/**
+ * Question filler that only lowers a live search's precision.
+ *
+ * "Bangladesh er PM er name ki bolo toh" fed to a news search matches any
+ * headline containing "bolo"; the same question without its filler matches the
+ * appointment it is actually about. Both scripts are handled because students
+ * type both.
+ */
+const QUERY_NOISE = new Set([
+  'ki', 'kii', 'kivabe', 'kivhabe', 'kibhabe', 'keno', 'kano', 'kemon', 'kotha', 'ktha',
+  'bolo', 'bolun', 'dao', 'din', 'koro', 'kore', 'korte', 'korbo', 'hocche', 'hoyeche',
+  'ache', 'achhe', 'aache', 'ekhon', 'akhon', 'aj', 'ajk', 'ajke', 'toh', 'ta', 'eta',
+  'eita', 'er', 'amar', 'amake', 'amader', 'apni', 'tumi', 'please', 'plz', 'tell',
+  'onek', 'din', 'dhore', 'dekhini', 'dekhi', 'janina', 'jani', 'update', 'ekhonkar',
+  'ekhono', 'kothin', 'bhalo', 'valo', 'dorkar', 'lagbe', 'hobe', 'hoy', 'chilo',
+  'vabe', 'vhabe', 'bhabe', 'hoi', 'holo', 'kivabe', 'chole', 'bole', 'mone',
+  'me', 'about', 'what', 'which', 'who', 'whom', 'is', 'are', 'was', 'were', 'the',
+  'of', 'in', 'on', 'at', 'to', 'for', 'and', 'or', 'a', 'an', 'do', 'does', 'did',
+  'explain', 'describe', 'say', 'give', 'now', 'today', 'current', 'currently',
+  'কি', 'কী', 'কেন', 'কিভাবে', 'কীভাবে', 'বলো', 'বলেন', 'দাও', 'দিন', 'করো', 'করে',
+  'কর্তে', 'করব', 'হচ্ছে', 'হয়েছে', 'আছে', 'এখন', 'আজ', 'তাহলে', 'এটা', 'ওটা', 'এর',
+  'আমার', 'আমাকে', 'আমাদের', 'আপনি', 'তুমি', 'এবং', 'বা', 'একটা', 'একটি', 'কোন',
+]);
+
+/** Search terms a real headline should share with the question. */
+export function buildLiveQuery(question, maxWords = 6) {
+  const words = String(question ?? '')
+    .replace(/[\u0964.,!?;:'"()\[\]{}<>/\\|@#$%^&*_+=~`]/g, ' ')
+    .split(/\s+/)
+    .map((word) => word.trim())
+    .filter(Boolean)
+    .filter((word) => !QUERY_NOISE.has(word.toLowerCase()))
+    .filter((word) => (/[\u0980-\u09FF]/.test(word) ? word.length >= 2 : word.length >= 2));
+
+  // A six-word query is precise enough for a search index and short enough that
+  // every word still carries weight; a 30-word conversational question matches
+  // any headline that happens to contain one of its words.
+  const compact = words.slice(0, maxWords).join(' ');
+  // A question made only of filler still deserves a lookup; fall back to it.
+  return compact.length >= 3 ? compact : String(question ?? '').trim().slice(0, 120);
+}
+
+function relevanceTerms(query) {
+  return String(query ?? '')
+    .toLowerCase()
+    .split(/\s+/)
+    .map((word) => word.replace(/[^\p{L}\p{N}]/gu, ''))
+    .filter((word) => word.length >= 3);
+}
+
+/** A result that shares no term with the question is noise, not context. */
+function isRelevant(result, terms) {
+  if (terms.length === 0) return true;
+  const haystack = `${result.title ?? ''} ${result.snippet ?? ''}`.toLowerCase();
+  return terms.some((term) => haystack.includes(term));
+}
+
+/**
+ * Is the student asking for what happened just now?
+ *
+ * "Aaj ki khobor" and "what is the latest" need today's headlines. "Who is the
+ * prime minister" needs the best match even if it is older. The distinction
+ * decides whether the news feed is limited to the last day.
+ */
+export function wantsTodayNews(question) {
+  return /(?:\btoday\b|\btonight\b|\blatest\b|\bbreaking\b|\bheadlines?\b|\bthis (?:morning|evening|afternoon)\b|\b(?:aaj|aj|ajk|aajk|ajke|aajke|ajker|aajker|khobor|kobor)\b|\u0986\u099c|\u0986\u099c\u0995\u09c7|\u0996\u09ac\u09b0|\u09b8\u09b0\u09cd\u09ac\u09b6\u09c7\u09b7|\u09b8\u09ac\u09b6\u09c7\u09b7)/i.test(
+    String(question ?? ''),
+  );
+}
+
+/** Bangla script in the query decides which Wikipedia/News edition is useful. */
+function editionFor(query) {
+  return /[\u0980-\u09FF]/.test(String(query ?? '')) ? 'bn' : 'en';
+}
+
+async function safeFetch(url, { as, timeoutMs, fetchImpl }) {
+  try {
+    const response = await fetchImpl(url, {
+      headers: {
+        accept: as === 'json' ? 'application/json' : 'application/rss+xml, application/xml, text/xml',
+        'user-agent': USER_AGENT,
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) return null;
+    return as === 'json' ? await response.json() : await response.text();
+  } catch {
+    return null;
+  }
+}
+
+export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } = {}) {
+  const settings = config?.live ?? {};
+  const enabled = settings.enabled !== false && typeof fetchImpl === 'function';
+  const timeoutMs = Number.isFinite(settings.timeoutMs) ? settings.timeoutMs : 5000;
+  const maxResults = Number.isFinite(settings.maxResults) ? settings.maxResults : 4;
+
+  function empty(reason) {
+    return { used: false, reason, provider: null, retrievedAt: null, results: [] };
+  }
+
+  async function newsLookup(query, edition, limit, window = '') {
+    if (limit <= 0) return [];
+    const params = new URLSearchParams({
+      q: `${String(query).slice(0, 180)}${window ? ` ${window}` : ''}`,
+      hl: edition === 'bn' ? 'bn' : 'en-US',
+      gl: edition === 'bn' ? 'BD' : 'US',
+      ceid: edition === 'bn' ? 'BD:bn' : 'US:en',
+    });
+    const xml = await safeFetch(`${NEWS_ENDPOINT}?${params.toString()}`, {
+      as: 'text',
+      timeoutMs,
+      fetchImpl,
+    });
+    if (!xml) return [];
+    return parseNewsRss(xml, { max: limit }).filter((item) => !REFERENCE_TITLE.test(item.title));
+  }
+
+  async function wikiLookup(query, edition, limit) {
+    if (limit <= 0) return [];
+    const params = new URLSearchParams({
+      action: 'query',
+      format: 'json',
+      list: 'search',
+      srsearch: String(query).slice(0, 200),
+      srlimit: String(limit),
+      utf8: '1',
+    });
+    const json = await safeFetch(WIKI_ENDPOINT.replace('{lang}', edition) + `?${params.toString()}`, {
+      as: 'json',
+      timeoutMs,
+      fetchImpl,
+    });
+    return json ? parseWikipediaSearch(json, { max: limit, lang: edition }) : [];
+  }
+
+  return {
+    enabled,
+
+    /**
+     * Look up current context for one question.
+     *
+     * @param {{query:string, timeSensitive?:boolean}} input
+     * @returns {Promise<{used:boolean, reason:string|null, provider:string|null, retrievedAt:string|null, results:object[]}>}
+     */
+    async search({ query, timeSensitive = false } = {}) {
+      const text = String(query ?? '').replace(/\s+/g, ' ').trim();
+      if (!enabled) return empty('disabled');
+      if (text.length < 3) return empty('empty_query');
+
+      const startedAt = Date.now();
+      const edition = editionFor(text);
+      const retrievedAt = new Date().toISOString();
+      const todayNews = wantsTodayNews(text);
+
+      /** Keep the distinct results that share a term with the query. */
+      const collect = (results, query) => {
+        const terms = relevanceTerms(query);
+        const seen = new Set();
+        const unique = [];
+        for (const result of results) {
+          // Feeding "Iron Man finally suits up" to a question about a prime
+          // minister reads as a wrong answer, so a headline with no shared word
+          // with the question is dropped rather than passed to the model.
+          if (!isRelevant(result, terms)) continue;
+          const key = result.title.toLowerCase().slice(0, 90);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          unique.push(result);
+          if (unique.length >= maxResults) break;
+        }
+        return unique;
+      };
+
+      // News headlines settle "what is happening now"; Wikipedia settles "what
+      // is this". A current-affairs question needs both, so they run together
+      // rather than adding two round trips to the answer time.
+      const lookup = async (query) => {
+        try {
+          if (timeSensitive) {
+            // For "what happened today", only dated headlines are an answer. An
+            // encyclopedia page written years ago, cited as this morning's news,
+            // is exactly the confident wrong answer this app must never give, so
+            // a current-affairs question never falls back to Wikipedia.
+            //
+            // "What is the big news today" wants this morning; "who is the PM"
+            // wants the best match even if it is months old. So the news window
+            // is widened only until something is found, and every result keeps
+            // its publication date for the answer to state.
+            const windows = todayNews ? ['when:1d', 'when:7d', ''] : [''];
+            for (const window of windows) {
+              const news = await newsLookup(query, edition, maxResults * 2, window);
+              if (news.length > 0) return news;
+            }
+            return [];
+          }
+          return await wikiLookup(query, edition, maxResults);
+        } catch (err) {
+          logger?.warn('live web lookup failed', { message: err?.message ?? 'unknown' });
+          return null;
+        }
+      };
+
+      // A long conversational question ("onek din dhore news dekhini, current
+      // update dao") makes a poor search query, and its extra words can filter
+      // out every real headline. Try the content words first, then only the
+      // three most important ones, and give up only after both.
+      let unique = [];
+      for (const width of [6, 3]) {
+        const query = buildLiveQuery(text, width);
+        const results = await lookup(query);
+        if (results === null) return empty('lookup_failed');
+        unique = collect(results, query);
+        if (unique.length > 0) break;
+      }
+
+      if (unique.length === 0) return empty('no_results');
+
+      logger?.info('live web context retrieved', {
+        results: unique.length,
+        timeSensitive,
+        edition,
+        ms: Date.now() - startedAt,
+      });
+
+      return {
+        used: true,
+        reason: null,
+        provider: [...new Set(unique.map((result) => result.source).filter(Boolean))].join(', ') || 'Live web',
+        retrievedAt,
+        results: unique.map((result, index) => ({ id: `W${index + 1}`, ...result })),
+      };
+    },
+  };
+}
+
+export default createLiveWeb;

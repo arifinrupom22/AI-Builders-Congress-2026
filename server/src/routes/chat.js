@@ -85,6 +85,9 @@ export function chatRouter({ store, teacher, config }) {
           citations: result.citations,
           warnings: result.warnings,
           provenance: result.provenance,
+          // Live web sources survive a page reload, so the student can always
+          // reopen the article an answer was based on.
+          live: result.live ?? null,
           createdAt: new Date().toISOString(),
         },
       ],
