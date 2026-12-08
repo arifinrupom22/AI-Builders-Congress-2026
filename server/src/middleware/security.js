@@ -76,7 +76,12 @@ export function securityHeaders(req, res, next) {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-  res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), microphone=()');
+  // The AI Teacher's Speak button uses the browser's own speech recognition,
+  // which needs the microphone. `microphone=()` refused it for the whole page,
+  // so the browser never asked and the recognizer failed with a generic error
+  // that looked like a dead button. `(self)` allows only this origin; camera and
+  // geolocation stay closed.
+  res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), microphone=(self)');
   // API responses must never be cached by a shared proxy: they can contain a
   // student's own material.
   if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');

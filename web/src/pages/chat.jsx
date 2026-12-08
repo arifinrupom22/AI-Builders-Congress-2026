@@ -20,6 +20,7 @@ import { ScopePicker } from '../components/ScopePicker.jsx';
 import {
   VOICE_LANGUAGE_OPTIONS,
   defaultVoiceLanguage,
+  requestMicrophoneAccess,
   speechRecognitionSupported,
   speechSynthesisSupported,
   speakText,
@@ -323,7 +324,12 @@ export default function ChatPage({ route }) {
   // A message stays on screen when dictation produced nothing, so a missing
   // microphone or a denied permission cannot look like a dead button.
   const [voiceNotice, setVoiceNotice] = useState(null);
+  // True while the browser is being asked for the microphone, so a second tap
+  // cannot start two recognizers and the button can show that it is working.
+  const [requestingMic, setRequestingMic] = useState(false);
   const recognitionRef = useRef(null);
+  // A deliberate Stop is not a failed attempt, so it must not say "no speech".
+  const stoppedByHandRef = useRef(false);
   const canDictate = useMemo(() => speechRecognitionSupported(), []);
   const canSpeak = useMemo(() => speechSynthesisSupported(), []);
 
@@ -510,9 +516,10 @@ export default function ChatPage({ route }) {
    * as soon as the recognizer finishes - that is what makes "ask by voice" a
    * single action instead of typing the result by hand.
    */
-  const toggleDictation = useCallback(() => {
+  const toggleDictation = useCallback(async () => {
     const draft = question;
     if (listening) {
+      stoppedByHandRef.current = true;
       recognitionRef.current?.stop();
       return;
     }
@@ -520,14 +527,30 @@ export default function ChatPage({ route }) {
       notify('Voice input is not available in this browser. Chrome, Edge and Safari support it.', 'warning');
       return;
     }
+    if (requestingMic) return;
     stopSpeaking();
     setSpeakingId(null);
     setError(null);
     setVoiceNotice(null);
+
+    // Open the microphone before starting the recognizer. The recognizer reports
+    // every kind of refusal as one vague error, and a page whose policy forbids
+    // capture fails without even asking - which is exactly why Speak used to do
+    // nothing at all. This step asks properly and explains any refusal.
+    setRequestingMic(true);
+    const access = await requestMicrophoneAccess();
+    setRequestingMic(false);
+    if (!access.ok) {
+      setVoiceNotice(access.message);
+      notify(access.message, 'error');
+      return;
+    }
+
     // A recognizer that ends without a result and without an error used to fail
     // silently, which looked exactly like a broken microphone. Track the error so
     // the student is always told what happened.
     let voiceFailed = false;
+    stoppedByHandRef.current = false;
     const recognition = startDictation({
       language: dictationLang,
       onInterim: (text) => setQuestion(text),
@@ -545,7 +568,7 @@ export default function ChatPage({ route }) {
           // Nothing was heard: put the typed draft back instead of clearing it,
           // and say so rather than leaving the student guessing.
           setQuestion(draft);
-          if (!voiceFailed) {
+          if (!voiceFailed && !stoppedByHandRef.current) {
             setVoiceNotice(
               'No speech was heard. Check that a microphone is connected and allowed for this site, then try again.',
             );
@@ -557,7 +580,7 @@ export default function ChatPage({ route }) {
       recognitionRef.current = recognition;
       setListening(true);
     }
-  }, [question, listening, canDictate, dictationLang, notify, ask]);
+  }, [question, listening, canDictate, requestingMic, dictationLang, notify, ask]);
 
   // Leaving the page must not leave the microphone on or an answer talking.
   useEffect(
@@ -776,7 +799,7 @@ export default function ChatPage({ route }) {
                           rememberDictationLanguage(e.target.value);
                           setVoiceNotice(null);
                         }}
-                        disabled={listening || asking}
+                        disabled={listening || asking || requestingMic}
                         title="Which language you will speak"
                       >
                         {VOICE_LANGUAGE_OPTIONS.map((option) => (
@@ -787,11 +810,19 @@ export default function ChatPage({ route }) {
                       </select>
                       <Button
                         variant={listening ? 'danger' : 'secondary'}
+                        size="sm"
                         icon={listening ? 'stop' : 'mic'}
                         onClick={toggleDictation}
+                        loading={requestingMic}
                         disabled={asking}
                         aria-pressed={listening}
-                        title={listening ? 'Stop listening' : 'Ask by voice'}
+                        title={
+                          requestingMic
+                            ? 'Waiting for microphone permission'
+                            : listening
+                              ? 'Stop listening'
+                              : 'Ask by voice'
+                        }
                       >
                         {listening ? 'Stop' : 'Speak'}
                       </Button>

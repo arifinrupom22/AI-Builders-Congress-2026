@@ -2587,6 +2587,12 @@ select.ls-input {
   margin-bottom: var(--s3);
 }
 
+/* The microphone hint is a flex child of the input column, which already spaces
+   its children: its own margin doubled the gap above the textarea. */
+.composer__input > .composer__hint {
+  margin-bottom: 0;
+}
+
 .composer__input {
   display: flex;
   flex-direction: column;
@@ -2638,17 +2644,36 @@ select.ls-input {
   justify-content: flex-end;
 }
 
+/* The voice controls sit beside Ask, so the language select and the microphone
+   button share one height and one type size. A full-size button next to a small
+   select made Speak look like it had grown. */
 .composer__voice {
   display: flex;
   align-items: center;
   gap: var(--s2);
 }
 
+.composer__voice-lang,
+.composer__voice .ls-btn {
+  height: 34px;
+  padding-block: 0;
+  font-size: var(--text-xs);
+}
+
 .composer__voice-lang {
   width: auto;
-  min-width: 100px;
-  padding-block: 0.35rem;
-  font-size: var(--text-xs);
+  min-width: 96px;
+  padding-inline: var(--s2);
+  font-family: var(--font-ui);
+}
+
+.composer__voice .ls-btn {
+  gap: 6px;
+  padding-inline: var(--s3);
+}
+
+.composer__voice .ls-btn .icon {
+  flex: none;
 }
 
 /* A pulsing outline on the recording button: the only cue that the browser is
@@ -2753,8 +2778,15 @@ select.ls-input {
     justify-content: space-between;
   }
 
+  /* Let the language select and Speak keep their natural width so Ask stays on
+     the same line; stretching the voice group pushed Ask onto a line of its own. */
   .composer__voice {
-    flex: 1;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .composer__voice-lang {
+    min-width: 84px;
   }
 }
 

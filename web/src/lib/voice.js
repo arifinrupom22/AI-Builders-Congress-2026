@@ -14,6 +14,8 @@
  */
 
 const MAX_UTTERANCE_CHARS = 220;
+/** How long a microphone permission prompt may stay unanswered. */
+const MIC_ACCESS_TIMEOUT_MS = 20000;
 
 /** The recognition constructor, or null where the browser has none. */
 export function getSpeechRecognition() {
@@ -137,6 +139,70 @@ export function hasVoiceFor(language) {
     return Boolean(findVoice(window.speechSynthesis.getVoices?.() ?? [], language));
   } catch {
     return false;
+  }
+}
+
+/**
+ * Ask the browser for the microphone, and say why it was refused.
+ *
+ * Speech recognition fails with one vague error for every cause: a blocked
+ * permission, a page policy that forbids capture, an insecure origin, a busy
+ * device. Opening the microphone first turns those into one readable message,
+ * so a student sees what to fix instead of a button that appears dead.
+ *
+ * Returns { ok: true } once access is granted, or { ok: false, message }.
+ */
+export async function requestMicrophoneAccess() {
+  if (typeof window === 'undefined') {
+    return { ok: false, message: 'Voice input needs a browser.' };
+  }
+  // Capture is only allowed on https:// (or localhost). A plain-http page gets
+  // no prompt at all, which is indistinguishable from a broken microphone.
+  if (window.isSecureContext === false) {
+    return {
+      ok: false,
+      message: 'Voice input needs a secure page. Open this site over https:// and try again.',
+    };
+  }
+  const media = window.navigator?.mediaDevices;
+  if (typeof media?.getUserMedia !== 'function') {
+    // Some browsers expose speech recognition without the media API; let the
+    // recognizer try instead of refusing on their behalf.
+    return { ok: true };
+  }
+  try {
+    // A permission prompt nobody answers leaves this promise pending forever,
+    // which would keep the button spinning. Give up after a while instead.
+    const stream = await Promise.race([
+      media.getUserMedia({ audio: true }),
+      new Promise((_, reject) =>
+        window.setTimeout(() => reject({ name: 'TimeoutError' }), MIC_ACCESS_TIMEOUT_MS),
+      ),
+    ]);
+    // The recognizer opens its own capture; this one only proves the permission.
+    for (const track of stream?.getTracks?.() ?? []) track.stop();
+    return { ok: true };
+  } catch (error) {
+    const reasons = {
+      NotAllowedError:
+        'Microphone access was blocked. Click the microphone icon in the address bar, choose Allow, then press Speak again.',
+      PermissionDeniedError:
+        'Microphone access was blocked. Click the microphone icon in the address bar, choose Allow, then press Speak again.',
+      NotFoundError: 'No microphone was found. Connect one, then press Speak again.',
+      DevicesNotFoundError: 'No microphone was found. Connect one, then press Speak again.',
+      NotReadableError: 'The microphone is being used by another app. Close it, then press Speak again.',
+      TrackStartError: 'The microphone is being used by another app. Close it, then press Speak again.',
+      SecurityError: 'This page is not allowed to use the microphone. Open it over https:// and try again.',
+      OverconstrainedError: 'The selected microphone cannot be used. Pick another input device and try again.',
+      TimeoutError:
+        'The microphone permission prompt is still waiting. Allow it in the browser (the microphone icon in the address bar), then press Speak again.',
+    };
+    return {
+      ok: false,
+      message:
+        reasons[error?.name] ??
+        'The microphone could not be opened. Check the site permissions and that a microphone is connected.',
+    };
   }
 }
 
@@ -296,4 +362,4 @@ export function stopSpeaking() {
   }
 }
 
-export default { startDictation, speakText, stopSpeaking };
+export default { requestMicrophoneAccess, startDictation, speakText, stopSpeaking };
