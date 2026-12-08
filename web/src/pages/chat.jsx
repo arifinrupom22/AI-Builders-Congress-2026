@@ -21,6 +21,7 @@ import {
   VOICE_LANGUAGE_OPTIONS,
   defaultVoiceLanguage,
   preferredSpeechLanguage,
+  primeSpeechSynthesis,
   requestMicrophoneAccess,
   speechRecognitionSupported,
   speechSynthesisSupported,
@@ -62,9 +63,16 @@ function rememberDictationLanguage(id) {
   }
 }
 
-/** Shown when an answer is in Bangla but this browser has no Bangla voice. */
+/**
+ * Shown when an answer is in Bangla but this browser has no Bangla voice.
+ *
+ * Windows itself ships no Bangla text-to-speech voice at all, so the old advice
+ * ("add the voice in Settings") sent a student to a list that does not contain
+ * it. Microsoft Edge has free Bangla voices built in and working out of the box,
+ * which is the one step that actually plays the answer on a Windows PC.
+ */
 const NO_BANGLA_VOICE =
-  'This browser has no Bangla voice installed, so a Bangla answer cannot be read aloud here — an English voice would just read the Bangla letters as nonsense. On Windows: Settings → Time & language → Speech → Add voices → বাংলা. English answers still play normally.';
+  'No Bangla voice in this browser, so a Bangla answer cannot be read aloud here — an English voice would just read the Bangla letters as nonsense. Microsoft Edge has free Bangla voices built in: open this site in Edge and Listen works. English answers still play here.';
 
 /**
  * What the teacher is doing while the answer is composed. They are real stages
@@ -446,11 +454,13 @@ export default function ChatPage({ route }) {
   const messageId = (message) => message.id ?? message.createdAt;
 
   // What was last explained, so a spoken follow-up is recognised in the same
-  // language as the conversation it continues.
-  const lastAnswerText = useMemo(
-    () => [...messages].reverse().find((message) => message.role === 'assistant')?.content ?? '',
+  // language as the conversation it continues - and so a missing Bangla voice
+  // can offer to read that same answer again once a voice has arrived.
+  const lastAnswerMessage = useMemo(
+    () => [...messages].reverse().find((message) => message.role === 'assistant') ?? null,
     [messages],
   );
+  const lastAnswerText = lastAnswerMessage?.content ?? '';
 
   /**
    * Read one answer out loud, or stop if it is already being read.
@@ -496,6 +506,21 @@ export default function ChatPage({ route }) {
     },
     [speakAnswer, speakingId],
   );
+
+  /**
+   * Try reading again after a missing voice.
+   *
+   * A voice can arrive after the answer was written (a browser downloads its
+   * online Bangla voices with the page), so the notice offers the same press
+   * again rather than making the student reload the whole app.
+   */
+  const retryReadAloud = useCallback(() => {
+    if (!lastAnswerMessage) {
+      setVoiceNotice(null);
+      return;
+    }
+    speakAnswer(lastAnswerMessage);
+  }, [lastAnswerMessage, speakAnswer]);
 
   const ask = useCallback(
     async (text) => {
@@ -652,6 +677,12 @@ export default function ChatPage({ route }) {
       setListeningLanguage(speechLanguage);
     }
   }, [question, listening, canDictate, requestingMic, dictationLang, lastAnswerText, language, notify, ask]);
+
+  // Load the browser's voice list while the page is still being read, not when
+  // the student presses Listen: the list is empty on the first frame.
+  useEffect(() => {
+    primeSpeechSynthesis();
+  }, []);
 
   // Leaving the page must not leave the microphone on or an answer talking.
   useEffect(
@@ -848,6 +879,9 @@ export default function ChatPage({ route }) {
               {!listening && voiceNotice ? (
                 <p className="composer__hint composer__hint--warn">
                   <Icon name="alert" size={13} /> {voiceNotice}
+                  <button type="button" className="composer__hint-action" onClick={retryReadAloud}>
+                    Try again
+                  </button>
                 </p>
               ) : null}
               <label className="sr-only" htmlFor="chat-question">

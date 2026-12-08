@@ -2696,6 +2696,22 @@ select.ls-input {
   color: var(--c-warning);
 }
 
+/* "Try again" inside a hint: a voice can arrive after the page loaded (Edge
+   downloads its Bangla voices), so the notice must not be a dead end. */
+.composer__hint-action {
+  flex: none;
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
 .msg__speak {
   display: inline-flex;
   align-items: center;

@@ -14,8 +14,15 @@
  */
 
 const MAX_UTTERANCE_CHARS = 220;
+/** How long to wait for a voice list that is still loading. */
+const VOICE_WAIT_MS = 4500;
+/** How often that wait re-checks the list: online voices arrive late. */
+const VOICE_POLL_MS = 250;
 /** How long a microphone permission prompt may stay unanswered. */
 const MIC_ACCESS_TIMEOUT_MS = 20000;
+
+/** Bumped by every spoken answer and every Stop, so a late start stays silent. */
+let speechSession = 0;
 
 /** The recognition constructor, or null where the browser has none. */
 export function getSpeechRecognition() {
@@ -33,6 +40,33 @@ export function speechSynthesisSupported() {
     'speechSynthesis' in window &&
     typeof window.SpeechSynthesisUtterance === 'function'
   );
+}
+
+/** Every voice the browser will offer, safely (the API can be missing here). */
+export function listVoices() {
+  try {
+    return window.speechSynthesis?.getVoices?.() ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Ask the browser to load its voice list now.
+ *
+ * The list is empty on the first frames of a page, and a browser only fetches
+ * its online voices (the free Bangla ones Microsoft Edge ships) after a while.
+ * Asking at mount means the list is usually complete by the first Listen press.
+ */
+export function primeSpeechSynthesis() {
+  if (!speechSynthesisSupported()) return;
+  try {
+    const synth = window.speechSynthesis;
+    synth.getVoices?.();
+    synth.addEventListener?.('voiceschanged', () => synth.getVoices?.(), { once: true });
+  } catch {
+    /* a browser without the event still speaks; it just loads later */
+  }
 }
 
 export const VOICE_LANGUAGE_OPTIONS = [
@@ -128,13 +162,20 @@ export function splitForSpeech(text, maxChars = MAX_UTTERANCE_CHARS) {
  * language entirely. Callers now stop and explain instead.
  */
 export function findVoice(voices, language) {
-  const list = Array.isArray(voices) ? voices : [];
   const wanted = String(language ?? '').toLowerCase();
   if (!wanted) return null;
-  const exact = list.find((voice) => String(voice?.lang ?? '').toLowerCase() === wanted);
-  if (exact) return exact;
   const prefix = wanted.slice(0, 2);
-  return list.find((voice) => String(voice?.lang ?? '').toLowerCase().startsWith(prefix)) ?? null;
+  // Same language only: an English voice reading Bangla script is not a match.
+  const matching = (Array.isArray(voices) ? voices : []).filter((voice) =>
+    String(voice?.lang ?? '').toLowerCase().startsWith(prefix),
+  );
+  if (matching.length === 0) return null;
+  const region = (voice) => (String(voice.lang ?? '').toLowerCase() === wanted ? 0 : 1);
+  // Within the language, the better-sounding voice wins: Edge's online natural
+  // Bangla voices sound like a person, the offline fallbacks sound like a robot.
+  const quality = (voice) =>
+    /natural|neural|online/i.test(String(voice?.name ?? '')) ? 0 : voice?.localService === false ? 1 : 2;
+  return [...matching].sort((a, b) => region(a) - region(b) || quality(a) - quality(b))[0];
 }
 
 /** Does this browser have a voice for the language tag? */
@@ -310,36 +351,57 @@ export function startDictation({ language = 'en-US', onInterim, onFinal, onError
  * Returns false when speech synthesis is unavailable or there is nothing to
  * say, so a caller can leave its "speaking" indicator off.
  */
-export function speakText(text, { lang, onEnd, onError, onVoiceMissing, rate = 1 } = {}) {
+export function speakText(
+  text,
+  { lang, onEnd, onError, onVoiceMissing, rate = 1, voiceWaitMs = VOICE_WAIT_MS } = {},
+) {
   if (!speechSynthesisSupported()) return false;
   const spoken = plainTextForSpeech(text);
   const chunks = splitForSpeech(spoken);
   if (chunks.length === 0) return false;
 
   const synth = window.speechSynthesis;
-  synth.cancel();
+  // Every press and every Stop starts a new session, so a voice that turns up
+  // late for an old answer can never start talking over the new one.
+  speechSession += 1;
+  const session = speechSession;
+  const alive = () => speechSession === session;
+  try {
+    synth.cancel();
+  } catch {
+    /* nothing was playing */
+  }
 
   const language = lang && lang !== 'auto' ? lang : speechLanguageFor(spoken);
 
-  const begin = (voices) => {
-    const voice = findVoice(voices, language);
-    // No voice in this language is a refusal, not a reason to use the default
-    // one: an English voice reading Bangla script produces nonsense syllables.
-    if (!voice) {
-      onVoiceMissing?.(language);
-      onEnd?.();
-      return;
+  let poll = null;
+  let onVoices = null;
+  const stopWaiting = () => {
+    if (poll !== null) {
+      window.clearInterval(poll);
+      poll = null;
     }
+    if (onVoices) {
+      try {
+        synth.removeEventListener?.('voiceschanged', onVoices);
+      } catch {
+        /* older browsers have no removeEventListener here */
+      }
+      onVoices = null;
+    }
+  };
 
+  const speakFrom = (voice) => {
     let index = 0;
     const speakNext = () => {
+      if (!alive()) return;
       if (index >= chunks.length) {
         onEnd?.();
         return;
       }
       const utterance = new window.SpeechSynthesisUtterance(chunks[index]);
       index += 1;
-      utterance.lang = language;
+      utterance.lang = voice.lang || language;
       utterance.rate = rate;
       utterance.voice = voice;
       utterance.onend = speakNext;
@@ -356,36 +418,59 @@ export function speakText(text, { lang, onEnd, onError, onVoiceMissing, rate = 1
     window.setTimeout(speakNext, 40);
   };
 
-  // Chrome returns an empty list until its voice list has loaded, and a voice
-  // decision made against an empty list is always "missing". Wait for the
-  // event, with a short timeout so a browser that never fires it still speaks.
-  const ready = synth.getVoices?.() ?? [];
-  if (ready.length > 0) {
-    begin(ready);
+  // True once speaking has started; false while this language still has no voice.
+  const begin = () => {
+    if (!alive()) {
+      stopWaiting();
+      return true;
+    }
+    const voice = findVoice(listVoices(), language);
+    if (!voice) return false;
+    stopWaiting();
+    speakFrom(voice);
+    return true;
+  };
+
+  if (begin()) return true;
+
+  // No voice yet. The list is empty until the browser has loaded it, and the
+  // free Bangla voices a Windows browser can offer (Edge's online ones) always
+  // arrive after the page - reporting "missing" on one look refused speech that
+  // would have worked a moment later. Wait for the list, then say so.
+  const giveUp = () => {
+    stopWaiting();
+    if (!alive()) return;
+    // No voice in this language is a refusal, not a reason to use the default
+    // one: an English voice reading Bangla script produces nonsense syllables.
+    onVoiceMissing?.(language);
+    onEnd?.();
+  };
+
+  onVoices = begin;
+  try {
+    synth.addEventListener?.('voiceschanged', onVoices);
+  } catch {
+    /* fall through to the polling below */
+  }
+  if (voiceWaitMs <= 0) {
+    giveUp();
     return true;
   }
-
-  let settled = false;
-  const start = () => {
-    if (settled) return;
-    settled = true;
-    try {
-      synth.removeEventListener?.('voiceschanged', start);
-    } catch {
-      /* older browsers have no removeEventListener here */
+  const startedAt = Date.now();
+  poll = window.setInterval(() => {
+    if (!alive()) {
+      stopWaiting();
+      return;
     }
-    begin(synth.getVoices?.() ?? []);
-  };
-  try {
-    synth.addEventListener?.('voiceschanged', start);
-  } catch {
-    /* fall through to the timeout below */
-  }
-  window.setTimeout(start, 1200);
+    if (begin()) return;
+    if (Date.now() - startedAt >= voiceWaitMs) giveUp();
+  }, VOICE_POLL_MS);
   return true;
 }
 
 export function stopSpeaking() {
+  // Ending the session first stops a waiting poll from starting the next chunk.
+  speechSession += 1;
   if (!speechSynthesisSupported()) return;
   try {
     window.speechSynthesis.cancel();
