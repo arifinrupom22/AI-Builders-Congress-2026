@@ -7716,6 +7716,13 @@ select.ls-input {
    section hue, which is why it changes with the appearance control without
    anything here knowing which theme is on.
    ========================================================================== */
+/* The arrow is drawn on the canvas, so the system pointer steps aside.
+   Nothing else in the app shows a cursor while the trail is running. */
+html.cursor-arrow,
+html.cursor-arrow * {
+  cursor: none !important;
+}
+
 .cursor-smoke {
   position: fixed;
   inset: 0;
