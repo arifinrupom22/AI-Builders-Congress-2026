@@ -12,6 +12,7 @@ import { AppShell, findNavEntry } from './components/AppShell.jsx';
 import { Alert, Button } from './components/ui.jsx';
 import { Icon } from './components/Icons.jsx';
 import { BootIntro } from './components/BootIntro.jsx';
+import { isFirebaseConfigured } from './lib/firebase.js';
 
 import HomePage from './pages/home.jsx';
 import MaterialsPage from './pages/materials.jsx';
@@ -108,6 +109,11 @@ function Runtime() {
 
   const accounts = config?.auth?.mode === 'required';
   const signedIn = Boolean(auth?.user);
+  // A local deployment works without an account, but when Firebase is set up it
+  // can still accept a signed-in one. Without this the sign-in form was
+  // unreachable there, so a device profile had no way out and no way to reach
+  // the account that owns its library.
+  const canSignIn = config?.auth?.provider === 'firebase' && isFirebaseConfigured;
   const needsOnboarding = accounts && signedIn && auth.user.onboardingCompleted !== true;
   // A provisioned account holds a temporary password until its owner replaces
   // it; nothing else in the app opens before that.
@@ -121,10 +127,16 @@ function Runtime() {
 
     if (!accounts) {
       // Demo deployment: `/` is the welcome page, everything else is the demo.
-      if (path === '/' ) return;
-      if (path === '/login' || path === '/signup' || path === '/reset' || path === '/onboarding') {
-        replace('/dashboard');
+      const authPath = path === '/login' || path === '/signup' || path === '/reset';
+      if (path === '/') return;
+      // Signing in is optional here, never required: a signed-in account gets
+      // the app, a signed-out visitor gets the study profile.
+      if (authPath) {
+        if (signedIn) replace('/dashboard');
+        else if (!canSignIn) replace('/dashboard');
+        return;
       }
+      if (path === '/onboarding') replace('/dashboard');
       return;
     }
 
@@ -157,7 +169,7 @@ function Runtime() {
     }
 
     if (!needsOnboarding && path === '/onboarding') replace('/dashboard');
-  }, [accounts, auth.state, bootState, needsOnboarding, needsPasswordChange, route.path, signedIn]);
+  }, [accounts, auth.state, bootState, canSignIn, needsOnboarding, needsPasswordChange, route.path, signedIn]);
 
   // The intro leaves 620ms after boot settles, matching its exit animation.
   useEffect(() => {

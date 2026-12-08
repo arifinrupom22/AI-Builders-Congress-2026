@@ -10,6 +10,7 @@ import { Badge, Button } from './ui.jsx';
 import { PreferencesControls } from './PublicChrome.jsx';
 import { SectionAura } from './SectionAura.jsx';
 import { sectionFor } from '../lib/sections.js';
+import { isFirebaseConfigured } from '../lib/firebase.js';
 
 export const NAV = [
   { to: '/dashboard', label: 'Overview', key: 'nav.overview', icon: 'home', title: 'Overview', blurb: 'Your library, activity and next step.' },
@@ -144,9 +145,12 @@ export function ToastStack({ toasts, onDismiss }) {
 }
 
 export function AppShell({ route, children }) {
-  const { ai, materials, learnerId, auth, toasts, dismissToast, health, refreshMaterials, bootState, t, signOut, notify } =
+  const { ai, materials, learnerId, auth, config, toasts, dismissToast, health, refreshMaterials, bootState, t, signOut, notify } =
     useApp();
   const accountName = auth?.user ? auth.user.displayName || auth.user.email : null;
+  // A local deployment runs on the device profile, but when Firebase is set up
+  // the person can sign in to reach the account that owns their library.
+  const canSignIn = config?.auth?.provider === 'firebase' && isFirebaseConfigured;
   const active = findNavEntry(route.path);
   // Each section carries its own hues and motif; the shell only supplies them.
   const section = sectionFor(route.path);
@@ -157,7 +161,9 @@ export function AppShell({ route, children }) {
     setSigningOut(true);
     try {
       await signOut();
-      window.location.hash = '#/login';
+      // Account deployments land on the sign-in form; a local one goes back to
+      // the study profile it just returned to.
+      window.location.hash = config?.auth?.mode === 'required' ? '#/login' : '#/dashboard';
     } catch (err) {
       notify(err.message ?? 'Could not sign out.', 'error');
     } finally {
@@ -243,6 +249,15 @@ export function AppShell({ route, children }) {
               >
                 <Icon name="logOut" size={15} />
               </button>
+            ) : canSignIn ? (
+              <a
+                href="#/login"
+                className="app__profile-link"
+                title={t('shell.signIn')}
+                aria-label={t('shell.signIn')}
+              >
+                <Icon name="user" size={15} />
+              </a>
             ) : null}
           </div>
           <p className="app__privacy">{ai?.privacy ?? 'No document text leaves this machine.'}</p>
