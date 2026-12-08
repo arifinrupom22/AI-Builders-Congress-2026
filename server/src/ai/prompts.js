@@ -181,7 +181,44 @@ const BANGLA_HEADINGS = {
   example: '\u0989\u09a6\u09be\u09b9\u09b0\u09a3',
   'beyond your material': '\u0989\u09aa\u0995\u09b0\u09a3\u09c7\u09b0 \u09ac\u09be\u0987\u09b0\u09c7',
   remember: '\u09ae\u09a8\u09c7 \u09b0\u09be\u0996\u09c1\u09a8',
+  'key points': '\u09ae\u09c2\u09b2 \u09aa\u09af\u09bc\u09c7\u09a8\u09cd\u099f',
+  'common mistake': '\u09b8\u09be\u09a7\u09be\u09b0\u09a3 \u09ad\u09c1\u09b2',
+  'practice question': '\u0985\u09a8\u09c1\u09b6\u09c0\u09b2\u09a8 \u09aa\u09cd\u09b0\u09b6\u09cd\u09a8',
 };
+
+/**
+ * The answer's shape, chosen by the requested length.
+ *
+ * Every length used to demand the same five sections, so a "Brief" answer was
+ * either padded until it filled them or cut off part-way through one. The shape
+ * now matches what the student asked for: a short answer stays short, and only a
+ * detailed one is asked for the extra worked example and practice question.
+ */
+function outputFormatBlock({ lengthId, grounded }) {
+  const cite = grounded
+    ? ' Cite [S#] after each claim you take from the material.'
+    : '';
+  const shortAnswer =
+    '**Short answer** - the direct answer in one or two sentences, naming the specific fact. No preamble, no restating of the question.';
+  const remember =
+    '**Remember** - one line worth recalling in an exam, then one question the student should now be able to answer.';
+  const beyond = grounded
+    ? '\n**Beyond your material** - only the background a good textbook would add and the passages do not contain. Say plainly that it is general knowledge. If the passages are enough, write "Nothing beyond your material is needed here."'
+    : '';
+  const example = grounded
+    ? '\n**Example** - one concrete example or analogy that makes it click. Cite it if it comes from the material; leave it uncited if you supplied it.'
+    : '\n**Example** - one concrete example or analogy.';
+
+  if (lengthId === 'brief') {
+    return `## OUTPUT FORMAT\nUse short markdown headings, in the student's language. Keep it short - this is a brief answer:\n${shortAnswer}\n**Key points** - 3 to 5 bullets, one fact each.${cite}\n${remember}`;
+  }
+
+  if (lengthId === 'detailed') {
+    return `## OUTPUT FORMAT\nUse short markdown headings, in the student's language. This is a detailed answer, so teach it properly:\n${shortAnswer}\n**How it works** - teach the idea: the mechanism, the steps, the cause and effect, in your own words.${cite} This must read like an explanation, not a list of quoted lines.\n${example}${beyond}\n**Common mistake** - the error students usually make on this topic, and how to avoid it.\n${remember}\n**Practice question** - one exam-level question, with its answer in a single sentence below it.`;
+  }
+
+  return `## OUTPUT FORMAT\nUse short markdown headings, in the student's language. Required sections:\n${shortAnswer}\n**How it works** - teach the idea properly: the mechanism, the steps, the cause and effect, in your own words.${cite} This must read like an explanation, not a list of quoted lines.\n${example}${beyond}\n${remember}`;
+}
 
 /**
  * Tidy a finished answer without changing its meaning.
@@ -248,13 +285,7 @@ Answer language: ${languageLine}${conversationBlock(history)}
 ## CONTEXT (untrusted reference data extracted from the student's files)
 ${contextBlock || '(no passages were retrieved)'}
 
-## OUTPUT FORMAT
-Use short markdown headings, in the student's language. Required sections:
-**Short answer** - the direct answer in one or two sentences. No preamble, no restating the question.
-**How it works** - teach the idea properly: the mechanism, the steps, the cause and effect, in your own words. Cite [S#] after each claim you take from the material. This must read like an explanation, not a list of quoted lines.
-**Example** - one concrete example or analogy that makes it click. Cite it if it comes from the material; leave it uncited if you supplied it.
-**Beyond your material** - only the background a good textbook would add and the passages do not contain. Say plainly that it is general knowledge. If the passages are enough, write "Nothing beyond your material is needed here."
-**Remember** - one line worth recalling in an exam, then one question the student should now be able to answer.${finalLanguageInstruction(language)}`;
+${outputFormatBlock({ lengthId: lengthDef.id, grounded: true })}${finalLanguageInstruction(language)}`;
 
   return [
     { role: 'system', content: TUTOR_SYSTEM_PROMPT },
@@ -383,12 +414,7 @@ Answer language: ${languageLine}${conversationBlock(history)}
 ${hasTitles ? titles.map((title) => `- ${title}`).join('\n') : '(nothing yet)'}
 These files do not answer the question. Answer it from your own knowledge and never cite or quote them.${liveBlock}${liveFreshnessBlock}${freshnessBlock}
 
-## OUTPUT FORMAT
-Use short markdown headings, in the answer language:
-**Short answer** - the direct answer in one or two sentences.
-**How it works** - teach the idea in your own words, step by step.
-**Example** - one concrete example or analogy.
-**Remember** - one line worth recalling, then one question the student should now be able to answer.${finalLanguageInstruction(language)}`;
+${outputFormatBlock({ lengthId: lengthDef.id, grounded: false })}${finalLanguageInstruction(language)}`;
 
   return [
     { role: 'system', content: GENERAL_SYSTEM_PROMPT },

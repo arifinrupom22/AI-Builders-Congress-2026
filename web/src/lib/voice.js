@@ -36,6 +36,10 @@ export function speechSynthesisSupported() {
 }
 
 export const VOICE_LANGUAGE_OPTIONS = [
+  // Auto follows the student's own words (typed draft, then the answer on
+  // screen), so speaking English in a Bangla interface is still recognised as
+  // English instead of being written down as Bangla-sounding nonsense.
+  { id: 'auto', label: 'Auto' },
   { id: 'bn-BD', label: 'বাংলা' },
   { id: 'en-US', label: 'English' },
 ];
@@ -207,6 +211,34 @@ export async function requestMicrophoneAccess() {
 }
 
 /**
+ * Which language the recognizer should listen in.
+ *
+ * The recogniser is not the same as language detection: an English recogniser
+ * hearing Bangla writes down English-sounding nonsense, and the tutor then
+ * answers that nonsense - in English, because that is what it was given. So the
+ * language select set beside Speak is the default, and anything that clearly
+ * shows what the student will speak overrides it: their own typed words in the
+ * box, and the language of the last answer. The text they dictated is what the
+ * server reads, so "speak Bangla, answer in Bangla" holds for voice and typing
+ * alike.
+ *
+ * @returns {'bn-BD'|'en-US'}
+ */
+export function preferredSpeechLanguage({ chosen, draft, lastAnswer, appLanguage } = {}) {
+  const options = VOICE_LANGUAGE_OPTIONS.map((option) => option.id);
+  const draftText = String(draft ?? '').trim();
+  const isBangla = (value) => speechLanguageFor(value) === 'bn-BD';
+
+  // Typed words are the strongest signal: the student is already writing in
+  // that language and is about to speak in it.
+  if (draftText.length >= 2) return isBangla(draftText) ? 'bn-BD' : 'en-US';
+  const answer = String(lastAnswer ?? '').trim();
+  if (answer.length >= 2) return isBangla(answer) ? 'bn-BD' : 'en-US';
+  if (options.includes(chosen)) return chosen;
+  return appLanguage === 'bn' ? 'bn-BD' : defaultVoiceLanguage();
+}
+
+/**
  * Start dictation.
  *
  * Returns the recognizer so the caller can stop it, or null when the browser
@@ -362,4 +394,4 @@ export function stopSpeaking() {
   }
 }
 
-export default { requestMicrophoneAccess, startDictation, speakText, stopSpeaking };
+export default { preferredSpeechLanguage, requestMicrophoneAccess, startDictation, speakText, stopSpeaking };

@@ -12,7 +12,7 @@
  * The client always receives `generationMode` and `provenance` so the UI can
  * never present a local extractive answer as if a model wrote it.
  */
-import { detectQuestionLanguage } from '../retrieval/tokenize.js';
+import { contentTokens, detectQuestionLanguage } from '../retrieval/tokenize.js';
 import {
   ANSWER_MODES,
   ANSWER_LENGTHS,
@@ -85,7 +85,13 @@ export function latinCharCount(text) {
  * terms, it is a Bangla answer.
  */
 export function needsEnglishRetry(language, answer) {
-  return language === 'en' && banglaCharCount(answer) > 150;
+  const text = String(answer ?? '');
+  if (language !== 'en' || banglaCharCount(text) === 0) return false;
+  // Mostly Bangla means the model ignored an English question: it is not an
+  // English answer with a few Bangla terms. Judging by an absolute count missed
+  // short answers, so "what is X?" could come back twice in Bangla.
+  const letters = latinCharCount(text) + banglaCharCount(text);
+  return banglaCharCount(text) > 150 || banglaCharCount(text) / Math.max(letters, 1) > 0.4;
 }
 
 /**
@@ -377,10 +383,25 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
 
     // Bangla, Banglish (romanised Bangla) or English. Banglish is answered in
     // Bangla: the student is a Bangla speaker typing in Latin letters.
-    // A follow-up keeps the language of the turn it continues, so a Bangla
-    // conversation does not flip to English because "aro bolo" is Latin text.
-    const languageSource = followUp && lastUserTurn ? `${lastUserTurn} ${question}` : askedQuestion;
-    const detectedLanguage = instructionLanguage ?? detectQuestionLanguage(languageSource);
+    //
+    // The language follows the message being answered, not the conversation.
+    // A follow-up used to inherit the previous turn's language, so "why?" typed
+    // in English after a Bangla answer was answered in Bangla, and a Bangla
+    // follow-up after an English answer in English. The student's own words win;
+    // only a question with no words of its own ("?" or just punctuation) falls
+    // back to the turn it continues, so it is never answered in the wrong
+    // language for no reason.
+    const ownLanguage = detectQuestionLanguage(question);
+    const hasOwnWords = contentTokens(question).length > 0;
+    // A message that shows Bangla (script or Banglish) always decides for
+    // itself. So does an English message that carries real words. Only an
+    // English-looking message with no words of its own ("why?", "more") takes
+    // the language of the turn it continues.
+    const detectedLanguage =
+      instructionLanguage ??
+      (ownLanguage !== 'en' || hasOwnWords || !followUp
+        ? ownLanguage
+        : detectQuestionLanguage(lastUserTurn));
     const language = detectedLanguage === 'en' ? 'en' : 'bn';
     const banglish = detectedLanguage === 'banglish';
 

@@ -20,6 +20,7 @@ import { ScopePicker } from '../components/ScopePicker.jsx';
 import {
   VOICE_LANGUAGE_OPTIONS,
   defaultVoiceLanguage,
+  preferredSpeechLanguage,
   requestMicrophoneAccess,
   speechRecognitionSupported,
   speechSynthesisSupported,
@@ -41,14 +42,16 @@ import { formatRelative, pluralise, truncate } from '../lib/format.js';
  */
 const DICTATION_LANG_KEY = 'learnsphere.dictationLanguage';
 
-function rememberedDictationLanguage(appLanguage) {
+function rememberedDictationLanguage() {
   try {
     const saved = window.localStorage.getItem(DICTATION_LANG_KEY);
     if (saved && VOICE_LANGUAGE_OPTIONS.some((option) => option.id === saved)) return saved;
   } catch {
     /* private mode can block storage; the default below still works */
   }
-  return appLanguage === 'bn' ? 'bn-BD' : defaultVoiceLanguage();
+  // Auto: the recognizer follows the language the student is actually using, so
+  // speaking English in a Bangla interface is still recognised as English.
+  return 'auto';
 }
 
 function rememberDictationLanguage(id) {
@@ -318,7 +321,9 @@ export default function ChatPage({ route }) {
   // synthesizer. Neither is required for the teacher to work, so both are
   // feature-detected and simply absent where the browser has no support.
   const [listening, setListening] = useState(false);
-  const [dictationLang, setDictationLang] = useState(() => rememberedDictationLanguage(language));
+  const [dictationLang, setDictationLang] = useState(() => rememberedDictationLanguage());
+  // The language the recognizer actually opened in, shown while it listens.
+  const [listeningLanguage, setListeningLanguage] = useState(null);
   const [readAloud, setReadAloud] = useState(true);
   const [speakingId, setSpeakingId] = useState(null);
   // A message stays on screen when dictation produced nothing, so a missing
@@ -393,6 +398,13 @@ export default function ChatPage({ route }) {
   }, [readyMaterials]);
 
   const messageId = (message) => message.id ?? message.createdAt;
+
+  // What was last explained, so a spoken follow-up is recognised in the same
+  // language as the conversation it continues.
+  const lastAnswerText = useMemo(
+    () => [...messages].reverse().find((message) => message.role === 'assistant')?.content ?? '',
+    [messages],
+  );
 
   /**
    * Read one answer out loud, or stop if it is already being read.
@@ -546,13 +558,22 @@ export default function ChatPage({ route }) {
       return;
     }
 
+    // Which language to listen in. "Auto" follows the student: what they typed,
+    // then the language of the answer on screen, then the interface language.
+    // The transcript is what the server reads, so this is what keeps a spoken
+    // Bangla question answered in Bangla and a spoken English one in English.
+    const speechLanguage =
+      dictationLang === 'auto'
+        ? preferredSpeechLanguage({ draft, lastAnswer: lastAnswerText, appLanguage: language })
+        : dictationLang;
+
     // A recognizer that ends without a result and without an error used to fail
     // silently, which looked exactly like a broken microphone. Track the error so
     // the student is always told what happened.
     let voiceFailed = false;
     stoppedByHandRef.current = false;
     const recognition = startDictation({
-      language: dictationLang,
+      language: speechLanguage,
       onInterim: (text) => setQuestion(text),
       onError: (message) => {
         voiceFailed = true;
@@ -562,6 +583,7 @@ export default function ChatPage({ route }) {
       onEnd: (finalText) => {
         recognitionRef.current = null;
         setListening(false);
+        setListeningLanguage(null);
         const text = String(finalText ?? '').trim();
         if (text.length >= 2) ask(text);
         else {
@@ -579,8 +601,9 @@ export default function ChatPage({ route }) {
     if (recognition) {
       recognitionRef.current = recognition;
       setListening(true);
+      setListeningLanguage(speechLanguage);
     }
-  }, [question, listening, canDictate, requestingMic, dictationLang, notify, ask]);
+  }, [question, listening, canDictate, requestingMic, dictationLang, lastAnswerText, language, notify, ask]);
 
   // Leaving the page must not leave the microphone on or an answer talking.
   useEffect(
@@ -753,8 +776,13 @@ export default function ChatPage({ route }) {
             <div className="composer__input">
               {listening ? (
                 <p className="composer__hint composer__hint--live">
-                  <Icon name="mic" size={13} /> Listening ({dictationLang === 'bn-BD' ? 'বাংলা' : 'English'}) — speak your
-                  question. It is sent when you stop.
+                  <Icon name="mic" size={13} /> Listening (
+                  {(listeningLanguage ?? dictationLang) === 'bn-BD'
+                    ? 'বাংলা'
+                    : (listeningLanguage ?? dictationLang) === 'en-US'
+                      ? 'English'
+                      : 'auto'}
+                  ) — speak your question. It is sent when you stop.
                 </p>
               ) : null}
               {!listening && voiceNotice ? (

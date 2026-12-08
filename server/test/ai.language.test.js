@@ -1,0 +1,188 @@
+/**
+ * The answer must be in the language of the message it answers.
+ *
+ * The rule used to be applied to the whole conversation: a short follow-up took
+ * the language of the previous turn, so an English "why does it matter?" after a
+ * Bangla answer came back in Bangla, and a Bangla follow-up after an English
+ * answer came back in English. Voice dictation feeds the same text into the same
+ * endpoint, so this is the one place the rule has to hold for both.
+ *
+ * The provider is stubbed: no network, no quota.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createTeacher, needsEnglishRetry } from '../src/ai/teacher.js';
+import { buildAnswerMessages, buildGeneralMessages, normaliseAnswerFormat } from '../src/ai/prompts.js';
+
+const banglaQuestion = 'সালোক সংশ্লেষণ কী?';
+const banglaAnswer =
+  'সালোক সংশ্লেষণ হলো উদ্ভিদ সূর্যের আলো ব্যবহার করে খাদ্য তৈরি করার প্রক্রিয়া। এটি পাতার ক্লোরোফিলে ঘটে এবং অক্সিজেন ছাড়ে।';
+
+function makeTeacher() {
+  const calls = [];
+  const provider = {
+    id: 'stub',
+    label: 'Stub',
+    model: 'stub-1',
+    async chat({ messages }) {
+      calls.push(messages);
+      return { content: 'A stub answer that is long enough to look real. [S1]', providerId: 'stub' };
+    },
+  };
+  const retrieval = {
+    async search() {
+      return {
+        results: [],
+        queryTerms: ['stub'],
+        unknownTerms: [],
+        knownTerms: 1,
+        vocabularyOk: false,
+        reason: 'too_many_unknown_terms',
+        candidates: [],
+        documentsSearched: 0,
+        hasMaterials: false,
+        searchedMaterialIds: [],
+        minScore: 0.35,
+        topK: 6,
+        supported: false,
+      };
+    },
+    async allPassages() {
+      return [];
+    },
+  };
+  const teacher = createTeacher({
+    retrieval,
+    provider,
+    config: { retrieval: { contextChars: 6000 } },
+    logger: { info() {}, warn() {}, debug() {} },
+  });
+  return { teacher, calls };
+}
+
+/** The answer-language line the model was actually given. */
+function requestedLanguage(messages) {
+  const user = messages[messages.length - 1].content;
+  if (/Answer language: English/.test(user)) return 'en';
+  if (/Answer language: Bangla/.test(user)) return 'bn';
+  return null;
+}
+
+test('an English question is answered in English', async () => {
+  const { teacher, calls } = makeTeacher();
+  await teacher.answer({ learnerId: 'l1', question: 'What is photosynthesis?' });
+  assert.equal(requestedLanguage(calls[0]), 'en');
+});
+
+test('a Bangla question is answered in Bangla', async () => {
+  const { teacher, calls } = makeTeacher();
+  await teacher.answer({ learnerId: 'l1', question: banglaQuestion });
+  assert.equal(requestedLanguage(calls[0]), 'bn');
+});
+
+test('an English follow-up after a Bangla answer is answered in English', async () => {
+  const { teacher, calls } = makeTeacher();
+  await teacher.answer({
+    learnerId: 'l1',
+    question: 'Why does it matter?',
+    history: [
+      { role: 'user', content: banglaQuestion },
+      { role: 'assistant', content: banglaAnswer },
+    ],
+  });
+  assert.equal(requestedLanguage(calls[0]), 'en');
+});
+
+test('a Bangla follow-up after an English answer is answered in Bangla', async () => {
+  const { teacher, calls } = makeTeacher();
+  await teacher.answer({
+    learnerId: 'l1',
+    question: 'আরো বলো',
+    history: [
+      { role: 'user', content: 'What is an algorithm?' },
+      { role: 'assistant', content: 'An algorithm is a finite sequence of steps.' },
+    ],
+  });
+  assert.equal(requestedLanguage(calls[0]), 'bn');
+});
+
+test('Banglish stays Bangla even in an English conversation', async () => {
+  const { teacher, calls } = makeTeacher();
+  await teacher.answer({
+    learnerId: 'l1',
+    question: 'aro bolo',
+    history: [
+      { role: 'user', content: 'What is an algorithm?' },
+      { role: 'assistant', content: 'An algorithm is a finite sequence of steps.' },
+    ],
+  });
+  assert.equal(requestedLanguage(calls[0]), 'bn');
+});
+
+test('a wordless follow-up keeps the language of the turn it continues', async () => {
+  const { teacher, calls } = makeTeacher();
+  await teacher.answer({
+    learnerId: 'l1',
+    question: 'more',
+    history: [
+      { role: 'user', content: banglaQuestion },
+      { role: 'assistant', content: banglaAnswer },
+    ],
+  });
+  assert.equal(requestedLanguage(calls[0]), 'bn');
+});
+
+test('a short Bangla answer to an English question is retried, not shipped', () => {
+  // Mostly Bangla with almost no English is a wrong-language answer, whatever
+  // its length. A count-only rule let short Bangla answers through.
+  assert.equal(needsEnglishRetry('en', 'সালোক সংশ্লেষণ একটি প্রক্রিয়া।'), true);
+  assert.equal(needsEnglishRetry('en', 'Photosynthesis is how plants make food.'), false);
+  assert.equal(needsEnglishRetry('en', 'Photosynthesis (সালোক সংশ্লেষণ) makes glucose.'), false);
+  assert.equal(needsEnglishRetry('bn', 'সালোক সংশ্লেষণ একটি প্রক্রিয়া।'), false);
+});
+
+test('the requested length decides how many sections the answer has', () => {
+  const brief = buildGeneralMessages({ question: 'What is X?', mode: 'simple', length: 'brief', language: 'en' });
+  const briefText = brief[brief.length - 1].content;
+  assert.match(briefText, /Key points/);
+  assert.doesNotMatch(briefText, /How it works/);
+
+  const standard = buildGeneralMessages({ question: 'What is X?', mode: 'simple', length: 'standard', language: 'en' });
+  const standardText = standard[standard.length - 1].content;
+  assert.match(standardText, /How it works/);
+  assert.doesNotMatch(standardText, /Practice question/);
+
+  const detailed = buildGeneralMessages({ question: 'What is X?', mode: 'simple', length: 'detailed', language: 'en' });
+  const detailedText = detailed[detailed.length - 1].content;
+  assert.match(detailedText, /How it works/);
+  assert.match(detailedText, /Practice question/);
+});
+
+test('a grounded answer keeps its citation rule and still offers the material boundary', () => {
+  const messages = buildAnswerMessages({
+    question: 'What is an algorithm?',
+    passages: [
+      {
+        id: 'S1',
+        documentName: 'algorithm.pdf',
+        pageNumber: 2,
+        heading: 'Basics',
+        text: 'An algorithm is a finite sequence of steps.',
+      },
+    ],
+    mode: 'simple',
+    length: 'standard',
+    language: 'en',
+  });
+  const text = messages[messages.length - 1].content;
+  assert.match(text, /Cite \[S#\]/);
+  assert.match(text, /Beyond your material/);
+});
+
+test('the new section headings are translated in a Bangla answer', () => {
+  const out = normaliseAnswerFormat('**Key points**\n- এক\n\n**Common mistake**\nভুল\n\n**Practice question**\nপ্রশ্ন?', 'bn');
+  assert.match(out, /মূল পয়েন্ট/);
+  assert.match(out, /সাধারণ ভুল/);
+  assert.match(out, /অনুশীলন প্রশ্ন/);
+  assert.doesNotMatch(out, /Key points|Common mistake|Practice question/);
+});
