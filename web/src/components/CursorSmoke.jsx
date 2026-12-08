@@ -17,21 +17,24 @@ const MAX_PARTICLES = 160;
 /** How far the pointer travels before another wisp is left behind. */
 const SPAWN_DISTANCE = 11;
 /**
- * The pointer arrow, in a 24-unit box: a rounded, chunky arrowhead rather than
- * the operating system's thin one. The tip sits at (2.6, 2.6), so that point is
- * what is placed under the real pointer position.
+ * The pointer arrow as four corners, each with its own rounding radius.
+ *
+ * The numbers were measured off the reference artwork: a blunt, heavily rounded
+ * tip that reaches (0, 0), a barb at mid height on the right, a notch where the
+ * right edge turns into the leg, and the foot at the bottom. The tip corner's
+ * own point sits outside the visible shape — it is the arc that cuts it back to
+ * (0, 0) — which is why leaving it unrounded gave a long, crooked spike.
  */
 const ARROW = [
-  [2.6, 2.6],
-  [21.4, 11.6],
-  [14, 14.2],
-  [11, 21.6],
+  { x: -2.0, y: -2.0, r: 1.4 },
+  { x: 19.0, y: 8.76, r: 0.9 },
+  { x: 11.9, y: 12.35, r: 0.8 },
+  { x: 8.8, y: 18.9, r: 0.9 },
 ];
-const ARROW_TIP = 2.6;
-/** How big the arrow is drawn, in CSS pixels per unit of the box above. */
-const ARROW_SCALE = 1.2;
+/** How big the arrow is drawn, in CSS pixels per unit of the shape above. */
+const ARROW_SCALE = 1.3;
 /** How quickly the arrow settles onto the pointer (0 = never, 1 = instantly). */
-const ARROW_FOLLOW = 0.42;
+const ARROW_FOLLOW = 0.55;
 
 function parseColor(value) {
   const text = String(value ?? '').trim();
@@ -133,32 +136,53 @@ function makeSprite(color) {
 }
 
 /**
+ * Trace the arrow with real corner arcs.
+ *
+ * arcTo rounds a corner from the edge it arrives on to the edge it leaves on,
+ * so each corner keeps its own radius and the tip ends up blunt rather than
+ * spiked. The path starts at the point where the tip's rounding ends, so the
+ * walk can round every corner in order and close on the one it began with.
+ */
+function traceArrow(ctx) {
+  const corners = ARROW;
+  const count = corners.length;
+
+  // Begin halfway along an edge, never at a corner: arcTo starts its corner at
+  // the point where the rounding becomes tangent, and starting anywhere else
+  // leaves a straight gap that closePath turns into a spike off the tip.
+  ctx.beginPath();
+  ctx.moveTo((corners[0].x + corners[1].x) / 2, (corners[0].y + corners[1].y) / 2);
+  for (let index = 1; index <= count; index += 1) {
+    const corner = corners[index % count];
+    const target = corners[(index + 1) % count];
+    ctx.arcTo(corner.x, corner.y, target.x, target.y, corner.r);
+  }
+  ctx.closePath();
+}
+
+/**
  * Draw the arrow itself.
  *
- * Stroking the sharp polygon with round joins and then filling it is what gives
- * the soft corners of the reference shape: a path with real corner radii would
- * need arcs for every angle. The contrasting outline is drawn first, slightly
- * wider, so the arrow stays visible on a white card and on a dark panel alike.
+ * This is a solid, opaque glyph, so it is painted with plain source-over
+ * compositing. Mixing it into the smoke's additive pass washed its fill out to
+ * the point where the outline and the body ran together and the arrow read as a
+ * crooked sliver.
  */
 function drawArrow(ctx, x, y, scale, palette) {
   const size = ARROW_SCALE * scale;
   const fill = `rgb(${palette.accent.r}, ${palette.accent.g}, ${palette.accent.b})`;
-  const outline = palette.dark ? 'rgba(6, 10, 18, 0.72)' : 'rgba(255, 255, 255, 0.94)';
+  // A light edge around a dark theme's arrow and a dark edge around a light
+  // theme's, so it stays readable over any panel underneath it.
+  const outline = palette.dark ? 'rgba(6, 10, 18, 0.9)' : 'rgba(255, 255, 255, 0.95)';
 
   ctx.save();
-  ctx.translate(x - ARROW_TIP * size, y - ARROW_TIP * size);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.translate(x, y);
   ctx.scale(size, size);
-  ctx.beginPath();
-  ctx.moveTo(ARROW[0][0], ARROW[0][1]);
-  for (let index = 1; index < ARROW.length; index += 1) ctx.lineTo(ARROW[index][0], ARROW[index][1]);
-  ctx.closePath();
+  traceArrow(ctx);
   ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
+  ctx.lineWidth = 1.4;
   ctx.strokeStyle = outline;
-  ctx.lineWidth = 3.6;
-  ctx.stroke();
-  ctx.strokeStyle = fill;
-  ctx.lineWidth = 1.8;
   ctx.stroke();
   ctx.fillStyle = fill;
   ctx.fill();
@@ -311,7 +335,7 @@ export function CursorSmoke({ hue = null, hue2 = null }) {
 
       // A soft halo under the arrow, so the plume has a visible source.
       if (pointer.active) {
-        const radius = palette.dark ? 30 : 24;
+        const radius = palette.dark ? 34 : 26;
         ctx.globalAlpha = palette.dark ? 0.5 : 0.3;
         ctx.drawImage(spriteAccent, cursor.x - radius, cursor.y - radius, radius * 2, radius * 2);
       }
