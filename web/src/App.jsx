@@ -9,8 +9,9 @@ import { Component, useCallback, useEffect, useState } from 'react';
 import { AppProvider, useApp } from './store/AppContext.jsx';
 import { navigate, replace, useRoute } from './lib/router.jsx';
 import { AppShell, findNavEntry } from './components/AppShell.jsx';
-import { Alert, Button, LoadingPanel } from './components/ui.jsx';
+import { Alert, Button } from './components/ui.jsx';
 import { Icon } from './components/Icons.jsx';
+import { BootIntro } from './components/BootIntro.jsx';
 
 import HomePage from './pages/home.jsx';
 import MaterialsPage from './pages/materials.jsx';
@@ -99,6 +100,10 @@ function Runtime() {
   const route = useRoute();
   const { bootState, bootError, bootAttempt, bootRetryLimit, reload, auth, config } = useApp();
   const [retrying, setRetrying] = useState(false);
+  // The opening sequence plays over the app and leaves on its own once boot
+  // settles, so it never delays the app: the API request runs underneath.
+  const [introGone, setIntroGone] = useState(false);
+  const [introLeaving, setIntroLeaving] = useState(false);
   const Page = resolveRoute(route);
 
   const accounts = config?.auth?.mode === 'required';
@@ -154,6 +159,14 @@ function Runtime() {
     if (!needsOnboarding && path === '/onboarding') replace('/dashboard');
   }, [accounts, auth.state, bootState, needsOnboarding, needsPasswordChange, route.path, signedIn]);
 
+  // The intro leaves 620ms after boot settles, matching its exit animation.
+  useEffect(() => {
+    if (bootState === 'loading' || bootState === 'offline' || introGone) return undefined;
+    setIntroLeaving(true);
+    const timer = window.setTimeout(() => setIntroGone(true), 620);
+    return () => window.clearTimeout(timer);
+  }, [bootState, introGone]);
+
   // Retry in place: nothing the student already has in this browser is cleared.
   const retry = useCallback(async () => {
     setRetrying(true);
@@ -179,22 +192,7 @@ function Runtime() {
   }, [route.path]);
 
   if (bootState === 'loading') {
-    return (
-      <div className="boot">
-        <div className="boot__card">
-          <span className="boot__mark">
-            <Icon name="compass" size={26} />
-          </span>
-          <h1 className="boot__title">LearnSphere AI</h1>
-          <p className="boot__text">
-            {bootAttempt > 0
-              ? `Waking up the hosted API — a free-tier server sleeps when idle. Attempt ${bootAttempt + 1} of ${bootRetryLimit + 1}…`
-              : 'Connecting to your study server…'}
-          </p>
-          <LoadingPanel label="Loading configuration" rows={2} />
-        </div>
-      </div>
-    );
+    return <BootIntro attempt={bootAttempt} retryLimit={bootRetryLimit} />;
   }
 
   if (bootState === 'offline') {
@@ -305,9 +303,14 @@ function Runtime() {
   }
 
   return (
-    <AppShell route={route}>
-      <Page route={route} />
-    </AppShell>
+    <>
+      {introGone ? null : (
+        <BootIntro attempt={bootAttempt} retryLimit={bootRetryLimit} exiting={introLeaving} />
+      )}
+      <AppShell route={route}>
+        <Page route={route} />
+      </AppShell>
+    </>
   );
 }
 

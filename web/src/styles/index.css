@@ -6893,3 +6893,499 @@ select.ls-input {
 .viz-frame--expanded {
   z-index: 9999;
 }
+
+/* ============================================================================
+   20. OPENING SEQUENCE
+   ----------------------------------------------------------------------------
+   The wordmark resolves out of blur while a constellation assembles behind it,
+   then the layer lifts away. It is not a curtain: nothing is hidden or pulled
+   back, which is a ticket-site gesture rather than a study one.
+   ========================================================================== */
+.intro {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  justify-items: center;
+  align-items: center;
+  gap: var(--s6);
+  padding: var(--s8) var(--s5);
+  overflow: hidden;
+  background:
+    radial-gradient(120% 80% at 50% 0%, #131f38 0%, #0a1222 45%, #060a14 100%);
+  color: #e9eefb;
+  isolation: isolate;
+}
+
+.intro--leaving {
+  animation: intro-leave 620ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  pointer-events: none;
+}
+
+@keyframes intro-leave {
+  to {
+    opacity: 0;
+    transform: scale(1.045);
+    filter: blur(8px);
+  }
+}
+
+.intro__stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.intro__glow {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  width: min(78vw, 720px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, rgba(96, 146, 255, 0.34) 0%, rgba(126, 92, 231, 0.18) 38%, transparent 68%);
+  filter: blur(12px);
+  animation: intro-glow 4.4s ease-in-out infinite alternate;
+}
+
+@keyframes intro-glow {
+  from { opacity: 0.65; transform: translate(-50%, -50%) scale(0.96); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1.05); }
+}
+
+.intro__orbit {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1px solid rgba(150, 180, 255, 0.16);
+}
+
+.intro__orbit--outer {
+  width: min(74vw, 620px);
+  aspect-ratio: 1;
+  border-style: dashed;
+  animation: intro-spin 46s linear infinite;
+}
+
+.intro__orbit--inner {
+  width: min(50vw, 400px);
+  aspect-ratio: 1;
+  border-color: rgba(150, 180, 255, 0.22);
+  animation: intro-spin 32s linear infinite reverse;
+}
+
+.intro__orbit--inner::before,
+.intro__orbit--outer::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #a9c6fb;
+  box-shadow: 0 0 14px 4px rgba(150, 190, 255, 0.55);
+}
+
+@keyframes intro-spin {
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+.intro__sweep {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 1px;
+  height: 100%;
+  transform: translateX(-50%);
+  background: linear-gradient(to bottom, transparent, rgba(170, 200, 255, 0.35), transparent);
+  opacity: 0.5;
+  animation: intro-sweep 5.2s ease-in-out infinite;
+}
+
+@keyframes intro-sweep {
+  0%, 100% { opacity: 0.05; transform: translateX(-50%) scaleY(0.2); }
+  50% { opacity: 0.5; transform: translateX(-50%) scaleY(1); }
+}
+
+.intro__spark {
+  position: absolute;
+  width: calc(var(--r, 1.5px) * 2);
+  height: calc(var(--r, 1.5px) * 2);
+  border-radius: 50%;
+  background: #cfe0ff;
+  box-shadow: 0 0 10px 3px rgba(160, 195, 255, 0.45);
+  opacity: 0;
+  animation: intro-spark 3.6s ease-in-out infinite;
+  animation-delay: var(--d, 0s);
+}
+
+@keyframes intro-spark {
+  0%, 100% { opacity: 0; transform: translateY(6px) scale(0.6); }
+  45% { opacity: 0.9; transform: translateY(-4px) scale(1); }
+}
+
+.intro__lockup {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: var(--s4);
+  text-align: center;
+  align-self: end;
+}
+
+.intro__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  border: 1px solid rgba(150, 185, 255, 0.28);
+  background: rgba(120, 160, 255, 0.14);
+  color: #bfd4ff;
+  animation: intro-mark 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes intro-mark {
+  from { opacity: 0; transform: scale(0.7) rotate(-12deg); filter: blur(6px); }
+  to { opacity: 1; transform: none; filter: blur(0); }
+}
+
+.intro__word {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.28em;
+  font-family: var(--font-ui);
+  font-size: clamp(2.1rem, 6.4vw, 3.6rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.intro__letters {
+  display: inline-flex;
+}
+
+.intro__letters > span {
+  display: inline-block;
+  animation: intro-letter 820ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: calc(var(--i) * 46ms + 120ms);
+}
+
+@keyframes intro-letter {
+  from {
+    opacity: 0;
+    transform: translateY(0.34em) scale(0.94);
+    filter: blur(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+
+.intro__ai {
+  padding: 0.1em 0.42em;
+  border-radius: var(--r-pill);
+  border: 1px solid rgba(150, 185, 255, 0.4);
+  background: rgba(120, 160, 255, 0.16);
+  color: #d6e4ff;
+  font-size: 0.42em;
+  letter-spacing: 0.12em;
+  animation: intro-letter 820ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: calc(var(--i) * 46ms + 120ms);
+}
+
+.intro__tagline {
+  max-width: 34ch;
+  color: rgba(213, 225, 247, 0.72);
+  font-size: var(--text-sm);
+  letter-spacing: 0.01em;
+  animation: intro-letter 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: 640ms;
+}
+
+.intro__status {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: var(--s3);
+  align-self: end;
+  color: rgba(190, 207, 235, 0.62);
+  font-size: var(--text-sm);
+  letter-spacing: 0.01em;
+  text-align: center;
+  animation: intro-letter 700ms ease both;
+  animation-delay: 760ms;
+}
+
+.intro__track {
+  width: 168px;
+  height: 2px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: rgba(160, 190, 245, 0.16);
+}
+
+.intro__track-fill {
+  display: block;
+  width: 42%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, #8fb4ff, transparent);
+  animation: intro-track 1.7s ease-in-out infinite;
+}
+
+@keyframes intro-track {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(260%); }
+}
+
+/* ============================================================================
+   21. SECTION IDENTITY AND PAGE MOTION
+   ----------------------------------------------------------------------------
+   Every section supplies two hues (`--aura-h1`, `--aura-h2`) and a motif name
+   (see lib/sections.js). The decoration is fixed, blurred and behind the text:
+   the page's own words stay at full contrast.
+   ========================================================================== */
+.app {
+  position: relative;
+  isolation: isolate;
+}
+
+.app__main {
+  position: relative;
+  z-index: 1;
+}
+
+.aura {
+  position: fixed;
+  inset: 0 0 0 var(--sidebar-w);
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.aura__field {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(90px);
+  will-change: transform;
+}
+
+.aura__field--one {
+  width: 48vw;
+  height: 48vw;
+  left: -8vw;
+  top: -16vh;
+  background: hsl(var(--aura-h1) 78% 60% / 0.24);
+  animation: aura-a 28s ease-in-out infinite alternate;
+}
+
+.aura__field--two {
+  width: 40vw;
+  height: 40vw;
+  right: -10vw;
+  bottom: -18vh;
+  background: hsl(var(--aura-h2) 76% 58% / 0.2);
+  animation: aura-b 34s ease-in-out infinite alternate;
+}
+
+@keyframes aura-a {
+  to { transform: translate3d(4vw, 6vh, 0) scale(1.08); }
+}
+
+@keyframes aura-b {
+  to { transform: translate3d(-5vw, -5vh, 0) scale(1.06); }
+}
+
+.aura__motif {
+  position: absolute;
+  right: -2%;
+  top: 12%;
+  width: min(48vw, 600px);
+  height: auto;
+  color: hsl(var(--aura-h1) 62% 48% / 0.2);
+  transform: rotate(-7deg);
+  filter: blur(0.4px);
+  animation: aura-motif 40s ease-in-out infinite alternate;
+}
+
+@keyframes aura-motif {
+  to { transform: rotate(-4deg) translateY(-14px); }
+}
+
+[data-theme='dark'] .aura__field--one {
+  background: hsl(var(--aura-h1) 82% 62% / 0.26);
+}
+
+[data-theme='dark'] .aura__field--two {
+  background: hsl(var(--aura-h2) 80% 60% / 0.22);
+}
+
+[data-theme='dark'] .aura__motif {
+  color: hsl(var(--aura-h1) 84% 80% / 0.16);
+}
+
+/* A hairline in the section's own hue ties the header to the page beneath it. */
+.app__header {
+  box-shadow: inset 0 -1px 0 hsl(var(--aura-h1) 70% 58% / 0.16);
+}
+
+.app__title-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 10px;
+  border: 1px solid hsl(var(--aura-h1) 60% 50% / 0.28);
+  background: hsl(var(--aura-h1) 70% 55% / 0.12);
+  color: hsl(var(--aura-h1) 62% 42%);
+}
+
+[data-theme='dark'] .app__title-icon {
+  border-color: hsl(var(--aura-h1) 80% 74% / 0.26);
+  background: hsl(var(--aura-h1) 80% 66% / 0.14);
+  color: hsl(var(--aura-h1) 88% 82%);
+}
+
+/* The active navigation row takes the section's own hue, so the sidebar and the
+   page agree on where you are. */
+.app__nav-link.is-active {
+  background: linear-gradient(
+    90deg,
+    hsl(var(--aura-h1) 80% 60% / 0.24),
+    hsl(var(--aura-h2) 80% 60% / 0.1)
+  );
+  box-shadow: inset 2px 0 0 hsl(var(--aura-h1) 90% 74%);
+}
+
+.page-transition {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s6);
+  animation: page-enter 420ms cubic-bezier(0.22, 0.68, 0.2, 1) both;
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.996);
+    filter: blur(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+
+/* Tablet and phone: the sidebar is a drawer, so the aura spans the viewport. */
+@media (max-width: 1080px) {
+  .aura {
+    inset: 0;
+  }
+
+  .aura__motif {
+    width: 70vw;
+    right: -22%;
+    opacity: 0.75;
+  }
+}
+
+/* ============================================================================
+   22. AI TEACHER — WORKING STAGES AND ANSWER REVEAL
+   ========================================================================== */
+.chat__stages {
+  display: grid;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat__stage {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--text-sm);
+  color: var(--c-ink-3);
+  transition: color var(--t-med);
+}
+
+.chat__stage::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c-border-strong);
+  transition: background var(--t-med), box-shadow var(--t-med);
+}
+
+.chat__stage.is-done {
+  color: var(--c-ink-2);
+}
+
+.chat__stage.is-done::before {
+  background: var(--c-success);
+}
+
+.chat__stage.is-active {
+  color: var(--c-ink);
+  font-weight: 550;
+}
+
+.chat__stage.is-active::before {
+  background: hsl(var(--aura-h1) 70% 56%);
+  box-shadow: 0 0 0 4px hsl(var(--aura-h1) 70% 56% / 0.18);
+  animation: stage-pulse 1.3s ease-in-out infinite;
+}
+
+@keyframes stage-pulse {
+  50% { box-shadow: 0 0 0 7px hsl(var(--aura-h1) 70% 56% / 0.06); }
+}
+
+/* The caret that follows the words as an answer is revealed. */
+.msg__caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.12em;
+  background: hsl(var(--aura-h1) 70% 56%);
+  animation: caret-blink 1s steps(2, start) infinite;
+}
+
+@keyframes caret-blink {
+  50% { opacity: 0; }
+}
+
+/* Motion is decoration: with reduced motion the app simply appears. */
+@media (prefers-reduced-motion: reduce) {
+  .intro,
+  .intro *,
+  .aura__field,
+  .aura__motif,
+  .page-transition,
+  .chat__stage.is-active::before,
+  .msg__caret {
+    animation: none !important;
+  }
+
+  .intro--leaving {
+    opacity: 0;
+  }
+}
+

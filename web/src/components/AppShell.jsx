@@ -8,6 +8,8 @@ import { Icon } from './Icons.jsx';
 import { BrandLogo } from './BrandLogo.jsx';
 import { Badge, Button } from './ui.jsx';
 import { PreferencesControls } from './PublicChrome.jsx';
+import { SectionAura } from './SectionAura.jsx';
+import { sectionFor } from '../lib/sections.js';
 
 export const NAV = [
   { to: '/dashboard', label: 'Overview', key: 'nav.overview', icon: 'home', title: 'Overview', blurb: 'Your library, activity and next step.' },
@@ -146,6 +148,8 @@ export function AppShell({ route, children }) {
     useApp();
   const accountName = auth?.user ? auth.user.displayName || auth.user.email : null;
   const active = findNavEntry(route.path);
+  // Each section carries its own hues and motif; the shell only supplies them.
+  const section = sectionFor(route.path);
   const [navOpen, setNavOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -169,7 +173,11 @@ export function AppShell({ route, children }) {
   const readyCount = materials.filter((m) => m.status === 'ready').length;
 
   return (
-    <div className={`app${navOpen ? ' app--nav-open' : ''}`}>
+    <div
+      className={`app${navOpen ? ' app--nav-open' : ''}`}
+      data-section={section.key}
+      style={{ '--aura-h1': section.hue, '--aura-h2': section.hue2 }}
+    >
       <a className="skip-link" href="#content">
         {t('shell.skip')}
       </a>
@@ -243,6 +251,8 @@ export function AppShell({ route, children }) {
 
       {navOpen ? <button type="button" className="app__scrim" aria-label="Close navigation" onClick={() => setNavOpen(false)} /> : null}
 
+      <SectionAura section={section} />
+
       <div className="app__main">
         <header className="app__header">
           <button
@@ -254,6 +264,10 @@ export function AppShell({ route, children }) {
           >
             <Icon name={navOpen ? 'close' : 'menu'} size={18} />
           </button>
+
+          <span className="app__title-icon" aria-hidden="true">
+            <Icon name={active?.icon ?? 'compass'} size={19} />
+          </span>
 
           <div className="app__header-text">
             <h1 className="app__title">{active ? t(active.key, active.title) : 'Not found'}</h1>
@@ -285,7 +299,11 @@ export function AppShell({ route, children }) {
         </header>
 
         <main className="app__content" id="content">
-          {children}
+          {/* A new key per route replays the entrance, so moving between
+              sections reads as a change of place rather than a repaint. */}
+          <div className="page-transition" key={route.path}>
+            {children}
+          </div>
         </main>
 
         <footer className="app__footer">

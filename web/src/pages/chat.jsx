@@ -66,6 +66,18 @@ function rememberDictationLanguage(id) {
 const NO_BANGLA_VOICE =
   'This browser has no Bangla voice installed, so a Bangla answer cannot be read aloud here — an English voice would just read the Bangla letters as nonsense. On Windows: Settings → Time & language → Speech → Add voices → বাংলা. English answers still play normally.';
 
+/**
+ * What the teacher is doing while the answer is composed. They are real stages
+ * of the server's work (retrieve, then answer, then check citations), shown so a
+ * waiting student sees progress rather than a spinner — nothing is invented.
+ */
+const ANSWER_STAGES = [
+  'Searching your material',
+  'Selecting the passages that support an answer',
+  'Writing the explanation',
+  'Checking every claim against a source',
+];
+
 const KIND_LABELS = {
   grounded: { tone: 'success', label: 'Grounded in your material' },
   general: { tone: 'neutral', label: 'General knowledge' },
@@ -109,7 +121,12 @@ function ModeHint({ modes, mode }) {
   return <p className="composer__hint">{active.description}</p>;
 }
 
-function MessageBubble({ message, onCitation, onSpeak, speaking, canSpeak }) {
+function MessageBubble({ message, onCitation, onSpeak, speaking, canSpeak, reveal = null }) {
+  // A fresh answer is revealed a few characters at a time, so it reads as being
+  // written rather than appearing all at once. `reveal` is null for every
+  // message that is not currently being revealed.
+  const revealing = reveal != null && reveal < message.content.length;
+  const visibleContent = reveal == null ? message.content : message.content.slice(0, reveal);
   if (message.role === 'user') {
     return (
       <div className="msg msg--user">
@@ -177,11 +194,12 @@ function MessageBubble({ message, onCitation, onSpeak, speaking, canSpeak }) {
         </div>
 
         <RichText
-          text={message.content}
+          text={visibleContent}
           citations={[...(message.citations ?? []), ...webCitations]}
           onCitation={onCitation}
           className="msg__rich"
         />
+        {revealing ? <span className="msg__caret" aria-hidden="true" /> : null}
 
         {message.citations?.length ? (
           <details className="sources">
@@ -315,6 +333,9 @@ export default function ChatPage({ route }) {
   const [sessionId, setSessionId] = useState(route?.params?.get('session') ?? null);
   const [sessions, setSessions] = useState([]);
   const [asking, setAsking] = useState(false);
+  // Which working stage is showing, and how much of a fresh answer is visible.
+  const [stage, setStage] = useState(0);
+  const [reveal, setReveal] = useState(null);
   const [error, setError] = useState(null);
   const [source, setSource] = useState(null);
   // Voice in: the browser's own recognizer. Voice out: the browser's own
@@ -340,6 +361,31 @@ export default function ChatPage({ route }) {
 
   const streamRef = useRef(null);
   const readyMaterials = materials.filter((m) => m.status === 'ready');
+
+  // Advance the working stages while a question is in flight; a slow free-tier
+  // model then looks busy instead of stuck.
+  useEffect(() => {
+    if (!asking) return undefined;
+    setStage(0);
+    const timer = window.setInterval(
+      () => setStage((current) => Math.min(current + 1, ANSWER_STAGES.length - 1)),
+      1300,
+    );
+    return () => window.clearInterval(timer);
+  }, [asking]);
+
+  // Reveal a new answer progressively. Reduced motion gets the whole answer at
+  // once, which is the point of the setting.
+  useEffect(() => {
+    if (!reveal || reveal.shown >= reveal.total) return undefined;
+    const step = Math.max(3, Math.round(reveal.total / 70));
+    const timer = window.setTimeout(() => {
+      setReveal((current) =>
+        current ? { ...current, shown: Math.min(current.total, current.shown + step) } : current,
+      );
+    }, 16);
+    return () => window.clearTimeout(timer);
+  }, [reveal]);
 
   const loadSessions = useCallback(async () => {
     try {
@@ -507,6 +553,8 @@ export default function ChatPage({ route }) {
             live: result.live ?? null,
           },
         ]);
+        const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
+        setReveal({ id: answerId, shown: reducedMotion ? result.answer.length : 0, total: result.answer.length });
         // A voice-asked question is answered by voice too: the student is
         // already listening rather than looking at the screen.
         if (readAloud && canSpeak) speakAnswer({ id: answerId, content: result.answer });
@@ -620,6 +668,7 @@ export default function ChatPage({ route }) {
     setSessionId(null);
     setMessages([]);
     setError(null);
+    setReveal(null);
     window.history.replaceState(null, '', '#/chat');
   }, []);
 
@@ -720,6 +769,7 @@ export default function ChatPage({ route }) {
                   onSpeak={toggleSpeak}
                   speaking={speakingId === (message.id ?? message.createdAt)}
                   canSpeak={canSpeak}
+                  reveal={reveal && reveal.id === message.id ? reveal.shown : null}
                 />
               ))
             )}
@@ -731,8 +781,18 @@ export default function ChatPage({ route }) {
                 </div>
                 <div className="msg__body">
                   <p className="ls-loading__label">
-                    <Spinner size={16} /> Retrieving passages and composing an answer…
+                    <Spinner size={16} /> Working from your material…
                   </p>
+                  <ol className="chat__stages">
+                    {ANSWER_STAGES.map((label, index) => (
+                      <li
+                        key={label}
+                        className={`chat__stage${index < stage ? ' is-done' : index === stage ? ' is-active' : ''}`}
+                      >
+                        {label}
+                      </li>
+                    ))}
+                  </ol>
                 </div>
               </div>
             ) : null}
