@@ -57,6 +57,34 @@ export function sha256(buffer) {
 
 const nowIso = () => new Date().toISOString();
 
+/**
+ * Re-key the rows `select` picks out to `learnerId`.
+ *
+ * A database driver applies this as its own read-then-write, because a driver's
+ * update callback receives a draft that may still be awaiting a promise: a
+ * change scheduled from inside it can land after the driver has compared the
+ * rows, and would then never be written.
+ */
+async function rekey(collection, ids, learnerId) {
+  // A database driver applies the change as part of its own write, limited to
+  // exactly these rows: one account's recovery must never re-key another's.
+  if (typeof collection.setOwner === 'function') return collection.setOwner(learnerId, ids);
+  await collection.update((list) => {
+    for (const record of list) if (ids.includes(record.id)) record.learnerId = learnerId;
+  });
+}
+
+/**
+ * True when a write lost a race against a unique constraint. The database
+ * enforces one row per address and per Firebase uid, so a concurrent sign-in
+ * can be rejected after the winning row already exists; that row is the answer,
+ * not a failed request.
+ */
+function isUniqueViolation(err) {
+  const message = String(err?.message ?? '');
+  return /\b409\b|\b23505\b|duplicate key|already exists/i.test(message);
+}
+
 export async function createStore({ dataDir, logger, adapters = null }) {
   const chunksDir = path.join(dataDir, 'chunks');
   const rawDir = path.join(dataDir, 'raw');
@@ -85,6 +113,14 @@ export async function createStore({ dataDir, logger, adapters = null }) {
   // is deleted as soon as it is used or when the password changes.
   const passwordResets = collection('password-resets', []);
   const plans = collection('study-plans', []);
+  /**
+   * Accounts from before Firebase sign-in, and the learning data that belongs
+   * to them, keyed by verified email. A row holds the data rather than pointing
+   * at an account id because the account row has to go: the database allows one
+   * account per address, and the columns added after this feature shipped are
+   * not available for a custom update. See `recoverLegacyAccounts`.
+   */
+  const legacyHolds = collection('legacy-hold', []);
 
   // ---- passages ------------------------------------------------------------
   // Passages and uploaded originals are the only large blobs in the system. A
@@ -182,6 +218,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
     authSessions,
     passwordResets,
     plans,
+    legacyHolds,
 
     // --- accounts -----------------------------------------------------------
     /** Internal record, including the password hash. Never send this out. */
@@ -221,87 +258,208 @@ export async function createStore({ dataDir, logger, adapters = null }) {
     /**
      * Bind a verified Firebase identity to an account row.
      *
-     * An account row is found by `firebaseUid` first, and a brand-new account is
-     * keyed by the Firebase UID directly. The one exception is a row written
-     * before Firebase became the identity provider: it carries the same address
-     * but no `firebaseUid`, and the unique index on the email column means a
-     * second row for that address cannot exist. That row is bound to the verified
-     * identity, which is also what keeps the material already stored under it.
+     * A row is found by its Firebase uid first, and a brand-new account is keyed
+     * by that uid directly. Two cases reuse an existing row instead of inserting
+     * a second one for the same person:
+     *
+     *  - a row written before Firebase became the identity provider: same
+     *    address, no `firebaseUid`;
+     *  - a row already bound to a *different* Firebase uid for the same
+     *    address. Firebase issues a separate uid per sign-in method (Google vs
+     *    email/password) and per re-created account, so the same verified
+     *    address can arrive with a new uid at any time. The unique index on the
+     *    email column forbids a second row for that address, so the new uid is
+     *    bound to the existing account - which is also what keeps the material
+     *    already stored under it.
+     *
+     * Every uid an account has signed in with is remembered in `firebaseUids`,
+     * so switching sign-in method later still lands on the same library instead
+     * of a new, empty account (or a rejected insert).
      */
-    async upsertFirebaseUser({ uid, email, displayName, emailVerified = false }) {
+    async upsertFirebaseUser(claims) {
+      const { uid, email, displayName, emailVerified = false } = claims ?? {};
       if (typeof uid !== 'string' || uid.length === 0) throw AppError.badRequest('A verified Firebase uid is required.');
       const emailKey = String(email ?? '').trim().toLowerCase();
-      let record = null;
+      const verified = emailVerified === true;
+
+      const matchesUid = (row) =>
+        row?.firebaseUid === uid || (Array.isArray(row?.firebaseUids) && row.firebaseUids.includes(uid));
 
       // Fast path: this identity is already bound exactly as the token says, so
       // there is nothing to write. Without it every authenticated API request
       // would rewrite the account row (a whole-collection read plus a write).
-      // Accounts are keyed by the Firebase UID. A password-era row with the same
-      // address is adopted by the update below: the address was proved by the
-      // verified token, and a second row for it cannot be inserted anyway.
       const known = await users.read();
-      const bound = known.find((u) => u.firebaseUid === uid) ?? null;
+      const bound = known.find(matchesUid) ?? null;
       if (
         bound &&
         bound.firebaseUid === uid &&
         bound.authProvider === 'firebase' &&
-        bound.emailVerified === (emailVerified === true) &&
+        bound.emailVerified === verified &&
         bound.mustChangePassword !== true
       ) {
         return bound;
       }
-      await users.update((list) => {
-        let idx = list.findIndex((u) => u.firebaseUid === uid);
-        if (idx === -1 && emailKey && emailVerified === true) {
-          // Password-era row for the same verified address (see the note above).
-          idx = list.findIndex(
-            (u) => !u.firebaseUid && String(u.emailKey ?? '').toLowerCase() === emailKey,
+
+      let record = null;
+
+      const bind = async (retried) => {
+        await users.update((list) => {
+          let idx = list.findIndex(matchesUid);
+          if (idx === -1 && emailKey && verified) {
+            // The same verified address: either a password-era row or one bound
+            // to another Firebase uid (see the note above).
+            idx = list.findIndex((u) => String(u.emailKey ?? '').toLowerCase() === emailKey);
+          }
+          const stamp = nowIso();
+          if (idx === -1) {
+            // On a retry the row that won the race is the one to use; inserting
+            // again would just hit the same constraint.
+            if (retried) return;
+            record = {
+              id: uid,
+              firebaseUid: uid,
+              email: email ?? null,
+              emailKey: emailKey || null,
+              displayName: displayName || (email ? email.split('@')[0] : 'Learner'),
+              passwordHash: null,
+              authProvider: 'firebase',
+              emailVerified: verified,
+              profile: {
+                language: 'auto',
+                level: null,
+                subjects: [],
+                examDate: null,
+                minutesPerDay: null,
+                daysPerWeek: null,
+              },
+              onboardingCompleted: false,
+              mustChangePassword: false,
+              createdAt: stamp,
+              updatedAt: stamp,
+            };
+            list.push(record);
+            return;
+          }
+
+          const current = list[idx];
+          const previousUids = new Set(
+            [current.firebaseUid, ...(Array.isArray(current.firebaseUids) ? current.firebaseUids : [])].filter(
+              (value) => typeof value === 'string' && value.length > 0 && value !== uid,
+            ),
           );
-        }
-        const stamp = nowIso();
-        if (idx === -1) {
-          record = {
-            id: uid,
+          const next = {
+            ...current,
             firebaseUid: uid,
-            email: email ?? null,
-            emailKey: emailKey || null,
-            displayName: displayName || (email ? email.split('@')[0] : 'Learner'),
-            passwordHash: null,
             authProvider: 'firebase',
-            emailVerified: emailVerified === true,
-            profile: {
-              language: 'auto',
-              level: null,
-              subjects: [],
-              examDate: null,
-              minutesPerDay: null,
-              daysPerWeek: null,
-            },
-            onboardingCompleted: false,
-            mustChangePassword: false,
-            createdAt: stamp,
+            emailVerified: verified,
             updatedAt: stamp,
           };
-          list.push(record);
-          return;
-        }
+          if (previousUids.size > 0) next.firebaseUids = [...previousUids];
+          // Never overwrite an address or name the account already has: the
+          // token is the authority for the uid, not for the profile.
+          if (!next.email && email) next.email = email;
+          if (!next.emailKey && emailKey) next.emailKey = emailKey;
+          if (!next.displayName && displayName) next.displayName = displayName;
+          next.mustChangePassword = false;
+          list[idx] = next;
+          record = next;
+        });
+      };
+
+      try {
+        await bind(false);
+      } catch (err) {
+        // Two sign-ins can race and lose against the one-row-per-address or
+        // one-row-per-uid constraint. Re-read and bind to whatever won instead
+        // of failing the whole session with a database error.
+        if (!isUniqueViolation(err)) throw err;
+        record = null;
+        await bind(true);
+        if (!record) throw err;
+      }
+
+      return record;
+    },
+
+    /**
+     * Give a verified Firebase sign-in the data its address already owns.
+     *
+     * Two sources, both keyed by the verified email so neither can be reached
+     * from a client-supplied value:
+     *
+     *  - a password-era account row for the same address (its id becomes this
+     *    account's id, so every existing owner column follows);
+     *  - a hold row written by the one-off migration that moved those accounts
+     *    aside, whose learning rows are re-owned by `accountId` and passed to
+     *    `fn` to be written again with the new learner id.
+     */
+    async recoverLegacyAccounts(claims, accountId, fn) {
+      const { uid, email, emailVerified = false } = claims ?? {};
+      const emailKey = String(email ?? '').trim().toLowerCase();
+      if (emailVerified !== true || !emailKey) return false;
+      if (typeof accountId !== 'string' || accountId.length === 0) return false;
+
+      let adopted = null;
+      await users.update((list) => {
+        if (list.some((u) => u.firebaseUid === uid || (Array.isArray(u.firebaseUids) && u.firebaseUids.includes(uid)))) return;
+        if (list.some((u) => u.id === accountId)) return;
+        const idx = list.findIndex((u) => !u.firebaseUid && String(u.emailKey ?? '').toLowerCase() === emailKey);
+        if (idx === -1) return;
         const next = {
           ...list[idx],
           firebaseUid: uid,
           authProvider: 'firebase',
-          emailVerified: emailVerified === true,
-          updatedAt: stamp,
+          emailVerified: true,
+          mustChangePassword: false,
+          updatedAt: nowIso(),
         };
-        // Never overwrite an address or name the account already has: the
-        // token is the authority for the uid, not for the profile.
-        if (!next.email && email) next.email = email;
-        if (!next.emailKey && emailKey) next.emailKey = emailKey;
-        if (!next.displayName && displayName) next.displayName = displayName;
-        next.mustChangePassword = false;
         list[idx] = next;
-        record = next;
+        adopted = next;
       });
-      return record;
+      if (adopted) return 'adopted';
+
+      // Read the hold without touching it: a write callback captures whatever
+      // is in flight at the moment the collection commits, so the rows are taken
+      // from a plain read and the hold is removed only after every row landed.
+      const hold = (await legacyHolds.read()).find((entry) => String(entry.emailKey ?? '') === emailKey);
+      const heldRows = hold?.rows ?? [];
+      if (heldRows.length === 0) {
+        await legacyHolds.update((list) => {
+          const index = list.findIndex((entry) => String(entry.emailKey ?? '') === emailKey);
+          if (index !== -1) list.splice(index, 1);
+        });
+        return 'none';
+      }
+      for (const row of heldRows) {
+        // The record's own learner id is what the library filters on; the owner
+        // column only follows once the row is written for this account.
+        await fn?.({ collection: row.collection, row: { ...row.data, learnerId: accountId } });
+      }
+      await legacyHolds.update((list) => {
+        const index = list.findIndex((entry) => String(entry.emailKey ?? '') === emailKey);
+        if (index !== -1) list.splice(index, 1);
+      });
+      return 'recovered';
+    },
+
+    /**
+     * Re-key one stored row to an account without rewriting its data.
+     *
+     * Recovery from a password-era hold only needs the ownership column to
+     * follow the record (a read is never filtered by it); going through rows
+     * by id keeps a material whose data predates the current schema intact.
+     */
+    async setMaterialOwner({ ids, learnerId }) {
+      await rekey(materials, ids, learnerId);
+    },
+    async setSessionOwner({ ids, learnerId }) {
+      await rekey(sessions, ids, learnerId);
+    },
+    async setVisualOwner({ ids, learnerId }) {
+      await rekey(visuals, ids, learnerId);
+    },
+    async setPathOwner({ ids, learnerId }) {
+      await rekey(paths, ids, learnerId);
     },
 
     async findUserByEmailKey(emailKey) {

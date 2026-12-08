@@ -170,6 +170,10 @@ export function createSupabaseCollection({ client, collection, scope = null, log
   // `client.selectAll` adds the `eq.` operator itself, so these are raw values.
   const filters = () => (scope ? { collection, owner_id: scope } : { collection });
 
+  /**
+   * Reads every row of the collection. Owner filtering happens in the store,
+   * which is what keeps one account's traversal from claiming another's rows.
+   */
   async function readRows() {
     const rows = await client.selectAll('records', { filters: filters(), order: 'created_at.asc' });
     return rows.map((row) => row.data ?? {});
@@ -203,7 +207,25 @@ export function createSupabaseCollection({ client, collection, scope = null, log
     );
 
     for (const row of updates) {
-      await client.patchRows('records', { collection, id: rowId(row) }, { data: row, updated_at: stamp });
+      // PostgREST answers a PATCH that matches no row with a 2xx and an empty
+      // body, so an update sent as a PATCH alone could silently do nothing and
+      // the change would never be stored. The row is written back in full
+      // instead: `id` is part of the primary key, so the row is matched
+      // exactly. `created_at` is left out on purpose - a merge keeps the value
+      // already stored, and ordering still follows when the row was created.
+      await client.upsertRows(
+        'records',
+        [
+          {
+            collection,
+            id: rowId(row),
+            owner_id: scope ?? row.learnerId ?? null,
+            data: row,
+            updated_at: stamp,
+          },
+        ],
+        'collection,id',
+      );
     }
     for (const id of deletes) {
       await client.deleteRows('records', { collection, id });
@@ -221,6 +243,34 @@ export function createSupabaseCollection({ client, collection, scope = null, log
   return {
     async read() {
       return readRows();
+    },
+    /** Read the rows without writing anything (used to decide what to do next). */
+    async peek() {
+      return readRows();
+    },
+    /**
+     * Apply `transform` to every row as it is stored. No callback is involved,
+     * so the change always reaches the database.
+     */
+    async reassign(transform) {
+      const before = await readRows();
+      const draft = structuredClone(transform(before));
+      await writeDiff(before, draft);
+      return draft;
+    },
+    /**
+     * Re-key the rows in `ids` (all rows when omitted) to `learnId`, writing
+     * only the rows that changed. Rows outside `ids` are never touched: one
+     * account's recovery must not take over another account's data.
+     */
+    async setOwner(learnId, ids = null) {
+      const wanted = Array.isArray(ids) ? new Set(ids) : null;
+      const before = await readRows();
+      const draft = before.map((row) =>
+        wanted === null || wanted.has(rowId(row)) ? { ...row, learnerId: learnId } : row,
+      );
+      await writeDiff(before, draft);
+      return draft;
     },
     async update(mutator) {
       const before = await readRows();

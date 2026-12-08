@@ -23,7 +23,13 @@ function recordingClient(initialRows = []) {
     },
     async upsertRows(_table, inserted) {
       calls.inserts.push(...inserted);
-      rows.push(...structuredClone(inserted));
+      // PostgREST's merge-duplicates: an existing (collection, id) is updated
+      // in place, it is not duplicated.
+      for (const entry of structuredClone(inserted)) {
+        const index = rows.findIndex((row) => row.collection === entry.collection && row.id === entry.id);
+        if (index === -1) rows.push(entry);
+        else rows[index] = { ...rows[index], ...entry };
+      }
     },
     async patchRows(_table, filters, patch) {
       calls.updates.push({ filters, patch });
@@ -50,10 +56,11 @@ test('a collection reads rows and writes only the difference', async () => {
     list.push({ id: 'b', name: 'fresh' });
   });
 
-  assert.deepEqual(client.calls.inserts.map((row) => row.id), ['b']);
+  // The update is written back in full (a PATCH that matches no row would be
+  // acknowledged without storing anything), the new row is inserted once.
+  assert.deepEqual(client.calls.inserts.map((row) => row.id), ['b', 'a']);
   assert.equal(client.calls.inserts[0].owner_id, 'u1');
-  assert.deepEqual(client.calls.updates.map((entry) => entry.filters.id), ['a']);
-  assert.equal(client.calls.updates[0].patch.data.name, 'renamed');
+  assert.equal(client.calls.inserts[1].data.name, 'renamed');
   assert.equal(client.calls.deletes.length, 0);
 });
 
@@ -106,6 +113,49 @@ test('an account session is stored as a keyed row, so Supabase can persist it', 
   const reread = await createStore({ dataDir, adapters });
   assert.equal((await reread.findAuthSession('hash-1'))?.userId, 'uid-1');
   assert.equal((await reread.findPasswordReset('reset-1'))?.userId, 'uid-1');
+});
+
+test('an explicit re-key writes the change as part of the storage operation', async () => {
+  // Regression: recovering an account used to mutate the objects returned by
+  // read() and rely on the next update() to notice. The change could land after
+  // the difference was computed, so the row was never re-keyed and the restored
+  // library stayed empty. setOwner() computes the new rows and stores them.
+  const client = recordingClient([
+    { collection: 'materials', id: 'a', owner_id: 'u1', data: { id: 'a', learnerId: 'u1' }, created_at: '2026-01-01T00:00:00.000Z' },
+  ]);
+  const collection = createSupabaseCollection({ client, collection: 'materials' });
+
+  await collection.setOwner('u2');
+  const stored = client.rows.find((row) => row.id === 'a');
+  assert.equal(stored.data.learnerId, 'u2');
+  assert.equal(stored.owner_id, 'u2');
+  assert.equal(stored.created_at, '2026-01-01T00:00:00.000Z', 'creation order is preserved');
+
+  // reassign() is the same contract with an arbitrary transform.
+  await collection.reassign((list) => list.map((row) => ({ ...row, name: 'renamed' })));
+  assert.equal(client.rows.find((row) => row.id === 'a').data.name, 'renamed');
+
+  // Nothing left to change writes nothing.
+  const callsBefore = client.calls.inserts.length;
+  await collection.setOwner('u2');
+  assert.equal(client.calls.inserts.length, callsBefore);
+});
+
+test('a re-key only touches the rows it names', async () => {
+  // Regression: re-keying used to rewrite every row of the collection, so one
+  // account's recovery could take over another account's material.
+  const client = recordingClient([
+    { collection: 'materials', id: 'a', owner_id: 'owner-1', data: { id: 'a', learnerId: 'owner-1' }, created_at: '1' },
+    { collection: 'materials', id: 'b', owner_id: 'owner-1', data: { id: 'b', learnerId: 'owner-1' }, created_at: '2' },
+  ]);
+  const collection = createSupabaseCollection({ client, collection: 'materials' });
+
+  await collection.setOwner('recovered', ['a']);
+
+  assert.equal(client.rows.find((row) => row.id === 'a').data.learnerId, 'recovered');
+  assert.equal(client.rows.find((row) => row.id === 'a').owner_id, 'recovered');
+  assert.equal(client.rows.find((row) => row.id === 'b').data.learnerId, 'owner-1', 'the other row is untouched');
+  assert.equal(client.rows.find((row) => row.id === 'b').owner_id, 'owner-1');
 });
 
 test('a failed mutator leaves the stored rows untouched', async () => {

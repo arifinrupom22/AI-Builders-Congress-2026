@@ -19,6 +19,45 @@ import crypto from 'node:crypto';
 import AppError from '../errors.js';
 import { publicUser } from '../auth/service.js';
 
+/**
+ * Library, history and saved work carried in a password-era hold row.
+ *
+ * The hold keeps each record's data (which still names the old account as the
+ * owner), so these write it again under the verified account's id. Quizzes,
+ * attempts and review history are left behind rather than imported under a
+ * different owner.
+ */
+const RECOVERY_WRITERS = {
+  async materials(row, store) {
+    // The migration moved only the owner column, so the record is still there
+    // (a read is not filtered by owner) and only needs re-owning below. The
+    // id is always present in a hold; a malformed entry is skipped rather than
+    // allowed to re-key an unrelated row.
+    if (typeof row?.id !== 'string' || row.id.length === 0) throw new Error('hold entry without an id');
+  },
+  async sessions(row, store) {
+    await store.sessions.update((list) => {
+      const index = list.findIndex((s) => s.id === row.id);
+      if (index === -1) list.push(row);
+      else list[index] = { ...list[index], ...row };
+    });
+  },
+  async visuals(row, store) {
+    await store.visuals.update((list) => {
+      const index = list.findIndex((v) => v.id === row.id);
+      if (index === -1) list.push(row);
+      else list[index] = { ...list[index], ...row };
+    });
+  },
+  async paths(row, store) {
+    await store.paths.update((list) => {
+      const index = list.findIndex((p) => p.id === row.id);
+      if (index === -1) list.push(row);
+      else list[index] = { ...list[index], ...row };
+    });
+  },
+};
+
 export const SESSION_COOKIE = 'ls_session';
 export const CSRF_COOKIE = 'ls_csrf';
 export const CSRF_HEADER = 'x-csrf-token';
@@ -146,6 +185,16 @@ export function attachSession({ config, authService, store = null, firebase = nu
         }
         if (claims && claims.emailVerified === true) {
           const account = store?.upsertFirebaseUser ? await store.upsertFirebaseUser(claims) : null;
+          if (account && store?.recoverLegacyAccounts) {
+            // The account exists on its own; data left behind by the password
+            // login is attached here. A failure to attach must not block the
+            // sign-in - the account is valid either way - so it is logged.
+            try {
+              await recoverLegacyData(claims, account, store);
+            } catch (err) {
+              req.log?.warn?.('legacy account recovery failed', { message: err.message });
+            }
+          }
           if (!account) {
             throw new AppError('This account could not be loaded. Try signing in again.', {
               status: 401,
@@ -272,6 +321,60 @@ export function requirePasswordChange() {
       }),
     );
   };
+}
+
+/**
+ * Attach the data a verified sign-in's address already owns. Exported so a
+ * script or test can run exactly what `attachSession` runs, without a request.
+ */
+const COLLECTION_NAMES = { materials: 'materials', sessions: 'sessions', visuals: 'visuals', paths: 'paths' };
+function collectionOf(store, name) {
+  return store[COLLECTION_NAMES[name]] ?? null;
+}
+
+export async function recoverLegacyData(claims, account, store) {
+  if (!store?.recoverLegacyAccounts) return [];
+  const recovered = [];
+  const result = await store.recoverLegacyAccounts(claims, account.id, (entry) => {
+    if (!RECOVERY_WRITERS[entry.collection]) return;
+    if (typeof entry.row?.id !== 'string' || entry.row.id.length === 0) return;
+    recovered.push(entry);
+  });
+  // 'adopted' means the address matched a password-era account that the sign-in
+  // took over (its id is now this account's id), so its rows already belong to
+  // it. 'recovered' means rows were carried over from a hold.
+  if (result === 'adopted') return [];
+  // Ownership column follows the record's learner id, so every revived row is
+  // stored under the signed-in account rather than the account it came from.
+  // This includes materials: the migration moved only their owner column, so
+  // their data is already present and only this re-key is needed. The store
+  // applies the change by row id on the storage side.
+  const owners = { materials: 'setMaterialOwner', sessions: 'setSessionOwner', visuals: 'setVisualOwner', paths: 'setPathOwner' };
+  // One call per collection: a hold holds every row of that collection that
+  // belonged to the old account, so re-keying is per collection, not per row.
+  for (const name of new Set(recovered.map((entry) => entry.collection))) {
+    const setter = owners[name];
+    if (setter && typeof store[setter] === 'function') {
+      const rows = recovered.filter((entry) => entry.collection === name);
+      await store[setter]({
+        ids: rows.map((entry) => entry.row.id),
+        learnerId: account.id,
+      });
+    } else if (collectionOf(store, name)?.setOwner) {
+      await collectionOf(store, name).setOwner(account.id);
+    }
+  }
+  for (const entry of recovered) await RECOVERY_WRITERS[entry.collection](entry.row, store);
+  // A possible hold entry came from a signed-in address, so anything odd there
+  // must not stop the rest of the recovery; each step is independent.
+
+  // A material carries its passages in the same record; they become the
+  // searchable text again, in page order.
+  for (const entry of recovered.filter((e) => e.collection === 'materials')) {
+    const passages = Array.isArray(entry.row.passages) ? entry.row.passages : [];
+    if (passages.length > 0) await store.savePassages(entry.row.id, passages);
+  }
+  return recovered.map((entry) => entry.collection);
 }
 
 export { isSecureRequest };
