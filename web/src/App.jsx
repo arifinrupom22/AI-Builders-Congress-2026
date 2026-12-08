@@ -17,6 +17,7 @@ import { isFirebaseConfigured } from './lib/firebase.js';
 import HomePage from './pages/home.jsx';
 import MaterialsPage from './pages/materials.jsx';
 import ChatPage from './pages/chat.jsx';
+import AnswerPage from './pages/answer.jsx';
 import SummaryPage from './pages/summary.jsx';
 import StudioPage from './pages/studio.jsx';
 import LearningPathPage from './pages/path.jsx';
@@ -44,6 +45,9 @@ const ROUTES = [
   { path: '/studio', Component: StudioPage },
   { path: '/path', Component: LearningPathPage },
   { path: '/chat', Component: ChatPage },
+  // One answer, on its own page: reading a long explanation and composing the
+  // next question are different jobs and get different screens.
+  { path: '/chat/answer', Component: AnswerPage },
   { path: '/quiz', Component: QuizPage },
   { path: '/flashcards', Component: FlashcardsPage },
   { path: '/review', Component: ReviewQueuePage },

@@ -160,6 +160,21 @@ function parseBlocks(text, citations, onCitation) {
       continue;
     }
 
+    // A section label on its own line: `**Short answer**`. Parsed as a
+    // paragraph it is glued to the sentence below it ("Short answer A dictionary
+    // is ..."), which turns a structured answer into one wall of text. It is
+    // rendered as a label instead, with the body starting on the next line.
+    const label = /^\s*\*\*([^*]{1,60})\*\*\s*:?\s*$/.exec(line);
+    if (label) {
+      blocks.push(
+        <p key={nextKey()} className="md-label">
+          {label[1]}
+        </p>,
+      );
+      index += 1;
+      continue;
+    }
+
     // bullet list
     if (/^\s*[-*•+]\s+/.test(line)) {
       const items = [];

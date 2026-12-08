@@ -141,13 +141,20 @@ export function stripInvalidCitations(answerText, invalidIds) {
  * @param {{id:string}[]|null|undefined} results the live results actually supplied
  */
 export function stripInvalidWebCitations(answerText, results) {
+  const text = String(answerText ?? '');
   const allowed = new Set((Array.isArray(results) ? results : []).map((result) => result?.id).filter(Boolean));
-  return String(answerText ?? '')
-    .replace(/\s*\[W\d+\]/g, (match) => {
-      const id = match.trim().slice(1, -1);
-      return allowed.has(id) ? match : '';
-    })
-    .replace(/[ \t]{2,}/g, ' ');
+  let removed = 0;
+  const cleaned = text.replace(/\s*\[W\d+\]/g, (match) => {
+    const id = match.trim().slice(1, -1);
+    if (allowed.has(id)) return match;
+    removed += 1;
+    return '';
+  });
+  // Nothing invented was removed, so the text is returned untouched. Collapsing
+  // whitespace unconditionally made the caller think a citation had been dropped
+  // and show that warning on answers that never cited anything at all.
+  if (removed === 0) return text;
+  return cleaned.replace(/[ \t]{2,}/g, ' ');
 }
 
 const QUOTE_RE = /[""]([^""]{40,400})[""]|"([^"]{40,400})"/g;

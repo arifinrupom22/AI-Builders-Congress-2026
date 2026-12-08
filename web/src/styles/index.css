@@ -7405,3 +7405,305 @@ select.ls-input {
   }
 }
 
+/* ============================================================================
+   23. AI TEACHER — ASK PAGE AND THE DEDICATED ANSWER PAGE
+   ----------------------------------------------------------------------------
+   The ask page is one column that scrolls with the document: the browser's own
+   scrollbar, never a nested one. The answer page is a rail of the questions in
+   this session beside one full answer, so the explanation never shares a column
+   with the question list and the composer.
+   ========================================================================== */
+.page.chat--ask {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--s5);
+}
+
+/* The composer sits inside a card, which already supplies its own padding and
+   divider; the standalone composer's rule would draw a second line. */
+.composer--flush {
+  padding-top: 0;
+  border-top: none;
+}
+
+.chat__working {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  margin-top: var(--s5);
+  padding: var(--s4);
+  border: 1px dashed var(--c-border);
+  border-radius: var(--r-sm);
+  background: var(--c-surface-2);
+}
+
+.chat--ask .chat__starters {
+  max-width: none;
+  margin: var(--s5) 0 0;
+}
+
+/* ---- the list of questions already asked ---- */
+.question-list {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.question-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  transition: border-color var(--t-fast), background var(--t-fast);
+}
+
+.question-row:hover {
+  border-color: var(--c-accent-line);
+  background: var(--c-accent-soft);
+}
+
+.question-row__link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s3) var(--s4);
+  text-decoration: none;
+  color: inherit;
+}
+
+.question-row__title {
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  font-weight: 570;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.question-row__meta {
+  font-size: var(--text-xs);
+  color: var(--c-ink-3);
+}
+
+/* ---- one answer, on its own page ---- */
+.answer {
+  display: grid;
+  grid-template-columns: minmax(0, 264px) minmax(0, 1fr);
+  gap: var(--s5);
+  align-items: start;
+}
+
+.answer__rail .ls-card {
+  position: sticky;
+  top: 88px;
+}
+
+.answer__turns {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.answer__turn {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-xs);
+  color: var(--c-ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  text-decoration: none;
+  transition: background var(--t-fast), color var(--t-fast);
+}
+
+.answer__turn:hover {
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+}
+
+.answer__turn.is-active {
+  background: var(--c-accent-soft);
+  color: var(--c-ink);
+  box-shadow: inset 2px 0 0 var(--c-accent);
+}
+
+.answer__turn-index {
+  flex: none;
+  padding-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--c-ink-3);
+}
+
+.answer__turn-text {
+  min-width: 0;
+}
+
+.answer__rail-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s4);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 570;
+  color: var(--c-accent);
+  text-decoration: none;
+}
+
+.answer__rail-link:hover {
+  text-decoration: underline;
+}
+
+.answer__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+  min-width: 0;
+}
+
+.answer__head {
+  padding-bottom: var(--s4);
+  margin-bottom: var(--s5);
+  border-bottom: 1px solid var(--c-border);
+}
+
+.answer__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--c-accent);
+}
+
+.answer__question {
+  margin-bottom: var(--s3);
+  font-size: clamp(var(--text-lg), 2vw, var(--text-xl));
+  font-weight: 640;
+  line-height: 1.28;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.answer__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.answer__speak {
+  margin-top: var(--s3);
+}
+
+/* A section label inside an answer ("Short answer", "How it works"). It used to
+   run into the sentence after it, because markdown read it as a paragraph. */
+.md-label {
+  margin-top: var(--s5);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--c-ink-2);
+}
+
+.rich-text > .md-label:first-child {
+  margin-top: 0;
+}
+
+/* The reading measure: one comfortable column of text, not the full width of a
+   desktop card. */
+.answer__body {
+  max-width: 74ch;
+  font-size: var(--text-md);
+  line-height: 1.78;
+}
+
+.answer__checks {
+  margin-top: var(--s4);
+  font-size: var(--text-xs);
+  color: var(--c-ink-3);
+}
+
+.answer__checks > summary {
+  padding: var(--s2) 0;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.answer__checks .warnings {
+  margin-top: var(--s2);
+}
+
+.answer__retrieval {
+  margin-top: var(--s2);
+}
+
+.answer__nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin-top: var(--s6);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--c-border);
+}
+
+.answer__nav-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+.answer__position {
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  color: var(--c-ink-3);
+}
+
+.answer__follow-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.answer__follow-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+
+@media (max-width: 1024px) {
+  .answer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .answer__rail .ls-card {
+    position: static;
+  }
+
+  .answer__turns {
+    max-height: 220px;
+    overflow-y: auto;
+  }
+}
+
