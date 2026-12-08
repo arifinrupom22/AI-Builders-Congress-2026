@@ -108,6 +108,8 @@ export const NAV = [
   },
 ];
 
+const NAV_HIDDEN_KEY = 'learnsphere.navHidden';
+
 export function findNavEntry(path) {
   if (path === '/' || path === '/dashboard') return NAV[0];
   return NAV.find((entry) => entry.to !== '/dashboard' && path.startsWith(entry.to)) ?? null;
@@ -156,7 +158,29 @@ export function AppShell({ route, children }) {
   // Each section carries its own hues and motif; the shell only supplies them.
   const section = sectionFor(route.path);
   const [navOpen, setNavOpen] = useState(false);
+  // The sidebar can be put away on a wide screen, where it takes a fifth of the
+  // width the reading column could use. Remembered, so it stays where it was
+  // left. The drawer on a narrow screen has its own button.
+  const [navHidden, setNavHidden] = useState(() => {
+    try {
+      return window.localStorage.getItem(NAV_HIDDEN_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [signingOut, setSigningOut] = useState(false);
+
+  const toggleNavHidden = () => {
+    setNavHidden((hidden) => {
+      const next = !hidden;
+      try {
+        window.localStorage.setItem(NAV_HIDDEN_KEY, next ? '1' : '0');
+      } catch {
+        /* the choice just will not be remembered */
+      }
+      return next;
+    });
+  };
 
   async function handleSignOut() {
     setSigningOut(true);
@@ -181,7 +205,7 @@ export function AppShell({ route, children }) {
 
   return (
     <div
-      className={`app${navOpen ? ' app--nav-open' : ''}`}
+      className={`app${navOpen ? ' app--nav-open' : ''}${navHidden ? ' app--nav-hidden' : ''}`}
       data-section={section.key}
       style={{ '--aura-h1': section.hue, '--aura-h2': section.hue2 }}
     >
@@ -268,8 +292,8 @@ export function AppShell({ route, children }) {
       {navOpen ? <button type="button" className="app__scrim" aria-label="Close navigation" onClick={() => setNavOpen(false)} /> : null}
 
       <SectionAura section={section} />
-      {/* Smoke follows the pointer, tinted by this section's hue and the theme. */}
-      <CursorSmoke hue={section.hue} />
+      {/* Smoke follows the pointer, tinted by this section's hues and the theme. */}
+      <CursorSmoke hue={section.hue} hue2={section.hue2} />
 
       <div className="app__main">
         <header className="app__header">
@@ -281,6 +305,17 @@ export function AppShell({ route, children }) {
             onClick={() => setNavOpen((open) => !open)}
           >
             <Icon name={navOpen ? 'close' : 'menu'} size={18} />
+          </button>
+
+          <button
+            type="button"
+            className="app__collapse"
+            aria-pressed={navHidden}
+            aria-label={navHidden ? 'Show sidebar' : 'Hide sidebar'}
+            title={navHidden ? 'Show sidebar' : 'Hide sidebar'}
+            onClick={toggleNavHidden}
+          >
+            <Icon name={navHidden ? 'chevronRight' : 'chevronLeft'} size={15} />
           </button>
 
           <span className="app__title-icon" aria-hidden="true">

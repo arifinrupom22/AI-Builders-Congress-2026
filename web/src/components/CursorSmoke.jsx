@@ -60,8 +60,14 @@ function hslToRgb(hue, saturation, lightness) {
   };
 }
 
-/** The colours this moment's design asks for. */
-function readPalette(hue) {
+/**
+ * The colours this moment's design asks for.
+ *
+ * With no section hue the cursor is the app's blue; on a section that has its
+ * own identity the smoke takes that identity's two hues, so the trail belongs
+ * to the page it is on. Light and dark only change how bright it burns.
+ */
+function readPalette(hue, hue2) {
   const root = document.documentElement;
   let accent = null;
   try {
@@ -70,11 +76,23 @@ function readPalette(hue) {
     accent = null;
   }
   const dark = root.getAttribute('data-theme') === 'dark';
-  const parsedHue = Number(hue);
+  const primaryHue = Number(hue);
+  const secondaryHue = Number(hue2);
+  if (!Number.isFinite(primaryHue)) {
+    return {
+      dark,
+      accent: accent ?? { r: 47, g: 95, b: 208 },
+      glow: hslToRgb(228, dark ? 0.95 : 0.8, dark ? 0.62 : 0.45),
+    };
+  }
   return {
     dark,
-    accent: accent ?? { r: 47, g: 95, b: 208 },
-    glow: hslToRgb(Number.isFinite(parsedHue) ? parsedHue + 22 : 244, dark ? 0.9 : 0.72, dark ? 0.62 : 0.48),
+    accent: hslToRgb(primaryHue, dark ? 0.95 : 0.82, dark ? 0.68 : 0.5),
+    glow: hslToRgb(
+      Number.isFinite(secondaryHue) ? secondaryHue : primaryHue + 40,
+      dark ? 0.92 : 0.78,
+      dark ? 0.62 : 0.46,
+    ),
   };
 }
 
@@ -98,15 +116,15 @@ function makeSprite(color) {
   return canvas;
 }
 
-export function CursorSmoke({ hue = 222 }) {
+export function CursorSmoke({ hue = null, hue2 = null }) {
   const canvasRef = useRef(null);
   const refreshRef = useRef(null);
-  const hueRef = useRef(hue);
+  const huesRef = useRef({ hue, hue2 });
 
   useEffect(() => {
-    hueRef.current = hue;
+    huesRef.current = { hue, hue2 };
     refreshRef.current?.();
-  }, [hue]);
+  }, [hue, hue2]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -119,7 +137,7 @@ export function CursorSmoke({ hue = 222 }) {
 
     let width = 0;
     let height = 0;
-    let palette = readPalette(hueRef.current);
+    let palette = readPalette(huesRef.current.hue, huesRef.current.hue2);
     let spriteAccent = makeSprite(palette.accent);
     let spriteGlow = makeSprite(palette.glow);
 
@@ -136,7 +154,7 @@ export function CursorSmoke({ hue = 222 }) {
     // The palette follows the theme control: <html data-theme> is what the
     // stylesheet swaps, so watching that attribute is watching the design.
     const refresh = () => {
-      palette = readPalette(hueRef.current);
+      palette = readPalette(huesRef.current.hue, huesRef.current.hue2);
       spriteAccent = makeSprite(palette.accent);
       spriteGlow = makeSprite(palette.glow);
     };

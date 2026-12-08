@@ -7897,3 +7897,58 @@ select.ls-input {
     animation: none;
   }
 }
+
+/* ============================================================================
+   25. SIDEBAR COLLAPSE
+   ----------------------------------------------------------------------------
+   On a wide screen the sidebar costs a fifth of the reading width, so it can be
+   put away. Collapsing it means setting --sidebar-w to 0: the grid, the aura
+   behind the content and anything else that measures itself from the sidebar
+   then agree without a single extra override. The button lives in the header,
+   which is the one bar that stays visible on every section.
+   ========================================================================== */
+.app__collapse {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  color: var(--c-ink-3);
+  cursor: pointer;
+  transition: color var(--t-fast), border-color var(--t-fast), background var(--t-fast);
+}
+
+.app__collapse:hover,
+.app__collapse:focus-visible {
+  color: var(--c-accent);
+  border-color: var(--c-accent-line);
+  background: var(--c-accent-soft);
+}
+
+/* Only a wide screen has a sidebar to put away; narrow ones use the drawer. */
+@media (min-width: 861px) {
+  .app__collapse {
+    display: inline-flex;
+  }
+
+  .app {
+    transition: grid-template-columns var(--t-med);
+  }
+
+  .app--nav-hidden {
+    --sidebar-w: 0px;
+  }
+
+  .app--nav-hidden .app__sidebar {
+    width: 0;
+    padding: 0;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+    border-right: none;
+  }
+}
