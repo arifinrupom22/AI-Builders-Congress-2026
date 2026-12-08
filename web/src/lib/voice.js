@@ -69,6 +69,9 @@ export function primeSpeechSynthesis() {
   }
 }
 
+/** Where the chosen voice language is remembered between pages and visits. */
+const VOICE_LANGUAGE_KEY = 'learnsphere.dictationLanguage';
+
 export const VOICE_LANGUAGE_OPTIONS = [
   // Auto follows the student's own words (typed draft, then the answer on
   // screen), so speaking English in a Bangla interface is still recognised as
@@ -77,6 +80,28 @@ export const VOICE_LANGUAGE_OPTIONS = [
   { id: 'bn-BD', label: 'বাংলা' },
   { id: 'en-US', label: 'English' },
 ];
+
+/** The voice language last chosen here, or "auto" to follow the text. */
+export function rememberedVoiceLanguage() {
+  try {
+    const saved = window.localStorage.getItem(VOICE_LANGUAGE_KEY);
+    if (saved && VOICE_LANGUAGE_OPTIONS.some((option) => option.id === saved)) return saved;
+  } catch {
+    /* private mode can block storage; "auto" still works */
+  }
+  return 'auto';
+}
+
+/** Remember the voice language, so asking and listening agree on it. */
+export function rememberVoiceLanguage(id) {
+  const next = VOICE_LANGUAGE_OPTIONS.some((option) => option.id === id) ? id : 'auto';
+  try {
+    window.localStorage.setItem(VOICE_LANGUAGE_KEY, next);
+  } catch {
+    /* the choice simply is not remembered */
+  }
+  return next;
+}
 
 /** Best default for this browser, falling back to English. */
 export function defaultVoiceLanguage() {

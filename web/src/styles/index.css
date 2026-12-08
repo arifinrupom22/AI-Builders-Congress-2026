@@ -7707,3 +7707,193 @@ select.ls-input {
   }
 }
 
+
+/* ============================================================================
+   24. POINTER SMOKE, VOICE BAR AND STOP DOCK
+   ----------------------------------------------------------------------------
+   The smoke is one fixed canvas above the app (see CursorSmoke.jsx), so it
+   costs the page no re-renders. Its colours come from the theme tokens and the
+   section hue, which is why it changes with the appearance control without
+   anything here knowing which theme is on.
+   ========================================================================== */
+.cursor-smoke {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 9000;
+}
+
+/* A finger has no cursor to decorate, and reduced motion asks for none. */
+@media (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .cursor-smoke {
+    display: none;
+  }
+}
+
+/* Voice language + Listen, side by side under the question. */
+.answer__voice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+
+.answer__voice-lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  color: var(--c-ink-3);
+}
+
+.answer__voice-select {
+  width: auto;
+  min-width: 96px;
+  height: 30px;
+  padding: 0 var(--s2);
+  font-size: var(--text-xs);
+  font-family: var(--font-ui);
+}
+
+.answer__voice .answer__speak {
+  margin-top: 0;
+}
+
+.answer__speak.is-active {
+  border-color: var(--c-accent-line);
+  background: var(--c-accent-soft);
+  color: var(--c-accent);
+}
+
+/* The follow-up row: speak by voice beside the send hint. */
+.answer__follow-voice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3);
+}
+
+.answer__follow-form .composer__hint {
+  margin: 0;
+}
+
+/* Stop travels with the reader, so a long answer can always be silenced. */
+.voice-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  max-width: min(92vw, 460px);
+  padding: 9px 11px 9px 14px;
+  border: 1px solid var(--c-accent-line);
+  border-radius: var(--r-pill);
+  background: var(--c-surface);
+  box-shadow: var(--shadow-lg);
+  z-index: 9500;
+  animation: voice-dock-in 200ms ease;
+}
+
+.voice-dock__bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+}
+
+.voice-dock__bars i {
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--c-accent);
+  transform-origin: bottom;
+  animation: voice-bar 900ms ease-in-out infinite;
+}
+
+.voice-dock__bars i:nth-child(2) {
+  animation-delay: 140ms;
+}
+
+.voice-dock__bars i:nth-child(3) {
+  animation-delay: 280ms;
+}
+
+.voice-dock__bars i:nth-child(4) {
+  animation-delay: 420ms;
+}
+
+.voice-dock__label {
+  min-width: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: 550;
+  color: var(--c-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.voice-dock__stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 var(--s3);
+  border: 1px solid var(--c-danger-line);
+  border-radius: var(--r-pill);
+  background: var(--c-danger-soft);
+  color: var(--c-danger);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  cursor: pointer;
+  transition: background var(--t-fast), border-color var(--t-fast);
+}
+
+.voice-dock__stop:hover {
+  border-color: var(--c-danger);
+}
+
+@keyframes voice-bar {
+  0%,
+  100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes voice-dock-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@media (max-width: 640px) {
+  .voice-dock {
+    bottom: 14px;
+    right: 12px;
+    left: 12px;
+    max-width: none;
+    transform: none;
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-dock__bars i {
+    animation: none;
+  }
+}

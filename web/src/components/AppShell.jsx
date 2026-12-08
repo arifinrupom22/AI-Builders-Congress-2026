@@ -9,6 +9,7 @@ import { BrandLogo } from './BrandLogo.jsx';
 import { Badge, Button } from './ui.jsx';
 import { PreferencesControls } from './PublicChrome.jsx';
 import { SectionAura } from './SectionAura.jsx';
+import { CursorSmoke } from './CursorSmoke.jsx';
 import { sectionFor } from '../lib/sections.js';
 import { isFirebaseConfigured } from '../lib/firebase.js';
 
@@ -267,6 +268,8 @@ export function AppShell({ route, children }) {
       {navOpen ? <button type="button" className="app__scrim" aria-label="Close navigation" onClick={() => setNavOpen(false)} /> : null}
 
       <SectionAura section={section} />
+      {/* Smoke follows the pointer, tinted by this section's hue and the theme. */}
+      <CursorSmoke hue={section.hue} />
 
       <div className="app__main">
         <header className="app__header">

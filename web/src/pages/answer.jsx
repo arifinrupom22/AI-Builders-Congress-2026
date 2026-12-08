@@ -19,9 +19,16 @@ import { Icon } from '../components/Icons.jsx';
 import { RichText } from '../lib/markdown.jsx';
 import { Badge, Button, Card, EmptyState, ErrorPanel, Spinner, SourceCard } from '../components/ui.jsx';
 import {
+  VOICE_LANGUAGE_OPTIONS,
+  preferredSpeechLanguage,
   primeSpeechSynthesis,
+  rememberedVoiceLanguage,
+  rememberVoiceLanguage,
+  requestMicrophoneAccess,
   speakText,
+  speechRecognitionSupported,
   speechSynthesisSupported,
+  startDictation,
   stopSpeaking,
 } from '../lib/voice.js';
 import { formatRelative, pluralise, truncate } from '../lib/format.js';
@@ -95,7 +102,7 @@ function AnswerMeta({ message }) {
 }
 
 export default function AnswerPage({ route }) {
-  const { notify, config } = useApp();
+  const { notify, config, language } = useApp();
   const sessionParam = route?.params?.get('session');
   const requestedIndex = Number(route?.params?.get('m'));
   const fresh = route?.params?.get('fresh') === '1';
@@ -110,7 +117,18 @@ export default function AnswerPage({ route }) {
   const [reveal, setReveal] = useState(null);
   const [followUp, setFollowUp] = useState('');
   const [asking, setAsking] = useState(false);
+  // The voice language is one setting for both directions: it is what the
+  // browser listens in and what it reads answers out in, so asking a follow-up
+  // and hearing the answer do not disagree about the language.
+  const [speechLang, setSpeechLang] = useState(() => rememberedVoiceLanguage());
+  const [listening, setListening] = useState(false);
+  const [listeningLanguage, setListeningLanguage] = useState(null);
+  const [dictationNotice, setDictationNotice] = useState(null);
+  const [requestingMic, setRequestingMic] = useState(false);
+  const recognitionRef = useRef(null);
+  const stoppedByHandRef = useRef(false);
   const canSpeak = useMemo(() => speechSynthesisSupported(), []);
+  const canDictate = useMemo(() => speechRecognitionSupported(), []);
   const autoReadIndex = useRef(null);
 
   // One entry per answer, carrying the question it was written for. A session is
@@ -191,6 +209,11 @@ export default function AnswerPage({ route }) {
     return () => window.clearTimeout(timer);
   }, [reveal]);
 
+  const stopSpeech = useCallback(() => {
+    stopSpeaking();
+    setSpeakingId(null);
+  }, []);
+
   const speak = useCallback(
     (message) => {
       if (!canSpeak) return;
@@ -199,7 +222,7 @@ export default function AnswerPage({ route }) {
       setVoiceNotice(null);
       setSpeakingId(id);
       const started = speakText(message.content, {
-        lang: 'auto',
+        lang: speechLang === 'auto' ? 'auto' : speechLang,
         onEnd: () => setSpeakingId((current) => (current === id ? null : current)),
         onError: () => setSpeakingId(null),
         onVoiceMissing: (voiceLanguage) => {
@@ -210,7 +233,7 @@ export default function AnswerPage({ route }) {
       });
       if (!started) setSpeakingId(null);
     },
-    [canSpeak],
+    [canSpeak, speechLang],
   );
 
   // "Read answers aloud" was chosen on the ask page, so the first answer this
@@ -226,8 +249,20 @@ export default function AnswerPage({ route }) {
     primeSpeechSynthesis();
   }, []);
 
+  // A long answer keeps talking after it scrolls past, so Escape stops it from
+  // anywhere on the page, as does the dock that floats while it speaks.
+  useEffect(() => {
+    if (speakingId === null) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') stopSpeech();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [speakingId, stopSpeech]);
+
   useEffect(
     () => () => {
+      recognitionRef.current?.abort?.();
       stopSpeaking();
     },
     [],
@@ -239,15 +274,16 @@ export default function AnswerPage({ route }) {
   }, [turn?.index]);
 
   const askFollowUp = useCallback(
-    async (event) => {
-      event.preventDefault();
-      const value = followUp.trim();
+    async (event, spoken) => {
+      event?.preventDefault?.();
+      const value = String(spoken ?? followUp).trim();
       if (value.length < 2) {
         notify('Type a question first.', 'warning');
         return;
       }
       if (!session) return;
       setAsking(true);
+      setDictationNotice(null);
       try {
         await api.ask({
           question: value,
@@ -264,6 +300,7 @@ export default function AnswerPage({ route }) {
           `/chat/answer?session=${encodeURIComponent(session.id)}&m=${answerIndex}${wantsRead ? '&read=1&fresh=1' : '&fresh=1'}`,
         );
       } catch (err) {
+        setFollowUp(value);
         notify(err.message, 'error');
       } finally {
         setAsking(false);
@@ -271,6 +308,68 @@ export default function AnswerPage({ route }) {
     },
     [followUp, session, turn, wantsRead, notify],
   );
+
+  /**
+   * Ask the follow-up by voice.
+   *
+   * The recognizer writes into the same follow-up box as the keyboard, so a
+   * question can be typed, corrected by hand, or spoken and sent in one action —
+   * exactly what the ask page does, on the page the answer is being read on.
+   */
+  const toggleDictation = useCallback(async () => {
+    if (listening) {
+      stoppedByHandRef.current = true;
+      recognitionRef.current?.stop();
+      return;
+    }
+    if (!canDictate) {
+      notify('Voice input is not available in this browser. Chrome, Edge and Safari support it.', 'warning');
+      return;
+    }
+    if (requestingMic || asking) return;
+    stopSpeech();
+    setDictationNotice(null);
+
+    setRequestingMic(true);
+    const access = await requestMicrophoneAccess();
+    setRequestingMic(false);
+    if (!access.ok) {
+      setDictationNotice(access.message);
+      notify(access.message, 'error');
+      return;
+    }
+
+    const speechLanguage =
+      speechLang === 'auto' ? preferredSpeechLanguage({ draft: followUp, appLanguage: language }) : speechLang;
+    let failed = false;
+    stoppedByHandRef.current = false;
+    const recognition = startDictation({
+      language: speechLanguage,
+      onInterim: (text) => setFollowUp(text),
+      onError: (message) => {
+        failed = true;
+        setDictationNotice(message);
+        notify(message, 'error');
+      },
+      onEnd: (finalText) => {
+        recognitionRef.current = null;
+        setListening(false);
+        setListeningLanguage(null);
+        const text = String(finalText ?? '').trim();
+        if (text.length >= 2) askFollowUp(null, text);
+        else if (!failed && !stoppedByHandRef.current) {
+          setDictationNotice(
+            'No speech was heard. Check that a microphone is connected and allowed for this site, then try again.',
+          );
+        }
+      },
+    });
+    if (recognition) {
+      recognitionRef.current = recognition;
+      setListening(true);
+      setListeningLanguage(speechLanguage);
+    }
+  }, [listening, canDictate, requestingMic, asking, speechLang, followUp, language, notify, stopSpeech, askFollowUp]);
 
   if (!sessionParam) {
     return (
@@ -395,23 +494,49 @@ export default function AnswerPage({ route }) {
             </p>
             <h2 className="answer__question">{questionText}</h2>
             <AnswerMeta message={message} />
-            {canSpeak ? (
-              <button
-                type="button"
-                className={`msg__speak answer__speak${speaking ? ' is-active' : ''}`}
-                onClick={() => {
-                  if (speaking) {
-                    stopSpeaking();
-                    setSpeakingId(null);
-                    return;
-                  }
-                  speak({ index: turn.index, content: message.content });
-                }}
-                aria-pressed={speaking}
-              >
-                <Icon name={speaking ? 'stop' : 'speaker'} size={14} />
-                <span>{speaking ? 'Stop reading' : 'Listen to this answer'}</span>
-              </button>
+            {canSpeak || canDictate ? (
+              <div className="answer__voice" role="group" aria-label="Voice">
+                <label className="answer__voice-lang">
+                  <Icon name="globe" size={13} />
+                  <span>Voice</span>
+                  <select
+                    className="ls-input answer__voice-select"
+                    value={speechLang}
+                    onChange={(event) => {
+                      const next = rememberVoiceLanguage(event.target.value);
+                      setSpeechLang(next);
+                      setVoiceNotice(null);
+                      setDictationNotice(null);
+                      stopSpeech();
+                    }}
+                    disabled={listening}
+                    title="The language the answer is read in, and the language you speak in"
+                  >
+                    {VOICE_LANGUAGE_OPTIONS.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {canSpeak ? (
+                  <button
+                    type="button"
+                    className={`msg__speak answer__speak${speaking ? ' is-active' : ''}`}
+                    onClick={() => {
+                      if (speaking) {
+                        stopSpeech();
+                        return;
+                      }
+                      speak({ index: turn.index, content: message.content });
+                    }}
+                    aria-pressed={speaking}
+                  >
+                    <Icon name={speaking ? 'stop' : 'speaker'} size={14} />
+                    <span>{speaking ? 'Stop reading' : 'Listen to this answer'}</span>
+                  </button>
+                ) : null}
+              </div>
             ) : null}
             {voiceNotice ? (
               <p className="composer__hint composer__hint--warn">
@@ -541,6 +666,22 @@ export default function AnswerPage({ route }) {
           className="answer__follow"
         >
           <form className="answer__follow-form" onSubmit={askFollowUp}>
+            {listening ? (
+              <p className="composer__hint composer__hint--live">
+                <Icon name="mic" size={13} /> Listening (
+                {(listeningLanguage ?? speechLang) === 'bn-BD'
+                  ? 'বাংলা'
+                  : (listeningLanguage ?? speechLang) === 'en-US'
+                    ? 'English'
+                    : 'auto'}
+                ) — speak your follow-up. It is sent when you stop.
+              </p>
+            ) : null}
+            {!listening && dictationNotice ? (
+              <p className="composer__hint composer__hint--warn">
+                <Icon name="alert" size={13} /> {dictationNotice}
+              </p>
+            ) : null}
             <label className="sr-only" htmlFor="answer-follow-up">
               Your follow-up question
             </label>
@@ -560,7 +701,29 @@ export default function AnswerPage({ route }) {
               }}
             />
             <div className="answer__follow-actions">
-              <span className="composer__count">Ctrl+Enter to send</span>
+              <div className="answer__follow-voice">
+                {canDictate ? (
+                  <Button
+                    variant={listening ? 'danger' : 'secondary'}
+                    size="sm"
+                    icon={listening ? 'stop' : 'mic'}
+                    onClick={toggleDictation}
+                    loading={requestingMic}
+                    disabled={asking}
+                    aria-pressed={listening}
+                    title={
+                      requestingMic
+                        ? 'Waiting for microphone permission'
+                        : listening
+                          ? 'Stop listening'
+                          : 'Ask by voice'
+                    }
+                  >
+                    {listening ? 'Stop' : 'Speak'}
+                  </Button>
+                ) : null}
+                <span className="composer__count">Ctrl+Enter to send</span>
+              </div>
               <Button type="submit" icon="send" loading={asking} disabled={followUp.trim().length < 2}>
                 Ask
               </Button>
@@ -570,6 +733,24 @@ export default function AnswerPage({ route }) {
       </section>
 
       <SourceModal citation={source} onClose={() => setSource(null)} />
+
+      {/* The answer can be long: while it is read aloud, Stop travels with the
+          reader instead of sitting at the top of the page. */}
+      {speaking ? (
+        <div className="voice-dock" role="status" aria-live="polite">
+          <span className="voice-dock__bars" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+          <span className="voice-dock__label">Reading this answer aloud</span>
+          <button type="button" className="voice-dock__stop" onClick={stopSpeech}>
+            <Icon name="stop" size={13} />
+            <span>Stop</span>
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
