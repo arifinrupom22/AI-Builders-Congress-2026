@@ -40,6 +40,7 @@ import {
   buildAiBusyAnswer,
   buildDemoAnswer,
   buildInsufficientAnswer,
+  buildLiveDigest,
   buildNoMaterialsAnswer,
 } from './demoTeacher.js';
 
@@ -486,6 +487,35 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
           code: err.code ?? 'ai_provider_error',
           message: err.message,
         });
+        // The live results are still a real, dated answer. A provider failure
+        // must not throw away the fact the student asked for.
+        const digest = live ? buildLiveDigest({ language, live }) : null;
+        if (digest) {
+          return {
+            answer: digest,
+            kind: 'general',
+            generationMode: 'live',
+            provider: providerInfo,
+            fallback: { code: err.code ?? 'ai_provider_error', message: err.message },
+            citations: [],
+            warnings: [
+              {
+                code: 'answered_outside_material',
+                message:
+                  'Your uploaded material does not cover this question, so this answer comes from live web sources. Nothing here is cited from your files.',
+              },
+              {
+                code: 'live_digest_used',
+                message:
+                  'The AI model did not answer, so this is a short summary of the live headlines retrieved for your question.',
+              },
+            ],
+            unsupportedQuotes: [],
+            retrieval: { ...baseRetrieval, outsideMaterial: true },
+            live,
+            provenance: `The AI model failed (${err.message}), so this answer was built directly from ${live.results.length} live web result(s) from ${live.provider} retrieved just now.`,
+          };
+        }
         return AI_UNAVAILABLE;
       }
 
@@ -525,8 +555,54 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         });
       }
 
+      // A current-affairs answer that never cites a live result was written from
+      // the model's memory, which is exactly the stale answer this lookup exists
+      // to prevent. Ask once more with the rule in the last message; if it still
+      // ignores the results, answer from the headlines themselves.
+      let answerText = cleanedAnswer;
+      let usedDigest = false;
+      if (live && !/\[W\d+\]/.test(answerText)) {
+        logger.warn('live results were not cited, retrying once', { learnerId });
+        const directive =
+          '## FINAL RULE - ANSWER FROM THE LIVE RESULTS ABOVE\n' +
+          'Your previous reply did not cite a live result. Write the answer again. ' +
+          'Put the fact the newest result states in your first sentence and end that sentence with its [W#] marker. ' +
+          'Do not name any person, party, date or figure that no result above mentions.';
+        try {
+          const retry = await chatWithLanguage({
+            messages: messages.map((message, index) =>
+              index === messages.length - 1
+                ? { ...message, content: `${message.content}\n\n${directive}` }
+                : message,
+            ),
+            maxTokens,
+            temperature: 0.2,
+            language,
+          });
+          const retryClean = stripInvalidWebCitations(
+            normaliseAnswerFormat(retry.content, language),
+            live.results,
+          );
+          if (/\[W\d+\]/.test(retryClean)) answerText = retryClean;
+        } catch (err) {
+          logger.warn('live citation retry failed', { learnerId, message: err.message });
+        }
+        if (!/\[W\d+\]/.test(answerText)) {
+          const digest = buildLiveDigest({ language, live });
+          if (digest) {
+            answerText = digest;
+            usedDigest = true;
+            generalWarnings.push({
+              code: 'live_digest_used',
+              message:
+                'The model did not use the live results, so this answer is a short summary of the headlines retrieved for your question.',
+            });
+          }
+        }
+      }
+
       return {
-        answer: cleanedAnswer,
+        answer: answerText,
         kind: 'general',
         generationMode: 'live',
         provider: providerInfo,
@@ -536,11 +612,13 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         unsupportedQuotes: [],
         retrieval: { ...baseRetrieval, outsideMaterial: true },
         live,
-        provenance: live
-          ? `${providerInfo.label} (${providerInfo.model}) answered from general knowledge using ${live.results.length} live web result(s) from ${live.provider} retrieved just now. Open a source below to check the original reporting.`
-          : timeSensitive
-          ? `${providerInfo.label} (${providerInfo.model}) answered this from general knowledge, and it cannot browse live news. The model's knowledge has a cutoff, so any current fact here may be out of date.`
-          : `${providerInfo.label} (${providerInfo.model}) answered this from general knowledge. Your uploaded material does not contain it, so no citation could be verified.`,
+        provenance: usedDigest
+          ? `The model did not use the live results, so this answer was built directly from ${live.results.length} live web result(s) from ${live.provider} retrieved just now.`
+          : live
+            ? `${providerInfo.label} (${providerInfo.model}) answered from general knowledge using ${live.results.length} live web result(s) from ${live.provider} retrieved just now. Open a source below to check the original reporting.`
+            : timeSensitive
+              ? `${providerInfo.label} (${providerInfo.model}) answered this from general knowledge, and it cannot browse live news. The model's knowledge has a cutoff, so any current fact here may be out of date.`
+              : `${providerInfo.label} (${providerInfo.model}) answered this from general knowledge. Your uploaded material does not contain it, so no citation could be verified.`,
       };
     }
 

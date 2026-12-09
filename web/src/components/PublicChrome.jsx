@@ -10,7 +10,7 @@ import { Icon } from './Icons.jsx';
 import { BrandLogo } from './BrandLogo.jsx';
 import { LANGUAGES } from '../lib/i18n.js';
 import { THEMES } from '../lib/theme.js';
-import { CursorSmoke } from './CursorSmoke.jsx';
+import { CursorArrow } from './CursorArrow.jsx';
 
 export function PreferencesControls({ className = '' }) {
   const { theme, setTheme, language, setLanguage, t } = useApp();
@@ -52,7 +52,7 @@ export function PublicChrome({ children }) {
   const { t } = useApp();
   return (
     <div className="public">
-      <CursorSmoke />
+      <CursorArrow />
       <a className="skip-link" href="#public-main">
         {t('shell.skip')}
       </a>

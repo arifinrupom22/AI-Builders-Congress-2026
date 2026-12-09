@@ -302,6 +302,57 @@ test('full-width citation brackets are normalised so the chip still renders', ()
   assert.doesNotMatch(formatted, /\u3010|\u3011/);
 });
 
+test('a model that ignores the live results is replaced by a sourced digest', async () => {
+  // The whole point of the lookup is that the student gets the current fact.
+  // A model that answers from memory must not turn a settled question into a
+  // stale one, so the answer falls back to the headlines themselves.
+  const provider = {
+    id: 'stub',
+    label: 'Stub',
+    model: 'stub-1',
+    async chat() {
+      return { content: 'I cannot verify who currently holds that office.', providerId: 'stub' };
+    },
+  };
+  const teacher = createTeacher({
+    retrieval: stubRetrieval(),
+    provider,
+    config: { retrieval: { contextChars: 6000 } },
+    logger: { info() {}, warn() {}, debug() {} },
+    liveWeb: { search: async () => liveResult },
+  });
+
+  const result = await teacher.answer({ learnerId: 'local', question: 'Who is the new PM of Bangladesh?' });
+  assert.equal(result.kind, 'general');
+  assert.match(result.answer, /Bangladesh announces a new public holiday/);
+  assert.match(result.answer, /\[W1\]/);
+  assert.ok(result.warnings.some((warning) => warning.code === 'live_digest_used'));
+  assert.match(result.provenance, /built directly from/i);
+});
+
+test('a provider failure still returns the live fact instead of a busy notice', async () => {
+  const provider = {
+    id: 'stub',
+    label: 'Stub',
+    model: 'stub-1',
+    async chat() {
+      throw new Error('rate limited');
+    },
+  };
+  const teacher = createTeacher({
+    retrieval: stubRetrieval(),
+    provider,
+    config: { retrieval: { contextChars: 6000 } },
+    logger: { info() {}, warn() {}, debug() {} },
+    liveWeb: { search: async () => liveResult },
+  });
+
+  const result = await teacher.answer({ learnerId: 'local', question: 'Who is the new PM of Bangladesh?' });
+  assert.equal(result.kind, 'general');
+  assert.match(result.answer, /Bangladesh announces a new public holiday/);
+  assert.ok(result.warnings.some((warning) => warning.code === 'live_digest_used'));
+});
+
 test('the live block is empty when there is nothing live to show', () => {
   assert.equal(buildLiveWebBlock(null), '');
   assert.equal(buildLiveWebBlock({ results: [] }), '');

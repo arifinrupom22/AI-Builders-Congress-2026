@@ -9,7 +9,7 @@ import { BrandLogo } from './BrandLogo.jsx';
 import { Badge, Button } from './ui.jsx';
 import { PreferencesControls } from './PublicChrome.jsx';
 import { SectionAura } from './SectionAura.jsx';
-import { CursorSmoke } from './CursorSmoke.jsx';
+import { CursorArrow } from './CursorArrow.jsx';
 import { sectionFor } from '../lib/sections.js';
 import { isFirebaseConfigured } from '../lib/firebase.js';
 
@@ -293,7 +293,7 @@ export function AppShell({ route, children }) {
 
       <SectionAura section={section} />
       {/* Smoke follows the pointer, tinted by this section's hues and the theme. */}
-      <CursorSmoke hue={section.hue} hue2={section.hue2} />
+      <CursorArrow hue={section.hue} />
 
       <div className="app__main">
         <header className="app__header">

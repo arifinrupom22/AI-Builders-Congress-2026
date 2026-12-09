@@ -494,49 +494,111 @@ export default function AnswerPage({ route }) {
             </p>
             <h2 className="answer__question">{questionText}</h2>
             <AnswerMeta message={message} />
-            {canSpeak || canDictate ? (
-              <div className="answer__voice" role="group" aria-label="Voice">
-                <label className="answer__voice-lang">
-                  <Icon name="globe" size={13} />
-                  <span>Voice</span>
-                  <select
-                    className="ls-input answer__voice-select"
-                    value={speechLang}
-                    onChange={(event) => {
-                      const next = rememberVoiceLanguage(event.target.value);
-                      setSpeechLang(next);
-                      setVoiceNotice(null);
-                      setDictationNotice(null);
+          </header>
+
+          {/* Language, Listen, Speak and Ask are one row, in that order, and the
+              row stays on screen while a long answer scrolls. They belong to the
+              answer, so they sit with it instead of in a separate card. */}
+          <div className="answer__bar">
+            <div className="answer__bar-voice" role="group" aria-label="Voice">
+              <label className="answer__voice-lang">
+                <Icon name="globe" size={13} />
+                <span>Voice</span>
+                <select
+                  className="ls-input answer__voice-select"
+                  value={speechLang}
+                  onChange={(event) => {
+                    const next = rememberVoiceLanguage(event.target.value);
+                    setSpeechLang(next);
+                    setVoiceNotice(null);
+                    setDictationNotice(null);
+                    stopSpeech();
+                  }}
+                  disabled={listening}
+                  title="The language the answer is read in, and the language you speak in"
+                >
+                  {VOICE_LANGUAGE_OPTIONS.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {canSpeak ? (
+                <button
+                  type="button"
+                  className={`msg__speak answer__speak${speaking ? ' is-active' : ''}`}
+                  onClick={() => {
+                    if (speaking) {
                       stopSpeech();
-                    }}
-                    disabled={listening}
-                    title="The language the answer is read in, and the language you speak in"
-                  >
-                    {VOICE_LANGUAGE_OPTIONS.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {canSpeak ? (
-                  <button
-                    type="button"
-                    className={`msg__speak answer__speak${speaking ? ' is-active' : ''}`}
-                    onClick={() => {
-                      if (speaking) {
-                        stopSpeech();
-                        return;
-                      }
-                      speak({ index: turn.index, content: message.content });
-                    }}
-                    aria-pressed={speaking}
-                  >
-                    <Icon name={speaking ? 'stop' : 'speaker'} size={14} />
-                    <span>{speaking ? 'Stop reading' : 'Listen to this answer'}</span>
-                  </button>
-                ) : null}
-              </div>
+                      return;
+                    }
+                    speak({ index: turn.index, content: message.content });
+                  }}
+                  aria-pressed={speaking}
+                >
+                  <Icon name={speaking ? 'stop' : 'speaker'} size={14} />
+                  <span>{speaking ? 'Stop' : 'Listen'}</span>
+                </button>
+              ) : null}
+              {canDictate ? (
+                <Button
+                  variant={listening ? 'danger' : 'secondary'}
+                  size="sm"
+                  icon={listening ? 'stop' : 'mic'}
+                  onClick={toggleDictation}
+                  loading={requestingMic}
+                  disabled={asking}
+                  aria-pressed={listening}
+                  title={
+                    requestingMic
+                      ? 'Waiting for microphone permission'
+                      : listening
+                        ? 'Stop listening'
+                        : 'Ask by voice'
+                  }
+                >
+                  {listening ? 'Stop' : 'Speak'}
+                </Button>
+              ) : null}
+            </div>
+            <form className="answer__bar-ask" onSubmit={askFollowUp}>
+              <label className="sr-only" htmlFor="answer-follow-up">
+                Your follow-up question
+              </label>
+              <input
+                id="answer-follow-up"
+                className="ls-input answer__bar-input"
+                value={followUp}
+                maxLength={config?.limits?.chatQuestionMaxChars ?? 2000}
+                placeholder="Ask a follow-up…"
+                onChange={(event) => setFollowUp(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey) {
+                    event.preventDefault();
+                    askFollowUp(event);
+                  }
+                }}
+              />
+              <Button type="submit" icon="send" loading={asking} disabled={followUp.trim().length < 2}>
+                Ask
+              </Button>
+            </form>
+            {listening ? (
+              <p className="composer__hint composer__hint--live">
+                <Icon name="mic" size={13} /> Listening (
+                {(listeningLanguage ?? speechLang) === 'bn-BD'
+                  ? 'বাংলা'
+                  : (listeningLanguage ?? speechLang) === 'en-US'
+                    ? 'English'
+                    : 'auto'}
+                ) — speak your follow-up. It is sent when you stop.
+              </p>
+            ) : null}
+            {!listening && dictationNotice ? (
+              <p className="composer__hint composer__hint--warn">
+                <Icon name="alert" size={13} /> {dictationNotice}
+              </p>
             ) : null}
             {voiceNotice ? (
               <p className="composer__hint composer__hint--warn">
@@ -550,7 +612,7 @@ export default function AnswerPage({ route }) {
                 </button>
               </p>
             ) : null}
-          </header>
+          </div>
 
           <RichText text={visible} citations={citations} onCitation={setSource} className="answer__body" />
           {revealing ? <span className="msg__caret" aria-hidden="true" /> : null}
@@ -658,77 +720,6 @@ export default function AnswerPage({ route }) {
               Answer {position + 1} of {turns.length}
             </span>
           </nav>
-        </Card>
-
-        <Card
-          title="Ask a follow-up"
-          subtitle="This continues the conversation, so 'explain that again' or 'give an example' stays on the same topic."
-          className="answer__follow"
-        >
-          <form className="answer__follow-form" onSubmit={askFollowUp}>
-            {listening ? (
-              <p className="composer__hint composer__hint--live">
-                <Icon name="mic" size={13} /> Listening (
-                {(listeningLanguage ?? speechLang) === 'bn-BD'
-                  ? 'বাংলা'
-                  : (listeningLanguage ?? speechLang) === 'en-US'
-                    ? 'English'
-                    : 'auto'}
-                ) — speak your follow-up. It is sent when you stop.
-              </p>
-            ) : null}
-            {!listening && dictationNotice ? (
-              <p className="composer__hint composer__hint--warn">
-                <Icon name="alert" size={13} /> {dictationNotice}
-              </p>
-            ) : null}
-            <label className="sr-only" htmlFor="answer-follow-up">
-              Your follow-up question
-            </label>
-            <textarea
-              id="answer-follow-up"
-              className="ls-input ls-input--area"
-              rows={2}
-              value={followUp}
-              maxLength={config?.limits?.chatQuestionMaxChars ?? 2000}
-              placeholder="Ask about this answer, or the next thing you are stuck on…"
-              onChange={(event) => setFollowUp(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                  event.preventDefault();
-                  askFollowUp(event);
-                }
-              }}
-            />
-            <div className="answer__follow-actions">
-              <div className="answer__follow-voice">
-                {canDictate ? (
-                  <Button
-                    variant={listening ? 'danger' : 'secondary'}
-                    size="sm"
-                    icon={listening ? 'stop' : 'mic'}
-                    onClick={toggleDictation}
-                    loading={requestingMic}
-                    disabled={asking}
-                    aria-pressed={listening}
-                    title={
-                      requestingMic
-                        ? 'Waiting for microphone permission'
-                        : listening
-                          ? 'Stop listening'
-                          : 'Ask by voice'
-                    }
-                  >
-                    {listening ? 'Stop' : 'Speak'}
-                  </Button>
-                ) : null}
-                <span className="composer__count">Ctrl+Enter to send</span>
-              </div>
-              <Button type="submit" icon="send" loading={asking} disabled={followUp.trim().length < 2}>
-                Ask
-              </Button>
-            </div>
-          </form>
         </Card>
       </section>
 

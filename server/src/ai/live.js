@@ -24,7 +24,70 @@
 const USER_AGENT = 'LearnSphereAI/0.1 (AI teacher live lookup; educational project)';
 const NEWS_ENDPOINT = 'https://news.google.com/rss/search';
 const WIKI_ENDPOINT = 'https://{lang}.wikipedia.org/w/api.php';
+const WIKI_SUMMARY_ENDPOINT = 'https://{lang}.wikipedia.org/api/rest_v1/page/summary/{title}';
 const MAX_SNIPPET_CHARS = 280;
+
+/**
+ * Questions about who currently holds an office.
+ *
+ * News headlines are written about events, not about the state of an office, so
+ * "Bangladesh e new PM k" returned months of stories about the previous prime
+ * minister and no headline that named the current one. An article about the
+ * office itself ("Prime Minister of Bangladesh") does state the incumbent, and
+ * it is edited within hours of a change, so it is fetched as one more live
+ * source for exactly these questions.
+ */
+const OFFICE_LABELS = [
+  {
+    re: /\b(?:prime minister|pm)\b|\u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0/i,
+    en: 'Prime Minister',
+    bn: '\u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0',
+  },
+  { re: /\bpresident\b|\u09b0\u09be\u09b7\u09cd\u099f\u09cd\u09b0\u09aa\u09a4\u09bf/i, en: 'President', bn: '\u09b0\u09be\u09b7\u09cd\u099f\u09cd\u09b0\u09aa\u09a4\u09bf' },
+  {
+    re: /\bchief adviser\b|\u09aa\u09cd\u09b0\u09a7\u09be\u09a8 \u0989\u09aa\u09a6\u09c7\u09b7\u09cd\u099f\u09be/i,
+    en: 'Chief Adviser',
+    bn: '\u09aa\u09cd\u09b0\u09a7\u09be\u09a8 \u0989\u09aa\u09a6\u09c7\u09b7\u09cd\u099f\u09be',
+  },
+  {
+    re: /\bchief justice\b|\u09aa\u09cd\u09b0\u09a7\u09be\u09a8 \u09ac\u09bf\u099a\u09be\u09b0\u09aa\u09a4\u09bf/i,
+    en: 'Chief Justice',
+    bn: '\u09aa\u09cd\u09b0\u09a7\u09be\u09a8 \u09ac\u09bf\u099a\u09be\u09b0\u09aa\u09a4\u09bf',
+  },
+  { re: /\bceo\b|\bchief executive\b/i, en: 'Chief Executive', bn: '\u09aa\u09cd\u09b0\u09a7\u09be\u09a8 \u09a8\u09bf\u09b0\u09cd\u09ac\u09be\u09b9\u09c0 \u0995\u09b0\u09cd\u09ae\u0995\u09b0\u09cd\u09a4\u09be' },
+];
+/** Article titles that describe an office rather than one person. */
+const OFFICE_TITLE =
+  /^(?:the\s+)?(?:prime minister|president|chief adviser|chief justice|chief executive|ceo|chancellor|mayor|governor|speaker|leader of the (?:opposition|house))\b/i;
+/** The Bangla titles that do the same in the Bangla edition. */
+const BANGLA_OFFICE_TITLE = /\u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0|\u09b0\u09be\u09b7\u09cd\u099f\u09cd\u09b0\u09aa\u09a4\u09bf|\u09aa\u09cd\u09b0\u09a7\u09be\u09a8 \u0989\u09aa\u09a6\u09c7\u09b7\u09cd\u099f\u09be|\u09aa\u09cd\u09b0\u09a7\u09be\u09a8 \u09ac\u09bf\u099a\u09be\u09b0\u09aa\u09a4\u09bf/;
+
+/** The office a question asks about, or null when it asks about no office. */
+function officeFor(text) {
+  return OFFICE_LABELS.find((entry) => entry.re.test(String(text ?? ''))) ?? null;
+}
+
+/**
+ * Strip the wiki markup around an infobox value.
+ *
+ * `incumbent = [[Tarique Rahman]]` is a link, a reference can follow the name,
+ * and a party template can sit beside it. Only the plain name belongs in a
+ * prompt, so links are unwrapped, templates and refs are removed and the
+ * apostrophe markup is dropped.
+ */
+export function cleanWikiValue(value) {
+  return decodeEntities(
+    String(value ?? '')
+      .replace(/<ref[\s\S]*?<\/ref>/gi, '')
+      .replace(/\{\{[\s\S]*?\}\}/g, '')
+      .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
+      .replace(/\[\[([^\]]+)\]\]/g, '$1')
+      .replace(/'''?/g, '')
+      .replace(/<[^>]+>/g, '')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  );
+}
 
 /**
  * Pages that are reference material rather than reporting.
@@ -55,10 +118,14 @@ export function decodeEntities(value) {
 
 /** Strip markup, CDATA wrappers and decode entities, collapsed to one line. */
 export function cleanText(value, maxChars = MAX_SNIPPET_CHARS) {
+  // Google News escapes the HTML in a description ("&lt;a href=..."); stripping
+  // tags before decoding left that markup in the prompt, where it wasted the
+  // model's attention and leaked into the answer. Decode first, then strip.
   const text = decodeEntities(
-    String(value ?? '')
-      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-      .replace(/<[^>]+>/g, ' '),
+    decodeEntities(String(value ?? '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')).replace(
+      /<[^>]+>/g,
+      ' ',
+    ),
   )
     .replace(/\s+/g, ' ')
     .trim();
@@ -265,6 +332,78 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
     return parseNewsRss(xml, { max: limit }).filter((item) => !REFERENCE_TITLE.test(item.title));
   }
 
+  /**
+   * The office article for an office question, with its infobox incumbent.
+   *
+   * A news search answers what happened, not who holds an office now: "Bangladesh
+   * e new PM k" returned months of stories about the previous prime minister and
+   * no headline naming the current one. The office article's infobox does hold
+   * the incumbent, and it is edited within hours of a change. Only a title that
+   * names an office is accepted, so a search hit that happens to be a biography
+   * can never be passed off as the current holder.
+   */
+  async function officeContext(query, edition, office) {
+    if (!office) return null;
+    // The office is named in the edition's own language: an English label fed to
+    // the Bangla edition matched nothing, which is why a Bangla question fell
+    // back to unrelated Bangla headlines.
+    const label = edition === 'bn' ? office.bn : office.en;
+    const titlePattern = edition === 'bn' ? BANGLA_OFFICE_TITLE : OFFICE_TITLE;
+    // `intitle:` keeps the search on office articles; without it the office page
+    // never reached the top five results for a question with news words in it.
+    const rows = await wikiLookup(`${query} intitle:"${label}"`, edition, 5);
+    const page = rows.find((row) => titlePattern.test(row.title) && row.title.includes(label));
+    if (!page) return null;
+
+    const params = new URLSearchParams({
+      action: 'parse',
+      page: page.title,
+      prop: 'wikitext',
+      section: '0',
+      format: 'json',
+      formatversion: '2',
+    });
+    const parsed = await safeFetch(`${WIKI_ENDPOINT.replace('{lang}', edition)}?${params.toString()}`, {
+      as: 'json',
+      timeoutMs,
+      fetchImpl,
+    });
+    const wikitext = String(parsed?.parse?.wikitext ?? '');
+    const incumbent = cleanWikiValue(/\|\s*incumbent\s*=\s*([^\n|]+)/i.exec(wikitext)?.[1]).slice(0, 120);
+
+    const summary = await safeFetch(
+      WIKI_SUMMARY_ENDPOINT.replace('{lang}', edition).replace(
+        '{title}',
+        encodeURIComponent(page.title.replace(/\s+/g, '_')),
+      ),
+      { as: 'json', timeoutMs, fetchImpl },
+    );
+    const extract = cleanText(summary?.extract, 480);
+    if (!incumbent && !extract) return null;
+
+    const lead = incumbent
+      ? edition === 'bn'
+        ? `বর্তমান ${label}: ${incumbent}।`
+        : `Incumbent: ${incumbent}. This is the current holder named in the article's own infobox.`
+      : '';
+
+    return {
+      title: page.title,
+      url: summary?.content_urls?.desktop?.page ?? page.url,
+      source: 'Wikipedia (office article)',
+      // The article's last edit, not a publication date: it is the closest
+      // honest timestamp an encyclopedia page has.
+      publishedAt: toIsoDate(summary?.timestamp),
+      snippet: [lead, extract].filter(Boolean).join(' '),
+      // The one-fact summary a digest can state when the model does not.
+      fact: incumbent
+        ? edition === 'bn'
+          ? `${label}: ${incumbent}`
+          : `The current ${label.toLowerCase()} is ${incumbent}`
+        : null,
+    };
+  }
+
   async function wikiLookup(query, edition, limit) {
     if (limit <= 0) return [];
     const params = new URLSearchParams({
@@ -343,11 +482,21 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
             // is widened only until something is found, and every result keeps
             // its publication date for the answer to state.
             const windows = todayNews ? ['when:1d', 'when:7d', ''] : [''];
+            let news = [];
             for (const window of windows) {
-              const news = await newsLookup(query, lookupEdition, maxResults * 2, window);
-              if (news.length > 0) return news;
+              news = await newsLookup(query, lookupEdition, maxResults * 2, window);
+              if (news.length > 0) break;
             }
-            return [];
+            // Who holds an office is a fact about the office, and the office
+            // article states it even when no recent headline does. It goes
+            // first so the model reads it before the older reporting.
+            // When the office article was found it is the answer, so it goes
+            // alone: news headlines about the same country name other people,
+            // and mixing them in is what let an "Israel's new PM" story into a
+            // question about Bangladesh.
+            const office = await officeContext(query, lookupEdition, officeFor(text));
+            if (office) return [office];
+            return news;
           }
           return await wikiLookup(query, lookupEdition, maxResults);
         } catch (err) {

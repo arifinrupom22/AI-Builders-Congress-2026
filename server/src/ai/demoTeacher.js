@@ -267,6 +267,67 @@ export function buildNoMaterialsAnswer({ language }) {
 }
 
 /**
+ * A short, sourced answer built straight from the live results.
+ *
+ * The model is asked to answer current-affairs questions from the live
+ * headlines, but a small model sometimes ignores them and answers from memory,
+ * or the provider fails at the moment the student asks. Neither may turn a
+ * question the live web can settle into "I cannot verify this". This digest
+ * states only what the newest headlines say, with their dates and links, so the
+ * student always gets the real fact and can open the source.
+ *
+ * @param {{language?:'en'|'bn', live?:{results?:object[]}|null}} input
+ * @returns {string|null} markdown, or null when there is nothing to report
+ */
+export function buildLiveDigest({ language = 'en', live = null } = {}) {
+  const bn = language === 'bn';
+  const results = (Array.isArray(live?.results) ? live.results : []).slice(0, 3);
+  if (results.length === 0) return null;
+
+  const when = (result) => {
+    if (!result.publishedAt) return null;
+    const date = new Date(result.publishedAt);
+    if (Number.isNaN(date.getTime())) return null;
+    return date.toLocaleDateString(bn ? 'bn-BD' : 'en-GB', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  };
+
+  const newest = results[0];
+  const newestDate = when(newest);
+  // An office article carries the fact itself ("the current prime minister is
+  // X"), so the digest states that instead of quoting the article title. Without
+  // this, the fallback answer named the page but never the person.
+  const lead = newest.fact
+    ? bn
+      ? `লাইভ সূত্র বলছে, ${newest.fact} [${newest.id}]`
+      : `Live sources confirm: ${newest.fact} [${newest.id}]`
+    : bn
+      ? `সবচেয়ে সাম্প্রতিক রিপোর্ট অনুযায়ী: “${newest.title}” [${newest.id}]`
+      : `The most recent live report says: “${newest.title}” [${newest.id}]`;
+  const stamp = [newest.source, newestDate].filter(Boolean).join(', ');
+
+  const lines = [
+    `**${bn ? 'সরাসরি উত্তর' : 'Direct answer'}**`,
+    stamp ? `${lead} (${stamp}).` : `${lead}.`,
+    '',
+    `**${bn ? 'লাইভ সূত্র' : 'Live sources'}**`,
+    ...results.map((result) => {
+      const meta = [result.source, when(result)].filter(Boolean).join(', ');
+      return `- [${result.id}] ${result.title}${meta ? ` — ${meta}` : ''}`;
+    }),
+    '',
+    bn
+      ? '_এই উত্তরটি এইমাত্র আনা লাইভ সংবাদ শিরোনাম থেকে তৈরি। বিস্তারিত জানতে উপরের লিংকটি খোলো।_'
+      : '_This answer was built from live news headlines retrieved just now. Open a link above for the full report._',
+  ];
+
+  return lines.join('\n');
+}
+
+/**
  * Honest message when the AI provider itself failed.
  *
  * Without this the student got the empty-library message for a topical question

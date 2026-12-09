@@ -64,17 +64,19 @@
   --t-fast: 120ms ease;
   --t-med: 200ms ease;
 
-  /* ---- Light palette (semantic) ---- */
-  --c-canvas: #f4f6fa;
+  /* ---- Light palette (semantic) ----
+     The canvas sits a little deeper than the cards, so a white card reads as a
+     raised surface in bright mode instead of dissolving into the page. */
+  --c-canvas: #eef2f8;
   --c-surface: #ffffff;
-  --c-surface-2: #f8fafc;
-  --c-inset: #f1f4f9;
-  --c-border: #dde3ec;
-  --c-border-strong: #c3cddc;
+  --c-surface-2: #f6f9fd;
+  --c-inset: #eff3f9;
+  --c-border: #d9e1ec;
+  --c-border-strong: #bcc8da;
 
-  --c-ink: #131a26;
-  --c-ink-2: #47536b;
-  --c-ink-3: #6d7a90;
+  --c-ink: #101725;
+  --c-ink-2: #414d64;
+  --c-ink-3: #64718a;
 
   --c-accent: #2f5fd0;
   --c-accent-hover: #2450b8;
@@ -100,8 +102,8 @@
   --c-nav-active: rgba(120, 165, 245, 0.16);
   --c-nav-line: rgba(255, 255, 255, 0.09);
 
-  --shadow-sm: 0 1px 2px rgba(16, 27, 46, 0.06), 0 1px 3px rgba(16, 27, 46, 0.04);
-  --shadow-md: 0 6px 18px rgba(16, 27, 46, 0.08);
+  --shadow-sm: 0 1px 2px rgba(16, 27, 46, 0.07), 0 2px 6px rgba(16, 27, 46, 0.05);
+  --shadow-md: 0 8px 22px rgba(16, 27, 46, 0.1);
   --shadow-lg: 0 24px 60px rgba(16, 27, 46, 0.22);
 }
 
@@ -7199,12 +7201,15 @@ select.ls-input {
   will-change: transform;
 }
 
+/* Bright mode keeps the section colour as a tint, not a wash: at the old
+   opacity the blurred fields lifted the canvas behind body text and made long
+   answers harder to read in daylight. */
 .aura__field--one {
   width: 48vw;
   height: 48vw;
   left: -8vw;
   top: -16vh;
-  background: hsl(var(--aura-h1) 78% 60% / 0.24);
+  background: hsl(var(--aura-h1) 78% 60% / 0.16);
   animation: aura-a 28s ease-in-out infinite alternate;
 }
 
@@ -7213,7 +7218,7 @@ select.ls-input {
   height: 40vw;
   right: -10vw;
   bottom: -18vh;
-  background: hsl(var(--aura-h2) 76% 58% / 0.2);
+  background: hsl(var(--aura-h2) 76% 58% / 0.13);
   animation: aura-b 34s ease-in-out infinite alternate;
 }
 
@@ -7231,7 +7236,7 @@ select.ls-input {
   top: 12%;
   width: min(48vw, 600px);
   height: auto;
-  color: hsl(var(--aura-h1) 62% 48% / 0.2);
+  color: hsl(var(--aura-h1) 62% 48% / 0.13);
   transform: rotate(-7deg);
   filter: blur(0.4px);
   animation: aura-motif 40s ease-in-out infinite alternate;
@@ -7679,19 +7684,6 @@ select.ls-input {
   color: var(--c-ink-3);
 }
 
-.answer__follow-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s3);
-}
-
-.answer__follow-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s3);
-}
-
 @media (max-width: 1024px) {
   .answer {
     grid-template-columns: minmax(0, 1fr);
@@ -7709,21 +7701,21 @@ select.ls-input {
 
 
 /* ============================================================================
-   24. POINTER SMOKE, VOICE BAR AND STOP DOCK
+   24. POINTER ARROW, ANSWER TOOLBAR AND STOP DOCK
    ----------------------------------------------------------------------------
-   The smoke is one fixed canvas above the app (see CursorSmoke.jsx), so it
-   costs the page no re-renders. Its colours come from the theme tokens and the
+   The pointer is one fixed canvas above the app (see CursorArrow.jsx), so it
+   costs the page no re-renders. Its colour comes from the theme tokens and the
    section hue, which is why it changes with the appearance control without
    anything here knowing which theme is on.
    ========================================================================== */
 /* The arrow is drawn on the canvas, so the system pointer steps aside.
-   Nothing else in the app shows a cursor while the trail is running. */
+   Nothing else in the app shows a cursor while the arrow is running. */
 html.cursor-arrow,
 html.cursor-arrow * {
   cursor: none !important;
 }
 
-.cursor-smoke {
+.cursor-arrow-canvas {
   position: fixed;
   inset: 0;
   width: 100%;
@@ -7734,18 +7726,37 @@ html.cursor-arrow * {
 
 /* A finger has no cursor to decorate, and reduced motion asks for none. */
 @media (pointer: coarse), (prefers-reduced-motion: reduce) {
-  .cursor-smoke {
+  .cursor-arrow-canvas {
     display: none;
   }
 }
 
-/* Voice language + Listen, side by side under the question. */
-.answer__voice {
+/* The answer toolbar: voice language, Listen, Speak and Ask in one row, so the
+   controls that belong to an answer stay together and stay reachable while a
+   long answer scrolls. */
+.answer__bar {
+  position: sticky;
+  top: 76px;
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  padding: var(--s3);
+  margin-bottom: var(--s5);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--c-surface) 92%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-sm);
+}
+
+.answer__bar-voice {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s2);
-  margin-top: var(--s3);
+  flex: none;
 }
 
 .answer__voice-lang {
@@ -7766,7 +7777,7 @@ html.cursor-arrow * {
   font-family: var(--font-ui);
 }
 
-.answer__voice .answer__speak {
+.answer__bar .answer__speak {
   margin-top: 0;
 }
 
@@ -7776,16 +7787,33 @@ html.cursor-arrow * {
   color: var(--c-accent);
 }
 
-/* The follow-up row: speak by voice beside the send hint. */
-.answer__follow-voice {
+.answer__bar-ask {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--s2);
+  flex: 1 1 260px;
+  min-width: 0;
 }
 
-.answer__follow-form .composer__hint {
+.answer__bar-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+}
+
+.answer__bar .composer__hint {
+  flex-basis: 100%;
   margin: 0;
+}
+
+@media (max-width: 720px) {
+  .answer__bar {
+    position: static;
+  }
+
+  .answer__bar-ask {
+    flex-basis: 100%;
+  }
 }
 
 /* Stop travels with the reader, so a long answer can always be silenced. */
