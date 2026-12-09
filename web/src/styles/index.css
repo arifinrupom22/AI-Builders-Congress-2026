@@ -6143,7 +6143,12 @@ select.ls-input {
 
 .viz-map__edge.is-selected {
   opacity: 1;
-  stroke-width: 3.4;
+  stroke-width: 3.2;
+}
+
+/* A selected concept quiets the lines that do not involve it. */
+.viz-map__edge.is-quiet {
+  opacity: 0.1;
 }
 
 #viz-arrow path {
@@ -6190,6 +6195,17 @@ select.ls-input {
   z-index: 3;
 }
 
+/* A direct neighbour of the selected concept: close enough to read as part of
+   the same idea, quiet enough not to compete with the selection itself. */
+.viz-map__node.is-near {
+  border-color: var(--c-accent-line);
+  background: var(--c-surface-2);
+}
+
+.viz-map__node--hub.is-near {
+  background: linear-gradient(160deg, var(--c-accent), var(--c-accent-hover));
+}
+
 .viz-map__node.is-selected {
   border-color: var(--c-accent);
   background: var(--c-accent-soft);
@@ -6197,11 +6213,51 @@ select.ls-input {
   z-index: 4;
 }
 
+/* The central idea is the anchor of the whole picture, so it is filled instead
+   of outlined: the eye lands on it first and then follows the lines outward. */
+.viz-map__node--hub {
+  min-width: 150px;
+  padding: var(--s3) var(--s5);
+  background: linear-gradient(160deg, var(--c-accent), var(--c-accent-hover));
+  border-color: transparent;
+  border-radius: var(--r-lg);
+  box-shadow: 0 10px 26px var(--c-accent-line), var(--shadow-md);
+}
+
+.viz-map__node--hub:hover {
+  border-color: transparent;
+  box-shadow: 0 14px 32px var(--c-accent-line), var(--shadow-lg);
+}
+
+.viz-map__node--hub.is-selected {
+  box-shadow: 0 0 0 3px var(--c-accent-line), 0 14px 32px var(--c-accent-line);
+}
+
+.viz-map__node--hub .viz-map__node-label {
+  font-size: var(--text-base);
+  font-weight: 700;
+  color: var(--c-accent-ink);
+}
+
+.viz-map__node--hub .viz-map__node-meta {
+  color: color-mix(in srgb, var(--c-accent-ink) 80%, transparent);
+}
+
+.viz-map__node-tag {
+  font-family: var(--font-ui);
+  font-size: 9.5px;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--c-accent-ink) 86%, transparent);
+}
+
 .viz-map__node-label {
   font-size: var(--text-sm);
   font-weight: 650;
   color: var(--c-ink);
   line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .viz-map__node-meta {
@@ -6244,6 +6300,48 @@ select.ls-input {
   z-index: 3;
 }
 
+/* The key that turns the drawing into something a student can read without
+   guessing what a line or a filled box means. */
+.viz-legend {
+  list-style: none;
+  margin: var(--s3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+  font-size: var(--text-xs);
+  color: var(--c-ink-3);
+}
+
+.viz-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.viz-legend__dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--c-border-strong);
+  background: var(--c-surface);
+}
+
+.viz-legend__dot--hub {
+  background: var(--c-accent);
+  border-color: var(--c-accent);
+}
+
+.viz-legend__line {
+  width: 18px;
+  height: 2px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--c-accent);
+  opacity: 0.6;
+}
+
 .viz-relations {
   list-style: none;
   margin: var(--s3) 0 0;
@@ -6278,6 +6376,15 @@ select.ls-input {
   border-color: var(--c-accent);
   background: var(--c-accent-soft);
   color: var(--c-ink);
+}
+
+/* Relationships of a concept you did not select fade back but stay clickable. */
+.viz-relation.is-quiet {
+  opacity: 0.45;
+}
+
+.viz-relation.is-quiet:hover {
+  opacity: 1;
 }
 
 .viz-relation__node {

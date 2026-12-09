@@ -198,10 +198,45 @@ function edgeGeometry(fromNode, toNode, fromPos, toPos) {
   };
 }
 
+/**
+ * The part a visual should open with.
+ *
+ * A picture that greets the student with an empty panel makes them hunt for
+ * where to start. The centre of a map, the first step of a flow, the first
+ * moment of a timeline and the top-left cell of a table are the natural start,
+ * so the explanation and its source are already open when the visual appears.
+ */
+export function firstPartKey(visual) {
+  if (!visual) return null;
+  if (visual.kind === 'concept-map') {
+    const { hubId } = layoutConceptMap(visual.nodes ?? [], visual.edges ?? []);
+    return hubId ?? visual.nodes?.[0]?.id ?? null;
+  }
+  if (visual.kind === 'flowchart') return visual.steps?.[0]?.id ?? null;
+  if (visual.kind === 'timeline') return visual.events?.[0]?.id ?? null;
+  const row = visual.rows?.[0];
+  const column = visual.columns?.[0];
+  return row && column ? `${row.id}:${column.id}` : null;
+}
+
 /** Concept map: a real node-and-edge picture, with every part still a button. */
 function ConceptMap({ visual, selected, onSelect }) {
   const { positions, hubId } = useMemo(() => layoutConceptMap(visual.nodes, visual.edges), [visual.nodes, visual.edges]);
   const labelOf = (id) => visual.nodes.find((node) => node.id === id)?.label ?? id;
+  // Selecting a concept quiets every relationship that does not involve it, so
+  // the lines that matter for reading that concept stand out instead of being
+  // one more cable in the bundle.
+  const focusId = visual.nodes.some((node) => node.id === selected) ? selected : null;
+  const touches = (edge) => !focusId || edge.from === focusId || edge.to === focusId;
+  // The neighbours of the selected concept are marked, so the map shows what it
+  // is connected to without the student tracing every line by eye.
+  const neighbours = new Set();
+  if (focusId) {
+    for (const edge of visual.edges) {
+      if (edge.from === focusId) neighbours.add(edge.to);
+      if (edge.to === focusId) neighbours.add(edge.from);
+    }
+  }
 
   const drawn = visual.edges.map((edge, index) => {
     const from = positions.get(edge.from);
@@ -216,12 +251,12 @@ function ConceptMap({ visual, selected, onSelect }) {
     // nodes and of each other, which is exactly the clutter students reported.
     // The arrow still shows the connection; the list names it in words.
     const generic = !edge.label || /^appears with$/i.test(edge.label.trim());
-    return { key: `edge:${index}`, edge, geometry, generic };
+    return { key: `edge:${index}`, edge, geometry, generic, quiet: !touches(edge) };
   });
 
   return (
     <div className="viz viz--map">
-      <div className="viz-map">
+      <div className="viz-map" role="group" aria-label={`Concept map with ${visual.nodes.length} concepts`}>
         <svg
           className="viz-map__edges"
           viewBox={`0 0 ${MAP_W} ${MAP_H}`}
@@ -240,7 +275,9 @@ function ConceptMap({ visual, selected, onSelect }) {
             item ? (
               <path
                 key={item.key}
-                className={`viz-map__edge${selected === item.key ? ' is-selected' : ''}`}
+                className={`viz-map__edge${selected === item.key ? ' is-selected' : ''}${
+                  item.quiet ? ' is-quiet' : ''
+                }`}
                 d={item.geometry.path}
                 markerEnd="url(#viz-arrow)"
               />
@@ -257,11 +294,14 @@ function ConceptMap({ visual, selected, onSelect }) {
             <button
               key={node.id}
               type="button"
-              className={`viz-map__node${isHub ? ' viz-map__node--hub' : ''}${selected === node.id ? ' is-selected' : ''}`}
+              className={`viz-map__node${isHub ? ' viz-map__node--hub' : ''}${
+                selected === node.id ? ' is-selected' : ''
+              }${neighbours.has(node.id) ? ' is-near' : ''}`}
               style={{ left: `${(position.x / MAP_W) * 100}%`, top: `${(position.y / MAP_H) * 100}%` }}
               aria-pressed={selected === node.id}
               onClick={() => onSelect(node.id)}
             >
+              {isHub ? <span className="viz-map__node-tag">Central idea</span> : null}
               <span className="viz-map__node-label">{node.label}</span>
               <span className="viz-map__node-meta">
                 <Icon name="quote" size={11} /> {node.sourceIds.length}
@@ -270,6 +310,21 @@ function ConceptMap({ visual, selected, onSelect }) {
           );
         })}
       </div>
+
+      <ul className="viz-legend" aria-label="How to read this map">
+        <li>
+          <span className="viz-legend__dot viz-legend__dot--hub" /> Central idea
+        </li>
+        <li>
+          <span className="viz-legend__dot" /> Related idea
+        </li>
+        <li>
+          <span className="viz-legend__line" /> A relationship your material states
+        </li>
+        <li>
+          <Icon name="quote" size={12} /> Cited passages
+        </li>
+      </ul>
 
       <h4 className="viz__subhead" id="viz-relations">
         Relationships stated in your material
@@ -281,7 +336,9 @@ function ConceptMap({ visual, selected, onSelect }) {
             <li key={key}>
               <button
                 type="button"
-                className={`viz-relation${selected === key ? ' is-selected' : ''}`}
+                className={`viz-relation${selected === key ? ' is-selected' : ''}${
+                  touches(edge) ? '' : ' is-quiet'
+                }`}
                 aria-pressed={selected === key}
                 onClick={() => onSelect(key)}
               >
@@ -836,6 +893,13 @@ export default function StudioPage() {
   }, [record, notify]);
 
   const part = useMemo(() => (record ? resolvePart(record.visual, partKey) : null), [record, partKey]);
+
+  // Open on the part that makes the picture explain itself: the central idea,
+  // the first step, the first moment or the first cell. A chosen part is kept.
+  useEffect(() => {
+    if (!record) return;
+    setPartKey((current) => current ?? firstPartKey(record.visual));
+  }, [record]);
   const kindLabel = options.find((option) => option.id === record?.visual?.kind)?.label ?? record?.visual?.kind ?? '';
 
   if (ready.length === 0 && materialsState !== 'loading') {
@@ -977,14 +1041,8 @@ export default function StudioPage() {
           }
         >
           <div className="stack-sm">
-            {record.warnings?.map((warning, index) => (
-              <Alert key={index} tone="warning" title="Worth knowing">
-                <p>{typeof warning === 'string' ? warning : warning.message}</p>
-              </Alert>
-            ))}
-
-            <VisualExplanation explanation={record.visual.explanation} citations={record.citations} />
-
+            {/* The picture comes first: it is what the student asked for, and
+                the panel beside it already explains its starting part. */}
             <div className="viz-layout">
               <div className="viz-layout__canvas">
                 <DiagramFrame
@@ -998,6 +1056,16 @@ export default function StudioPage() {
                 <DetailPanel part={part} citations={record.citations} kindLabel={kindLabel} onClose={() => setPartKey(null)} />
               </aside>
             </div>
+
+            <VisualExplanation explanation={record.visual.explanation} citations={record.citations} />
+
+            {/* The caveats follow the picture: they are read after it, and they
+                used to push the drawing itself below the fold. */}
+            {record.warnings?.map((warning, index) => (
+              <Alert key={index} tone="warning" title="Worth knowing">
+                <p>{typeof warning === 'string' ? warning : warning.message}</p>
+              </Alert>
+            ))}
 
             <details className="viz-text">
               <summary>
