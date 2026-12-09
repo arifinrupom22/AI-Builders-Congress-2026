@@ -10,6 +10,7 @@ import { Badge, Button } from './ui.jsx';
 import { PreferencesControls } from './PublicChrome.jsx';
 import { SectionAura } from './SectionAura.jsx';
 import { CursorArrow } from './CursorArrow.jsx';
+import { navSoundOn, playNavSound, setNavSound } from '../lib/sound.js';
 import { sectionFor } from '../lib/sections.js';
 import { isFirebaseConfigured } from '../lib/firebase.js';
 
@@ -169,6 +170,9 @@ export function AppShell({ route, children }) {
     }
   });
   const [signingOut, setSigningOut] = useState(false);
+  // Each navigation entry has its own short click. The switch is here so the
+  // sound can be turned off without leaving the page.
+  const [soundOn, setSoundOn] = useState(() => navSoundOn());
 
   const toggleNavHidden = () => {
     setNavHidden((hidden) => {
@@ -223,7 +227,7 @@ export function AppShell({ route, children }) {
         </div>
 
         <nav className="app__nav">
-          {NAV.map((entry) => {
+          {NAV.map((entry, index) => {
             const isActive =
               entry.to === '/dashboard'
                 ? route.path === '/' || route.path === '/dashboard'
@@ -234,7 +238,10 @@ export function AppShell({ route, children }) {
                 href={`#${entry.to}`}
                 className={`app__nav-link${isActive ? ' is-active' : ''}`}
                 aria-current={isActive ? 'page' : undefined}
-                onClick={() => setNavOpen(false)}
+                onClick={() => {
+                  playNavSound(index);
+                  setNavOpen(false);
+                }}
               >
                 <Icon name={entry.icon} size={18} />
                 <span>{t(entry.key, entry.label)}</span>
@@ -284,6 +291,19 @@ export function AppShell({ route, children }) {
                 <Icon name="user" size={15} />
               </a>
             ) : null}
+          </div>
+          <div className="app__sound">
+            <button
+              type="button"
+              className="app__profile-link"
+              aria-pressed={soundOn}
+              title={soundOn ? 'Turn menu sounds off' : 'Turn menu sounds on'}
+              aria-label={soundOn ? 'Turn menu sounds off' : 'Turn menu sounds on'}
+              onClick={() => setSoundOn(setNavSound(!soundOn))}
+            >
+              <Icon name={soundOn ? 'speaker' : 'mute'} size={15} />
+            </button>
+            <span className="app__sound-label">Menu sounds {soundOn ? 'on' : 'off'}</span>
           </div>
           <p className="app__privacy">{ai?.privacy ?? 'No document text leaves this machine.'}</p>
         </div>

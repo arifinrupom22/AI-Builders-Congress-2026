@@ -206,7 +206,7 @@ function edgeGeometry(fromNode, toNode, fromPos, toPos) {
  * moment of a timeline and the top-left cell of a table are the natural start,
  * so the explanation and its source are already open when the visual appears.
  */
-export function firstPartKey(visual) {
+function firstPartKey(visual) {
   if (!visual) return null;
   if (visual.kind === 'concept-map') {
     const { hubId } = layoutConceptMap(visual.nodes ?? [], visual.edges ?? []);
