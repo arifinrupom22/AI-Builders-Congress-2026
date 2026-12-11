@@ -65,6 +65,29 @@ function tokenBudget(maxTokens, attempt) {
 const THOUGHT_BLOCK = /<thought\b[^>]*>[\s\S]*?<\/thought\s*>/gi;
 const OPEN_THOUGHT_BLOCK = /<thought\b[^>]*>[\s\S]*$/i;
 
+/**
+ * Drop a half-written tail.
+ *
+ * When a provider runs out of output budget the last sentence stops in the middle
+ * ("... you should now answer: W"). Nothing can finish that line, so the UI gets
+ * the answer up to the last complete sentence instead of a broken word.
+ */
+export function trimIncompleteTail(text) {
+  if (typeof text !== 'string' || text.length === 0) return '';
+  const trimmed = text.trimEnd();
+  // A complete answer ends with sentence punctuation, a closing bracket or a
+  // closing markdown emphasis character, or a markdown bullet line it finished.
+  if (/[.!?\u0964\u061F\u3002\uFF01\uFF1F:)\]"'*_`]$/.test(trimmed)) return trimmed;
+  const lastStop = Math.max(
+    trimmed.lastIndexOf('. '),
+    trimmed.lastIndexOf('! '),
+    trimmed.lastIndexOf('? '),
+    trimmed.lastIndexOf('\n'),
+  );
+  if (lastStop <= 0) return trimmed;
+  return trimmed.slice(0, lastStop + 1).trimEnd();
+}
+
 export function stripReasoning(text) {
   if (typeof text !== 'string' || text.length === 0) return '';
   let out = text.replace(THOUGHT_BLOCK, '');
@@ -75,6 +98,9 @@ export function stripReasoning(text) {
 function createSingleProvider(slot, logger) {
   const { providerId, baseUrl, apiKey, model, timeoutMs } = slot;
   const endpoint = `${baseUrl}/chat/completions`;
+  // Groq's gpt-oss models think before they write and bill that thinking to the
+  // same output budget. Low effort keeps answers fast and leaves room for text.
+  const reasoningEffort = providerId === 'groq' && /gpt-oss/i.test(model) ? 'low' : null;
 
   async function once({ messages, temperature, maxTokens, signal }, attempt) {
     const timeout = AbortSignal.timeout(timeoutMs);
@@ -94,6 +120,7 @@ function createSingleProvider(slot, logger) {
         messages,
         temperature,
         max_tokens: tokenBudget(maxTokens, attempt),
+        ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
       }),
       signal: combined,
     });
@@ -134,7 +161,10 @@ function createSingleProvider(slot, logger) {
         providerId,
       });
     }
-    return { content: answer, usage: data?.usage ?? null, attempt };
+    // "length" means the provider stopped at its output cap, so the text stops
+    // mid-sentence. The caller widens the budget and asks once more.
+    const truncated = data?.choices?.[0]?.finish_reason === 'length';
+    return { content: answer, usage: data?.usage ?? null, attempt, truncated };
   }
 
   return {
@@ -145,10 +175,18 @@ function createSingleProvider(slot, logger) {
     async chat({ messages, temperature = 0.2, maxTokens = 1400, signal } = {}) {
       const maxAttempts = 3;
       let lastError = null;
+      let cutShort = null;
 
       for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
         try {
-          return await once({ messages, temperature, maxTokens, signal }, attempt);
+          const result = await once({ messages, temperature, maxTokens, signal }, attempt);
+          if (!result.truncated) return result;
+          // A cut-off answer is worth one more try with a wider budget, not a
+          // repeated failure, so this does not count as an error.
+          cutShort = result;
+          if (attempt === maxAttempts) break;
+          logger?.warn('ai answer cut short, asking again', { providerId, attempt });
+          await sleep(200);
         } catch (err) {
           lastError = err;
           const aborted = err?.name === 'AbortError' || err?.name === 'TimeoutError';
@@ -174,6 +212,12 @@ function createSingleProvider(slot, logger) {
           });
           await sleep(delay);
         }
+      }
+
+      // Still cut short after every attempt: return a clean answer that stops at
+      // a whole sentence rather than a broken word.
+      if (cutShort) {
+        return { ...cutShort, content: trimIncompleteTail(cutShort.content) };
       }
 
       throw lastError instanceof AiProviderError

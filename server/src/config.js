@@ -63,7 +63,7 @@ export const PROVIDER_PRESETS = {
   groq: {
     label: 'Groq',
     baseUrl: 'https://api.groq.com/openai/v1',
-    defaultModel: 'openai/gpt-oss-20b',
+    defaultModel: 'openai/gpt-oss-120b',
     trainsOnData: false,
     keyUrl: 'https://console.groq.com/keys',
     privacy: 'Groq states it does not train models on your inputs or outputs.',

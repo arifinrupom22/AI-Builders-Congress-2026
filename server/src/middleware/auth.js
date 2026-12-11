@@ -74,6 +74,22 @@ export const PUBLIC_API_PATHS = new Set([
   '/api/auth/password-reset/confirm',
 ]);
 
+/**
+ * Stored answer pictures are content-addressed files (a hash and an extension).
+ * The browser loads them with a plain <img> tag, which cannot send a bearer
+ * token or the learner header, so these GETs must work without an account.
+ * A file holds only a public photo or a generated diagram, so it leaks nothing.
+ */
+// The gate sees the path both with and without the `/api` mount prefix.
+const ILLUSTRATION_FILE_PATH = /^\/(?:api\/)?illustrations\/[a-f0-9]{16,64}\.(?:svg|png|jpe?g|webp)$/i;
+
+/** True when a path may be served without a signed-in account. */
+export function isPublicApiPath(reqPath) {
+  if (PUBLIC_API_PATHS.has(reqPath)) return true;
+  if (PUBLIC_API_PATHS.has(`/api${reqPath}`)) return true;
+  return ILLUSTRATION_FILE_PATH.test(reqPath);
+}
+
 export function parseCookies(header) {
   const out = Object.create(null);
   if (typeof header !== 'string' || header.length === 0) return out;
@@ -167,7 +183,7 @@ export function attachSession({ config, authService, store = null, firebase = nu
         // unverified token is a normal "signed out" state there, not a broken
         // server - otherwise one bad token in storage stops the app booting at
         // all. Every protected route still refuses it.
-        const rejectable = !PUBLIC_API_PATHS.has(req.path) && !PUBLIC_API_PATHS.has(`/api${req.path}`);
+        const rejectable = !isPublicApiPath(req.path);
 
         if (!claims && rejectable) {
           throw new AppError('Your session has expired. Sign in again.', {
@@ -253,7 +269,7 @@ export function requireAuthentication({ config }) {
 
   return (req, res, next) => {
     if (req.auth?.authenticated) return next();
-    if (PUBLIC_API_PATHS.has(req.path) || PUBLIC_API_PATHS.has(`/api${req.path}`)) return next();
+    if (isPublicApiPath(req.path)) return next();
     return next(
       new AppError('Sign in to use LearnSphere AI.', {
         status: 401,
