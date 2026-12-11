@@ -21,6 +21,7 @@ import { createDnaService } from './dna/service.js';
 import { createCoachService } from './coach/service.js';
 import { createPlannerService } from './planner/service.js';
 import { createTeachbackService } from './teachback/service.js';
+import { createIllustrationService } from './illustrations/service.js';
 import { createApp } from './app.js';
 
 const logger = createLogger({ level: process.env.LOG_LEVEL ?? (config.env === 'production' ? 'info' : 'debug') });
@@ -46,6 +47,7 @@ const progressService = createProgressService({ store });
 const dnaService = createDnaService({ store });
 const plannerService = createPlannerService({ store, retrieval, dnaService, flashcardService, config });
 const teachbackService = createTeachbackService({ retrieval, config });
+const illustrationService = createIllustrationService({ config, logger, provider });
 const coachService = createCoachService({ store, dnaService, flashcardService, plannerService });
 
 const app = createApp({
@@ -64,6 +66,7 @@ const app = createApp({
   coachService,
   plannerService,
   teachbackService,
+  illustrationService,
   startedAt: Date.now(),
 });
 

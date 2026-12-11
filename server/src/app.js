@@ -31,6 +31,7 @@ import { coachRouter } from './routes/coach.js';
 import { plannerRouter } from './routes/planner.js';
 import { accountRouter } from './routes/account.js';
 import { teachbackRouter } from './routes/teachback.js';
+import { illustrationsRouter } from './routes/illustrations.js';
 import { systemRouter } from './routes/system.js';
 
 const SPA_CSP = [
@@ -68,6 +69,7 @@ export function createApp({
   coachService,
   plannerService,
   teachbackService,
+  illustrationService = null,
   startedAt = Date.now(),
 }) {
   const app = express();
@@ -139,6 +141,14 @@ export function createApp({
   app.use('/api/plan', plannerRouter({ plannerService }));
   app.use('/api/account', accountRouter({ store, authService, config }));
   app.use('/api/teachback', expensiveIpLimit, expensiveLimit, teachbackRouter({ teachbackService }));
+  if (illustrationService) {
+    // A picture costs an outbound download or a generation, so the creating
+    // request is limited like the other expensive calls. Reading the stored
+    // file is cheap and stays outside the limit.
+    const illustrations = illustrationsRouter({ illustrationService });
+    app.post('/api/illustrations', expensiveIpLimit, expensiveLimit, illustrations);
+    app.use('/api/illustrations', illustrations);
+  }
   app.use('/api', systemRouter({ store, retrieval, teacher, authService, config, startedAt }));
 
   // --- static SPA (production build) ---------------------------------------

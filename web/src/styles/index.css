@@ -7831,6 +7831,102 @@ select.ls-input {
   line-height: 1.78;
 }
 
+/* The picture that explains an answer. A frame, not a decoration: the caption
+   and the credit are part of it, because a picture without its source is a
+   rumour. */
+.answer__figure {
+  margin: var(--s5) 0 0;
+  max-width: 74ch;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+  background: var(--c-surface-2);
+  overflow: hidden;
+}
+
+.answer__figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 420px;
+  object-fit: contain;
+  background: #fff;
+}
+
+.answer__figure figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  padding: var(--s3) var(--s4);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  color: var(--c-ink-2);
+  line-height: 1.5;
+}
+
+.answer__figure-caption {
+  flex: 1 1 22ch;
+  color: var(--c-ink);
+}
+
+.answer__figure-link,
+.answer__figure-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--c-accent-ink, var(--c-accent));
+  text-decoration: none;
+}
+
+.answer__figure-link:hover {
+  text-decoration: underline;
+}
+
+.answer__figure-credit {
+  flex-basis: 100%;
+  color: var(--c-ink-3);
+}
+
+.answer__figure--generated figcaption {
+  border-top: 1px dashed var(--c-border);
+}
+
+.answer__figure--waiting {
+  border-style: dashed;
+}
+
+.answer__figure--waiting figcaption {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s4);
+  color: var(--c-ink-3);
+}
+
+.answer__figure-shimmer {
+  display: block;
+  height: 180px;
+  background: linear-gradient(100deg, var(--c-surface-2), var(--c-border), var(--c-surface-2));
+  background-size: 200% 100%;
+  animation: figure-shimmer 1.8s ease-in-out infinite;
+}
+
+@keyframes figure-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .answer__figure-shimmer {
+    animation: none;
+  }
+}
+
 .answer__checks {
   margin-top: var(--s4);
   font-size: var(--text-xs);

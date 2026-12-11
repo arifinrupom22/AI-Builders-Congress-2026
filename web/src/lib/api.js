@@ -214,6 +214,9 @@ export const api = {
 
   // --- AI teacher -----------------------------------------------------------
   ask: (payload) => request('/chat', { method: 'POST', body: payload }),
+  /** One explanatory picture for a finished answer; null when none is found. */
+  illustrate: ({ question, answer, signal }) =>
+    request('/illustrations', { method: 'POST', body: { question, answer }, signal }),
   listSessions: () => request('/chat/sessions'),
   getSession: (id) => request(`/chat/sessions/${encodeURIComponent(id)}`),
   deleteSession: (id) => request(`/chat/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),

@@ -839,6 +839,41 @@ Return ONLY a JSON object, no prose, no code fences: ${shape}`;
   ];
 }
 
+/**
+ * A small diagram for one answer.
+ *
+ * The picture a student sees is drawn by this server from a compact spec, not
+ * generated as a bitmap: short labels stay readable, the result is tiny, and it
+ * is drawn in the same style in every answer. The model only decides the boxes
+ * and the arrows; it never writes markup.
+ */
+export function buildDiagramMessages({ question, answer = '', language = 'en' }) {
+  const shape =
+    '{"title":"3-6 words naming the idea","steps":[{"label":"2-4 words for one stage or part","detail":"at most 8 words"}]}';
+
+  const system = `You draw ONE simple diagram that helps a student picture the idea in an answer.
+
+## RULES
+1. Use 3 to 5 steps or parts, in a natural order (a process, a cause and effect chain, or the parts of a whole).
+2. A label is 2 to 4 words. A detail is at most 8 words. Never write a paragraph.
+3. Use only facts from the answer below. Do not add new facts.
+4. Write in ${language === 'bn' ? 'Bangla' : 'English'}.
+5. Return ONLY the JSON object, no prose and no code fences: ${shape}
+
+If the answer has no order or parts worth drawing, return {"title":"","steps":[]}.`;
+
+  const user = `## QUESTION
+${question}
+
+## ANSWER
+${String(answer).slice(0, 1500)}`;
+
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
 export default {
   ANSWER_MODES,
   ANSWER_LENGTHS,
@@ -849,6 +884,7 @@ export default {
   buildFlashcardMessages,
   buildVisualMessages,
   buildPathMessages,
+  buildDiagramMessages,
   TUTOR_SYSTEM_PROMPT,
   SUMMARY_SYSTEM_PROMPT,
 };

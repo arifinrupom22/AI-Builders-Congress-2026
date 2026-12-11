@@ -115,6 +115,9 @@ export default function AnswerPage({ route }) {
   const [speakingId, setSpeakingId] = useState(null);
   const [voiceNotice, setVoiceNotice] = useState(null);
   const [reveal, setReveal] = useState(null);
+  // One picture per answer: a real Commons image where one exists, otherwise a
+  // generated diagram. Loaded after the answer, so text never waits for it.
+  const [picture, setPicture] = useState(null);
   const [followUp, setFollowUp] = useState('');
   const [asking, setAsking] = useState(false);
   // The voice language is one setting for both directions: it is what the
@@ -248,6 +251,41 @@ export default function AnswerPage({ route }) {
   useEffect(() => {
     primeSpeechSynthesis();
   }, []);
+
+  // A picture explains the answer faster than a paragraph, so every new answer
+  // asks for one. A conversational reply gets none: there is nothing to draw.
+  useEffect(() => {
+    const content = String(turn?.answer?.content ?? '');
+    const kind = turn?.answer?.kind;
+    if (!content || kind === 'chat') {
+      setPicture(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    setPicture({ state: 'loading' });
+    api
+      .illustrate({
+        question: turn.question?.text ?? '',
+        answer: content.slice(0, 1600),
+        signal: controller.signal,
+      })
+      .then((data) => {
+        if (cancelled) return;
+        setPicture(
+          data?.illustration
+            ? { state: 'ready', illustration: data.illustration }
+            : { state: 'none', note: data?.note ?? null },
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setPicture({ state: 'none', note: null });
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [turn?.index, turn?.answer?.content, turn?.answer?.kind, turn?.question?.text]);
 
   // A long answer keeps talking after it scrolls past, so Escape stops it from
   // anywhere on the page, as does the dock that floats while it speaks.
@@ -616,6 +654,45 @@ export default function AnswerPage({ route }) {
 
           <RichText text={visible} citations={citations} onCitation={setSource} className="answer__body" />
           {revealing ? <span className="msg__caret" aria-hidden="true" /> : null}
+
+          {picture?.state === 'loading' ? (
+            <figure className="answer__figure answer__figure--waiting" aria-live="polite">
+              <span className="answer__figure-shimmer" aria-hidden="true" />
+              <figcaption>
+                <Spinner size={14} /> Looking for a picture that explains this…
+              </figcaption>
+            </figure>
+          ) : null}
+
+          {picture?.state === 'ready' ? (
+            <figure className={`answer__figure answer__figure--${picture.illustration.kind}`}>
+              <img
+                src={picture.illustration.imageUrl}
+                alt={picture.illustration.title || 'Picture for this answer'}
+                decoding="async"
+              />
+              <figcaption>
+                <span className="answer__figure-caption">{picture.illustration.caption}</span>
+                {picture.illustration.pageUrl ? (
+                  <a
+                    className="answer__figure-link"
+                    href={picture.illustration.pageUrl}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                  >
+                    <Icon name="globe" size={13} />
+                    <span>Open the original on {picture.illustration.source}</span>
+                  </a>
+                ) : (
+                  <span className="answer__figure-source">
+                    <Icon name="sparkles" size={13} />
+                    <span>{picture.illustration.source}</span>
+                  </span>
+                )}
+                <span className="answer__figure-credit">{picture.illustration.credit}</span>
+              </figcaption>
+            </figure>
+          ) : null}
 
           {message.citations?.length ? (
             <details className="sources" open>

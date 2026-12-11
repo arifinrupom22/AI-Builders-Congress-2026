@@ -343,6 +343,16 @@ export const config = Object.freeze({
     maxResults: num('LIVE_WEB_MAX_RESULTS', 4, { min: 1, max: 8 }),
   },
 
+  /**
+   * Pictures that explain an answer. The search source (Wikimedia Commons) is
+   * keyless; the generator is a keyless public endpoint. ILLUSTRATIONS=off
+   * turns the feature off without touching the answer flow.
+   */
+  illustrations: {
+    enabled: (str('ILLUSTRATIONS') || 'on').toLowerCase() !== 'off',
+    searchTimeoutMs: num('ILLUSTRATION_SEARCH_TIMEOUT_MS', 7000, { min: 1000, max: 30000 }),
+  },
+
   limits: {
     rateLimitPerMinute: num('RATE_LIMIT_PER_MINUTE', 120, { min: 10, max: 10000 }),
     jsonBodyLimit: '256kb',
