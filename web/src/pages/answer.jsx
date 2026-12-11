@@ -534,10 +534,56 @@ export default function AnswerPage({ route }) {
             <AnswerMeta message={message} />
           </header>
 
-          {/* Language, Listen, Speak and Ask are one row, in that order, and the
-              row stays on screen while a long answer scrolls. They belong to the
-              answer, so they sit with it instead of in a separate card. */}
-          <div className="answer__bar">
+          <RichText text={visible} citations={citations} onCitation={setSource} className="answer__body" />
+          {revealing ? <span className="msg__caret" aria-hidden="true" /> : null}
+
+          {picture?.state === 'loading' ? (
+            <figure className="answer__figure answer__figure--waiting" aria-live="polite">
+              <span className="answer__figure-shimmer" aria-hidden="true" />
+              <figcaption>
+                <Spinner size={14} /> Looking for a picture that explains this…
+              </figcaption>
+            </figure>
+          ) : null}
+
+          {picture?.state === 'ready' ? (
+            <figure className={`answer__figure answer__figure--${picture.illustration.kind}`}>
+              <img
+                src={picture.illustration.imageUrl}
+                alt={picture.illustration.title || 'Picture for this answer'}
+                decoding="async"
+              />
+              <figcaption>
+                <span className="answer__figure-caption">{picture.illustration.caption}</span>
+                {picture.illustration.pageUrl ? (
+                  <a
+                    className="answer__figure-link"
+                    href={picture.illustration.pageUrl}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                  >
+                    <Icon name="globe" size={13} />
+                    <span>Open the original on {picture.illustration.source}</span>
+                  </a>
+                ) : (
+                  <span className="answer__figure-source">
+                    <Icon name="sparkles" size={13} />
+                    <span>{picture.illustration.source}</span>
+                  </span>
+                )}
+                <span className="answer__figure-credit">{picture.illustration.credit}</span>
+              </figcaption>
+            </figure>
+          ) : null}
+
+          {/* Language, Listen, Speak and Ask stay together in one row. The row
+              sits AFTER the answer on purpose: a student reads the answer and
+              looks at the picture first, and only then decides what to ask. */}
+          <div className="answer__bar" id="answer-follow-up-bar">
+            <p className="answer__bar-title">
+              <Icon name="send" size={14} />
+              <span>Ask about this answer</span>
+            </p>
             <div className="answer__bar-voice" role="group" aria-label="Voice">
               <label className="answer__voice-lang">
                 <Icon name="globe" size={13} />
@@ -651,48 +697,6 @@ export default function AnswerPage({ route }) {
               </p>
             ) : null}
           </div>
-
-          <RichText text={visible} citations={citations} onCitation={setSource} className="answer__body" />
-          {revealing ? <span className="msg__caret" aria-hidden="true" /> : null}
-
-          {picture?.state === 'loading' ? (
-            <figure className="answer__figure answer__figure--waiting" aria-live="polite">
-              <span className="answer__figure-shimmer" aria-hidden="true" />
-              <figcaption>
-                <Spinner size={14} /> Looking for a picture that explains this…
-              </figcaption>
-            </figure>
-          ) : null}
-
-          {picture?.state === 'ready' ? (
-            <figure className={`answer__figure answer__figure--${picture.illustration.kind}`}>
-              <img
-                src={picture.illustration.imageUrl}
-                alt={picture.illustration.title || 'Picture for this answer'}
-                decoding="async"
-              />
-              <figcaption>
-                <span className="answer__figure-caption">{picture.illustration.caption}</span>
-                {picture.illustration.pageUrl ? (
-                  <a
-                    className="answer__figure-link"
-                    href={picture.illustration.pageUrl}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                  >
-                    <Icon name="globe" size={13} />
-                    <span>Open the original on {picture.illustration.source}</span>
-                  </a>
-                ) : (
-                  <span className="answer__figure-source">
-                    <Icon name="sparkles" size={13} />
-                    <span>{picture.illustration.source}</span>
-                  </span>
-                )}
-                <span className="answer__figure-credit">{picture.illustration.credit}</span>
-              </figcaption>
-            </figure>
-          ) : null}
 
           {message.citations?.length ? (
             <details className="sources" open>

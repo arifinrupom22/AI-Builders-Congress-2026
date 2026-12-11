@@ -8017,24 +8017,33 @@ html.cursor-arrow * {
   }
 }
 
-/* The answer toolbar: voice language, Listen, Speak and Ask in one row, so the
-   controls that belong to an answer stay together and stay reachable while a
-   long answer scrolls. */
+/* The answer toolbar: voice language, Listen, Speak and Ask in one row.
+   It sits BELOW the answer, because the student reads first and asks second.
+   A tinted panel marks it as the next step, not as part of the answer text. */
 .answer__bar {
-  position: sticky;
-  top: 76px;
-  z-index: 15;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s2) var(--s3);
-  padding: var(--s3);
-  margin-bottom: var(--s5);
+  padding: var(--s3) var(--s4) var(--s4);
+  margin: var(--s6) 0 var(--s3);
   border: 1px solid var(--c-border);
   border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--c-surface) 92%, transparent);
-  backdrop-filter: blur(12px);
-  box-shadow: var(--shadow-sm);
+  background: var(--c-surface-2);
+}
+
+.answer__bar-title {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 var(--s1);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--c-ink-3);
 }
 
 .answer__bar-voice {
@@ -8093,10 +8102,6 @@ html.cursor-arrow * {
 }
 
 @media (max-width: 720px) {
-  .answer__bar {
-    position: static;
-  }
-
   .answer__bar-ask {
     flex-basis: 100%;
   }
