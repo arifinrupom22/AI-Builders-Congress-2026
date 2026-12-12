@@ -5835,7 +5835,7 @@ select.ls-input {
   display: grid;
   place-items: center;
   padding: var(--s6, 24px);
-  background: var(--bg, #f7f8fa);
+  background: var(--c-canvas);
 }
 
 .auth__panel {
@@ -5843,9 +5843,9 @@ select.ls-input {
   display: grid;
   gap: var(--s4, 16px);
   padding: var(--s6, 24px);
-  border: 1px solid var(--line, #e3e6ea);
-  border-radius: var(--radius-lg, 16px);
-  background: var(--surface, #fff);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+  background: var(--c-surface);
   box-shadow: 0 18px 50px rgba(15, 23, 42, 0.08);
 }
 
@@ -5864,7 +5864,7 @@ select.ls-input {
 .auth__brand p {
   margin: 2px 0 0;
   font-size: 0.82rem;
-  color: var(--muted, #667085);
+  color: var(--c-ink-3);
 }
 
 .auth__mark {
@@ -5873,8 +5873,8 @@ select.ls-input {
   width: 42px;
   height: 42px;
   border-radius: 12px;
-  background: var(--accent-soft, #eef2ff);
-  color: var(--accent, #4353d8);
+  background: var(--c-accent-soft);
+  color: var(--c-accent);
 }
 
 .auth__tabs {
@@ -5882,7 +5882,7 @@ select.ls-input {
   gap: 4px;
   padding: 4px;
   border-radius: 999px;
-  background: var(--bg, #f2f4f7);
+  background: var(--c-surface-2);
 }
 
 .auth__tab {
@@ -5893,12 +5893,12 @@ select.ls-input {
   border-radius: 999px;
   font: inherit;
   font-size: 0.86rem;
-  color: var(--muted, #667085);
+  color: var(--c-ink-3);
   cursor: pointer;
 }
 
 .auth__tab.is-active {
-  background: var(--surface, #fff);
+  background: var(--c-surface);
   color: inherit;
   font-weight: 600;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
@@ -5913,7 +5913,7 @@ select.ls-input {
   margin: 0;
   font-size: 0.8rem;
   line-height: 1.5;
-  color: var(--muted, #667085);
+  color: var(--c-ink-3);
 }
 
 /* ---------------------------------------------------------------------------
@@ -5961,7 +5961,7 @@ select.ls-input {
   padding: 0;
   font: inherit;
   font-size: 0.82rem;
-  color: var(--accent, #4353d8);
+  color: var(--c-accent);
   text-decoration: none;
   display: inline-flex;
   align-items: center;
@@ -5983,9 +5983,9 @@ select.ls-input {
 
 .plan-topic {
   padding: var(--s3, 12px);
-  border: 1px solid var(--line, #e3e6ea);
-  border-radius: var(--radius, 12px);
-  background: var(--surface, #fff);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: var(--c-surface);
 }
 
 .plan-topic__head {
@@ -6002,7 +6002,7 @@ select.ls-input {
 
 .plan-topic__action {
   font-size: 0.8rem;
-  color: var(--accent, #4353d8);
+  color: var(--c-accent);
   text-decoration: none;
   display: inline-flex;
   align-items: center;
@@ -6014,7 +6014,7 @@ select.ls-input {
   margin: var(--s2, 8px) 0 0;
   font-size: 0.84rem;
   line-height: 1.55;
-  color: var(--muted, #667085);
+  color: var(--c-ink-3);
 }
 
 .plan-topic__citations {
@@ -6028,7 +6028,7 @@ select.ls-input {
 }
 
 .plan-topic__citations a {
-  color: var(--accent, #4353d8);
+  color: var(--c-accent);
   text-decoration: none;
 }
 
@@ -6060,9 +6060,9 @@ select.ls-input {
   justify-content: space-between;
   gap: var(--s3, 12px);
   padding: var(--s3, 12px);
-  border: 1px solid var(--line, #e3e6ea);
-  border-radius: var(--radius, 12px);
-  background: var(--surface, #fff);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: var(--c-surface);
 }
 
 .plan-task--done {
@@ -6105,12 +6105,12 @@ select.ls-input {
 .plan-task__detail {
   font-size: 0.82rem;
   line-height: 1.5;
-  color: var(--muted, #667085);
+  color: var(--c-ink-3);
 }
 
 .plan-task__meta {
   font-size: 0.75rem;
-  color: var(--muted, #667085);
+  color: var(--c-ink-3);
 }
 
 .plan-task__actions {
@@ -6122,7 +6122,7 @@ select.ls-input {
 
 .plan-task__open {
   font-size: 0.8rem;
-  color: var(--accent, #4353d8);
+  color: var(--c-accent);
   text-decoration: none;
   display: inline-flex;
   align-items: center;

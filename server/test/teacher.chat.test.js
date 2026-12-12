@@ -339,6 +339,16 @@ test('the general prompt forbids present-tense claims when the question is time-
   assert.doesNotMatch(plain[1].content, /CURRENT INFORMATION/);
 });
 
+test('a stray CJK character in a Bangla answer is removed', () => {
+  // Seen in a live answer: "উদ্ভিদের পাতা里的 ক্লোরোফিল" - the two Chinese
+  // characters made the Bangla word unreadable.
+  const formatted = normaliseAnswerFormat('উদ্ভিদের পাতা里的 ক্লোরোফিল আলো শোষণ করে।', 'bn');
+  assert.doesNotMatch(formatted, /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF]/);
+  assert.match(formatted, /ক্লোরোফিল আলো শোষণ করে/);
+  // An English answer is left alone: a quoted foreign term may be genuine there.
+  assert.match(normaliseAnswerFormat('The word 里 is a unit.', 'en'), /里/);
+});
+
 test('zero-width characters from copied Bangla text are removed', () => {
   const formatted = normaliseAnswerFormat('\u09b6\u200c\u09c7\u0996 \u09b9\u09be\u09b8\u09bf\u09a8\u09be', 'bn');
   assert.doesNotMatch(formatted, /[\u200B-\u200D\uFEFF]/);

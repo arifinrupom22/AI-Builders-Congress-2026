@@ -623,6 +623,29 @@ is in front, and give the service a persistent disk when using the JSON driver.
 
 Rotation is complete only when the old key is revoked at the provider.
 
+## Monitoring (planned, not built)
+
+The site has only been tested by the team on our own machines. No outside student has used it
+yet, so we cannot say how it behaves with real traffic, real uploads or a slow provider. A
+monitoring layer is the next step, kept as a design here rather than half-built code:
+
+1. **Uptime and health.** Ping `GET /api/health` every minute from an external checker
+   (UptimeRobot, Better Stack or a Render cron job). Alert when it is down, slow, or the store
+   counts drop unexpectedly. The endpoint already reports provider chain, auth mode and counts.
+2. **Errors.** Send server exceptions to an error tracker (Sentry or GlitchTip) with the request
+   id that `requestContext` already assigns. Keep the current rule: no question text, document
+   content or keys in any event.
+3. **AI quality.** Count answers by `kind`, `generationMode`, `fallback`, invalid citations,
+   unsupported quotations and stream errors. A rise in `no_materials`, `fallback` or
+   `invalid_citations_removed` is a real defect signal, not noise. Sample a few answers per day
+   for a manual read.
+4. **Latency.** Record time to first streamed word and total answer time. The streamed route
+   exists because waiting was the problem, so the first-word time is the number to watch.
+5. **Privacy.** Aggregate counters only. Never store the question or the answer body for
+   analytics, and never send them to a third party.
+
+Until this exists, the honest status is: tested by the team, not yet by users.
+
 ## Limitations
 
 Stated plainly so nobody plans around a feature that is not there:

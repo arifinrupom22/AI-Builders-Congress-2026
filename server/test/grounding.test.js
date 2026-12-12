@@ -4,6 +4,7 @@ import {
   preparePassages,
   validateCitations,
   stripInvalidCitations,
+  normaliseCitationMarkers,
   findUnsupportedQuotes,
   screenPassage,
   clampAnswer,
@@ -70,6 +71,27 @@ test('stripInvalidCitations removes a hallucinated source marker from the output
   const cleaned = stripInvalidCitations('Fact one [S1]. Invented fact [S9].', ['S9']);
   assert.equal(cleaned.includes('[S9]'), false);
   assert.equal(cleaned.includes('[S1]'), true);
+});
+
+test('normaliseCitationMarkers turns every fullwidth or spaced marker into [S1]', () => {
+  assert.equal(normaliseCitationMarkers('ফ্যাক্ট 【S1】'), 'ফ্যাক্ট [S1]');
+  assert.equal(normaliseCitationMarkers('ফ্যাক্ট ［S2］'), 'ফ্যাক্ট [S2]');
+  assert.equal(normaliseCitationMarkers('fact [ S3 ]'), 'fact [S3]');
+  assert.equal(normaliseCitationMarkers('fact [s4]'), 'fact [S4]');
+  assert.equal(normaliseCitationMarkers('no marker here'), 'no marker here');
+  assert.equal(normaliseCitationMarkers(null), '');
+});
+
+test('a Bangla answer with fullwidth citation markers keeps its real source chip', () => {
+  const answer = 'সালোকসংশ্লেষণ আলো থেকে শক্তি তৈরি করে。【S1】 এবং ক্লোরোফিল আলো শোষণ করে ［S2］।';
+  const { citations, invalidIds } = validateCitations(answer, preparePassages(passages).passages);
+  assert.deepEqual(citations.map((c) => c.id), ['S1', 'S2']);
+  assert.deepEqual(invalidIds, []);
+
+  // The rendered text carries the plain marker, not the raw bracket.
+  const cleaned = stripInvalidCitations(answer, []);
+  assert.match(cleaned, /\[S1\]/);
+  assert.doesNotMatch(cleaned, /【|】|［|］/);
 });
 
 test('findUnsupportedQuotes flags a quotation that is not in the retrieved text', () => {

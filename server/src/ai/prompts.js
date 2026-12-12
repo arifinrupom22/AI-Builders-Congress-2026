@@ -229,6 +229,9 @@ function outputFormatBlock({ lengthId, grounded }) {
  *   ("\\(N\\)" rendered literally instead of an N in brackets);
  * - collapses runs of blank lines.
  */
+/** Characters from Chinese, Japanese and Korean scripts, which a Bangla answer never uses. */
+const CJK_RE = /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/g;
+
 export function normaliseAnswerFormat(text, language = 'en') {
   let out = String(text ?? '');
   // Invisible joiners and BOM characters arrive from copied Bangla text and
@@ -239,6 +242,10 @@ export function normaliseAnswerFormat(text, language = 'en') {
   // recognised as a citation chip, so they are shown as literal text.
   out = out.replace(/[\u3010\uFF3B]/g, '[').replace(/[\u3011\uFF3D]/g, ']');
   if (language === 'bn') {
+    // A model occasionally drops a CJK character into fluent Bangla
+    // ("পাতা里的 ক্লোরোফিল"). The app answers only in English or Bangla, so such a
+    // character is never meaningful there and it makes the word unreadable.
+    out = out.replace(CJK_RE, '').replace(/[ \t]{2,}/g, ' ');
     for (const [english, bangla] of Object.entries(BANGLA_HEADINGS)) {
       const name = english.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       // The model writes these headings in three shapes: bold inline
