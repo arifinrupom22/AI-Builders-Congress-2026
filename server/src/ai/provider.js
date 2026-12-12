@@ -179,7 +179,11 @@ function createSingleProvider(slot, logger) {
 
       for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
         try {
-          const result = await once({ messages, temperature, maxTokens, signal }, attempt);
+          // Widen the budget on every retry: a structured reply (quiz, deck,
+          // diagram) cuts off exactly like prose does, and the same limit would
+          // cut it off again for the same reason.
+          const attemptTokens = Math.min(8000, Math.round(maxTokens * (1 + 0.5 * (attempt - 1))));
+          const result = await once({ messages, temperature, maxTokens: attemptTokens, signal }, attempt);
           if (!result.truncated) return result;
           // A cut-off answer is worth one more try with a wider budget, not a
           // repeated failure, so this does not count as an error.

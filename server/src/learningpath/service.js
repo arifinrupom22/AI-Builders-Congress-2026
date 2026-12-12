@@ -29,6 +29,7 @@ import {
   VISUAL_KINDS,
 } from '../visuals/service.js';
 import { selectSpread } from '../summary/service.js';
+import { parseModelJson } from '../ai/modelJson.js';
 
 export const MAX_PATH_STEPS = 6;
 export const MIN_PATH_STEPS = 2;
@@ -93,18 +94,6 @@ function uniqueIds(list) {
  * Tolerant JSON extraction, the same shape the quiz generator and the studio
  * service use: models wrap output in prose or fences more often than not.
  */
-function parseJsonFromModel(text) {
-  const fenced = String(text ?? '').match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = (fenced?.[1] ?? text).trim();
-  const start = candidate.indexOf('{');
-  const end = candidate.lastIndexOf('}');
-  if (start === -1 || end === -1 || end <= start) return null;
-  try {
-    return JSON.parse(candidate.slice(start, end + 1));
-  } catch {
-    return null;
-  }
-}
 
 const notCoveredNote = (kind, detail) => `${kind} ${NOT_COVERED}: ${detail}`;
 
@@ -623,7 +612,7 @@ export function createLearningPathService({ retrieval, provider, config, logger,
           temperature: 0.2,
           maxTokens: 2400,
         });
-        const raw = parseJsonFromModel(response.content);
+        const raw = parseModelJson(response.content);
         const normalised = raw
           ? normaliseAiSteps(raw, passages, { language: resolvedLanguage })
           : { steps: null, dropped: 0 };

@@ -22,6 +22,7 @@ import { extractKeyTerms } from '../ai/keyterms.js';
 import { preparePassages, screenPassage } from '../ai/grounding.js';
 import { buildVisualMessages } from '../ai/prompts.js';
 import { selectSpread } from '../summary/service.js';
+import { parseModelJson } from '../ai/modelJson.js';
 import {
   normaliseExplanation,
   buildLocalExplanation,
@@ -502,18 +503,6 @@ const LOCAL_BUILDERS = {
 // --- AI path validation ------------------------------------------------------
 
 /** Tolerant JSON extraction, mirroring the quiz generator's parser. */
-function parseJsonFromModel(text) {
-  const fenced = String(text ?? '').match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = (fenced?.[1] ?? text).trim();
-  const start = candidate.indexOf('{');
-  const end = candidate.lastIndexOf('}');
-  if (start === -1 || end === -1 || end <= start) return null;
-  try {
-    return JSON.parse(candidate.slice(start, end + 1));
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Accept a model-drawn visual only where every part is grounded: citations
@@ -924,7 +913,7 @@ export function createVisualsService({ retrieval, provider, config, logger, stor
           maxTokens: 2000,
           signal: AbortSignal.timeout(26000),
         });
-        const raw = parseJsonFromModel(response.content);
+        const raw = parseModelJson(response.content);
         const normalised = raw ? normaliseAiVisual(raw, resolvedKind, passages) : { visual: null, dropped: 0 };
         if (raw) {
           // The teaching text is validated exactly like the diagram: every
@@ -980,7 +969,7 @@ export function createVisualsService({ retrieval, provider, config, logger, stor
             maxTokens: 1600,
             signal: AbortSignal.timeout(20000),
           });
-          const raw = parseJsonFromModel(retry.content);
+          const raw = parseModelJson(retry.content);
           const normalised = raw ? normaliseAiVisual(raw, resolvedKind, smaller) : { visual: null, dropped: 0 };
           if (normalised.visual) {
             visual = normalised.visual;

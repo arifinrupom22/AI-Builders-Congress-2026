@@ -26,6 +26,7 @@ import { z } from 'zod';
 import { splitSentences, detectLanguage } from '../ai/extractive-utils.js';
 import { buildQuizMessages } from '../ai/prompts.js';
 import { screenPassage } from '../ai/grounding.js';
+import { parseModelJson } from '../ai/modelJson.js';
 
 const MIN_OPTIONS = 4;
 
@@ -69,8 +70,43 @@ function shuffled(items, rng) {
   return copy;
 }
 
+/**
+ * Markdown emphasis, code ticks and bullets are formatting, not words. A
+ * heading such as "**Atomicity** guarantees ..." must match the same pattern a
+ * plain "Atomicity guarantees ..." matches, or a well written .md chapter
+ * produces no cards at all.
+ */
+function stripMarkdown(raw) {
+  return String(raw)
+    .replace(/\*\*|__|`/g, '')
+    .replace(/^\s*#{1,6}\s*/gm, '')
+    .replace(/^\s*[-*•◦▪]\s+/gm, '');
+}
+
+/**
+ * The sentence splitter cannot see that "# Database transactions" is a title,
+ * so a title line arrives fused to the first real sentence. Drop up to three
+ * leading lines that are short and contain no sentence punctuation.
+ */
+function dropLeadHeadings(raw) {
+  let working = String(raw);
+  for (let i = 0; i < 3; i += 1) {
+    const match = working.match(/^\s*([^\n]{0,90})\n+([\s\S]+)$/);
+    if (!match) break;
+    const line = match[1].trim();
+    if (!line) {
+      working = match[2];
+      continue;
+    }
+    const isHeading = line.length <= 60 && !/[.!?।]/.test(line);
+    if (!isHeading) break;
+    working = match[2];
+  }
+  return working;
+}
+
 const DEFINITION_RE =
-  /^(?<term>[A-Z][\w\s\-'()/]{2,68}?|[a-z][a-z\s\-']{3,48}?)\s+(?:is|are|was|were|refers to|refer to|means|is defined as|are defined as|describes|denotes)\s+(?<def>.{25,})$/;
+  /^(?<term>[A-Z][\w\s\-'()/]{2,68}?|[a-z][a-z\s\-']{3,48}?)\s+(?:is|are|was|were|refers to|refer to|means|is defined as|are defined as|describes|denotes|guarantees|ensures|permits|allows|prevents|requires|states|determines|specifies|represents)\s+(?<def>.{25,})$/;
 
 /**
  * The Bangla form of the same pattern: "ক্লোরোফিল হলো সবুজ পাতায় পাওয়া রঞ্জক...".
@@ -124,7 +160,7 @@ export function extractDefinitions(passages) {
   for (const passage of passages) {
     const heading = passage.heading ? String(passage.heading).replace(/\s+/g, ' ').trim() : '';
     for (const raw of splitSentences(passage.text)) {
-      let sentence = raw.replace(/\s+/g, ' ').trim();
+      let sentence = stripMarkdown(dropLeadHeadings(raw)).replace(/\s+/g, ' ').trim();
       // A title line usually has no full stop, so it arrives fused to the first
       // real sentence: "Photosynthesis - lecture notes Photosynthesis is the
       // process...". Strip the title before matching, or the term becomes the
@@ -384,18 +420,6 @@ export function buildDeterministicQuiz({ passages, questionCount, seedText, lang
   return { questions, reason: null };
 }
 
-function parseJsonFromModel(text) {
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = (fenced?.[1] ?? text).trim();
-  const start = candidate.indexOf('{');
-  const end = candidate.lastIndexOf('}');
-  if (start === -1 || end === -1 || end <= start) return null;
-  try {
-    return JSON.parse(candidate.slice(start, end + 1));
-  } catch {
-    return null;
-  }
-}
 
 function gapSourceOf(passage) {
   return {
@@ -544,7 +568,7 @@ export function createQuizService({ retrieval, provider, config, logger, store }
           maxTokens: 3000,
         });
 
-        const parsed = parseJsonFromModel(response.content);
+        const parsed = parseModelJson(response.content);
         const validated = parsed ? AiQuizSchema.safeParse(parsed) : null;
 
         if (validated?.success) {
@@ -598,6 +622,34 @@ export function createQuizService({ retrieval, provider, config, logger, store }
           provider: provider.id,
           code: fallback.code,
           message: err.message,
+        });
+      }
+    }
+
+    // The model may write fewer usable questions than asked (one is dropped when
+    // its citation does not resolve). Top up from the learner's own definition
+    // sentences instead of handing back a short quiz. Nothing is invented.
+    if (questions.length > 0 && questions.length < count) {
+      const extra = buildDeterministicQuiz({
+        passages,
+        questionCount: count,
+        seedText: `${quizId}:topup`,
+        language: lang,
+        style: resolvedStyle,
+      });
+      const seenPrompts = new Set(questions.map((q) => q.prompt.toLowerCase()));
+      let added = 0;
+      for (const candidate of extra.questions ?? []) {
+        if (questions.length >= count) break;
+        if (seenPrompts.has(candidate.prompt.toLowerCase())) continue;
+        seenPrompts.add(candidate.prompt.toLowerCase());
+        questions.push({ ...candidate, id: `q${questions.length + 1}`, generationMode: 'demo' });
+        added += 1;
+      }
+      if (added > 0) {
+        warnings.push({
+          code: 'local_questions_added',
+          message: `${added} extra question${added === 1 ? '' : 's'} were built locally from definitions in your material to reach the number you asked for. The model-written ones came first.`,
         });
       }
     }

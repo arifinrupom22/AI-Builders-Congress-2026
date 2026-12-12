@@ -24,6 +24,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { buildDiagramMessages } from '../ai/prompts.js';
+import { detectSmallTalk } from '../ai/instructions.js';
+import { parseModelJson } from '../ai/modelJson.js';
 
 const COMMONS_ENDPOINT = 'https://commons.wikimedia.org/w/api.php';
 const USER_AGENT = 'LearnSphereAI/0.1 (educational demo)';
@@ -332,20 +334,6 @@ export function createIllustrationService({ config, logger, provider = null, fet
     };
   }
 
-  /** Tolerant JSON extraction, mirroring the quiz generator's parser. */
-  function parseJson(text) {
-    const fenced = String(text ?? '').match(/```(?:json)?\s*([\s\S]*?)```/i);
-    const candidate = (fenced?.[1] ?? text).trim();
-    const start = candidate.indexOf('{');
-    const end = candidate.lastIndexOf('}');
-    if (start === -1 || end === -1 || end <= start) return null;
-    try {
-      return JSON.parse(candidate.slice(start, end + 1));
-    } catch {
-      return null;
-    }
-  }
-
   /** Keep a model-drawn diagram only when it is a diagram we can draw. */
   function normaliseDiagram(raw) {
     const title = clip(raw?.title ?? '', 70);
@@ -378,7 +366,7 @@ export function createIllustrationService({ config, logger, provider = null, fet
           temperature: 0.3,
           maxTokens: 900,
         });
-        const spec = normaliseDiagram(parseJson(response.content));
+        const spec = normaliseDiagram(parseModelJson(response.content));
         if (!spec) return null;
         const svg = renderDiagramSvg(spec, { language });
         name = await saveImage(Buffer.from(svg, 'utf8'), 'image/svg+xml', cacheKey);
@@ -401,6 +389,14 @@ export function createIllustrationService({ config, logger, provider = null, fet
    * @returns {Promise<{illustration: object|null, note: string|null}>}
    */
   async function illustrate({ question, answer = '' }) {
+    // "Hi", "thanks" and "bye" are conversation, not a topic. Drawing a
+    // picture for them produces a nonsense diagram, so they get none.
+    if (detectSmallTalk(question)) {
+      return {
+        illustration: null,
+        note: 'A greeting, thanks or short reply has no topic to explain, so no picture is drawn for it.',
+      };
+    }
     const terms = searchTerms(question);
     if (terms.length === 0) return { illustration: null, note: 'The question has no topic words to look up.' };
     if (settings.enabled === false) return { illustration: null, note: 'Pictures are turned off on this server.' };

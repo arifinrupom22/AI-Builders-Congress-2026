@@ -330,12 +330,24 @@ export default function AnswerPage({ route }) {
           materialIds: null,
           sessionId: session.id,
         });
-        // The new turn is the pair appended to this session: the student's
-        // question, then the answer this page will show.
-        const answerIndex = (session.messages?.length ?? 0) + 1;
+        // Read the session back instead of guessing the new index. The stored
+        // session on screen can be older than the server's copy, so a guessed
+        // index opened the previous answer and the second follow-up looked
+        // broken. The newest assistant message is the answer to this question.
+        const data = await api.getSession(session.id);
+        const updated = data.session;
+        setSession(updated);
+        const lastAnswer = (updated.messages ?? []).reduce(
+          (found, message, index) => (message.role === 'assistant' ? { message, index } : found),
+          null,
+        );
         setFollowUp('');
+        if (!lastAnswer) {
+          notify('Your question was saved, but its answer could not be opened. Reload the page.', 'warning');
+          return;
+        }
         navigate(
-          `/chat/answer?session=${encodeURIComponent(session.id)}&m=${answerIndex}${wantsRead ? '&read=1&fresh=1' : '&fresh=1'}`,
+          `/chat/answer?session=${encodeURIComponent(session.id)}&m=${lastAnswer.index}${wantsRead ? '&read=1&fresh=1' : '&fresh=1'}`,
         );
       } catch (err) {
         setFollowUp(value);

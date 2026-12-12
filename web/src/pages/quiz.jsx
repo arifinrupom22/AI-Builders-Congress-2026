@@ -552,7 +552,7 @@ function KnowledgeGap({ quizId, item }) {
   );
 }
 
-function Results({ quiz, result, onRetake, onNew }) {
+function Results({ quiz, result, onRetake, onNew, onRepeat, repeating }) {
   const { score, results, topics, retryAdvice, scoringNote, timing } = result;
   const minutes = timing?.elapsedSeconds != null ? clock(timing.elapsedSeconds) : null;
   const tone = score.percent >= 80 ? 'success' : score.percent >= 50 ? 'warning' : 'danger';
@@ -586,10 +586,17 @@ function Results({ quiz, result, onRetake, onNew }) {
               <Button variant="secondary" icon="refresh" onClick={onRetake}>
                 Retake this quiz
               </Button>
-              <Button icon="sparkles" onClick={onNew}>
-                Generate a new quiz
+              <Button icon="sparkles" loading={repeating} onClick={onRepeat}>
+                New questions on this topic
+              </Button>
+              <Button variant="ghost" onClick={onNew}>
+                Change settings
               </Button>
             </div>
+            <p className="muted-xs">
+              Retaking keeps these same questions. New questions writes a fresh set on the same topic, so you can keep
+              practising until the topic feels easy.
+            </p>
           </div>
         </div>
 
@@ -674,6 +681,7 @@ export default function QuizPage({ route }) {
   const [error, setError] = useState(null);
   const [history, setHistory] = useState([]);
   const [historyState, setHistoryState] = useState('loading');
+  const [repeating, setRepeating] = useState(false);
 
   const loadHistory = useCallback(async () => {
     setHistoryState('loading');
@@ -784,6 +792,41 @@ export default function QuizPage({ route }) {
           quiz={quiz}
           result={result}
           onRetake={() => setResult(null)}
+          repeating={repeating}
+          onRepeat={async () => {
+            if (!quiz) return;
+            setRepeating(true);
+            try {
+              const payload = await api.generateQuiz({
+                topic: quiz.topic ?? '',
+                questionCount: quiz.questions.length,
+                materialIds: quiz.materialIds?.length ? quiz.materialIds : null,
+                language: quiz.language ?? null,
+                style: quiz.style === 'recall' ? 'recall' : 'mixed',
+                timeLimitMinutes: quiz.timeLimitSeconds ? Math.round(quiz.timeLimitSeconds / 60) : null,
+              });
+              setQuiz(payload.quiz);
+              setMeta({
+                warnings: payload.warnings ?? [],
+                fallback: payload.fallback ?? null,
+                provenance: payload.provenance ?? null,
+                generationMode: payload.generationMode ?? null,
+                style: payload.style ?? payload.quiz.style ?? 'mixed',
+              });
+              setResult(null);
+              setError(null);
+              notify(
+                `New set of ${payload.quiz.questions.length} question${pluralise(payload.quiz.questions.length, '', 's')} on the same topic.`,
+                'success',
+              );
+              loadHistory();
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            } catch (err) {
+              notify(err.message, 'error');
+            } finally {
+              setRepeating(false);
+            }
+          }}
           onNew={() => {
             setQuiz(null);
             setResult(null);

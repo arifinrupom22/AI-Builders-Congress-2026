@@ -23,6 +23,7 @@ import { buildFlashcardMessages } from '../ai/prompts.js';
 import { screenPassage } from '../ai/grounding.js';
 import { normaliseForSearch } from '../retrieval/tokenize.js';
 import { extractDefinitions } from '../quiz/generator.js';
+import { parseModelJson } from '../ai/modelJson.js';
 
 export const CARD_GRADES = ['again', 'hard', 'good', 'easy'];
 
@@ -203,18 +204,6 @@ export function answerIsSupported(answer, passageTexts) {
   return sentences.length > 1 && sentences.every((s) => haystack.includes(s));
 }
 
-function parseJsonFromModel(text) {
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = (fenced?.[1] ?? text).trim();
-  const start = candidate.indexOf('{');
-  const end = candidate.lastIndexOf('}');
-  if (start === -1 || end === -1 || end <= start) return null;
-  try {
-    return JSON.parse(candidate.slice(start, end + 1));
-  } catch {
-    return null;
-  }
-}
 
 const CARD_QUESTION_TEMPLATES = {
   en: [
@@ -389,7 +378,7 @@ export function createFlashcardService({ store, retrieval, provider, config, log
           maxTokens: 3000,
         });
 
-        const parsed = parseJsonFromModel(response.content);
+        const parsed = parseModelJson(response.content);
         const validated = parsed ? AiDeckSchema.safeParse(parsed) : null;
 
         if (validated?.success) {
@@ -446,6 +435,28 @@ export function createFlashcardService({ store, retrieval, provider, config, log
           provider: provider.id,
           code: fallback.code,
           message: err.message,
+        });
+      }
+    }
+
+    // Fill a short AI deck from definition sentences in the same material. Cards
+    // whose answer could not be verified are never replaced by an invented one,
+    // only by a real quoted sentence.
+    if (cards.length > 0 && cards.length < count) {
+      const extra = buildLocalCards({ passages, cardCount: count + cards.length, language: lang });
+      const seenAnswers = new Set(cards.map((card) => card.answer.toLowerCase()));
+      let added = 0;
+      for (const candidate of extra.cards ?? []) {
+        if (cards.length >= count) break;
+        if (seenAnswers.has(candidate.answer.toLowerCase())) continue;
+        seenAnswers.add(candidate.answer.toLowerCase());
+        cards.push({ ...candidate, id: `c${cards.length + 1}`, generationMode: 'demo' });
+        added += 1;
+      }
+      if (added > 0) {
+        warnings.push({
+          code: 'local_cards_added',
+          message: `${added} extra card${added === 1 ? '' : 's'} were built locally from definitions in your material to reach the number you asked for.`,
         });
       }
     }
