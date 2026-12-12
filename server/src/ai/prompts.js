@@ -675,6 +675,7 @@ Each passage is labelled with an id like [S1] and the file and page it came from
 - Write for revision, not for display: short sentences, concrete facts.
 - Bold the terms a student must be able to define.
 - Match the language of the material: if it is mostly in Bangla, write the summary in Bangla.
+- Copy every term exactly as it is spelled in the passages. Do not re-spell a Bangla word, and do not translate a term the material keeps in English.
 - Never claim what the student has or has not learned.`;
 
 /**
@@ -697,6 +698,14 @@ ${heading}${p.text}`;
 
 `);
 
+  // The four section names are part of the answer, so they follow its language.
+  // An English "**Key points**" in a Bangla summary reads as a half-translated
+  // page, and the same labels are what the local summary already uses.
+  const headings =
+    language === 'bn'
+      ? { overview: 'সারসংক্ষেপ', points: 'মূল বিষয়', terms: 'মূল পরিভাষা', order: 'পড়ার ক্রম' }
+      : { overview: 'Overview', points: 'Key points', terms: 'Key terms', order: 'Study order' };
+
   const userContent = `## MATERIAL
 ${documents.length > 0 ? documents.join(', ') : 'your uploaded material'} (${passages.length} passage(s) supplied)
 ${focus ? `
@@ -712,11 +721,11 @@ Summary language: ${language === 'bn' ? 'Bangla (\u09ac\u09be\u0982\u09b2\u09be)
 ${contextBlock || '(no passages were supplied)'}
 
 ## OUTPUT FORMAT
-Use short markdown headings, exactly these:
-**Overview** - two or three sentences a student could read first and understand what the material is about.
-**Key points** - a bullet list, one fact per bullet, each cited with its [S#] id. Order them the way the material builds them up.
-**Key terms** - the terms worth memorising, each with a one-line definition taken from the material, cited.
-**Study order** - a short numbered list of what to revise first and why, based only on the material provided.`;
+Use short markdown headings, exactly these, written in ${language === 'bn' ? 'Bangla' : 'English'}:
+**${headings.overview}** - two or three sentences a student could read first and understand what the material is about.
+**${headings.points}** - a bullet list, one fact per bullet, each cited with its [S#] id. Order them the way the material builds them up.
+**${headings.terms}** - the terms worth memorising, each with a one-line definition taken from the material, cited.
+**${headings.order}** - a short numbered list of what to revise first and why, based only on the material provided.`;
 
   return [
     { role: 'system', content: SUMMARY_SYSTEM_PROMPT },

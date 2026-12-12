@@ -4,6 +4,7 @@ import { contentTokens, sentences } from '../retrieval/tokenize.js';
 import { preparePassages, validateCitations, stripInvalidCitations, findUnsupportedQuotes, clampAnswer, screenPassage } from '../ai/grounding.js';
 import { buildSummaryMessages, SUMMARY_LENGTHS, DEFAULT_SUMMARY_LENGTH } from '../ai/prompts.js';
 import { extractKeyTerms } from '../ai/keyterms.js';
+import { restoreMaterialSpelling } from '../ai/spelling.js';
 
 const LABELS = {
   en: {
@@ -11,6 +12,7 @@ const LABELS = {
     points: 'Key points',
     terms: 'Key terms',
     order: 'Study order',
+    noTerms: 'No repeated terms were found in this material.',
     local:
       'Local extractive summary: sentences were selected from your own material and quoted unchanged. No AI model was used.',
     pages: 'pages',
@@ -21,6 +23,7 @@ const LABELS = {
     points: 'মূল বিষয়',
     terms: 'মূল পরিভাষা',
     order: 'পড়ার ক্রম',
+    noTerms: 'এই উপকরণে বারবার আসা কোনো পরিভাষা পাওয়া যায়নি।',
     local:
       'স্থানীয় extractive সারসংক্ষেপ: আপনার নিজের উপকরণ থেকে বাক্য বেছে নেওয়া হয়েছে এবং অপরিবর্তিতভাবে উদ্ধৃত করা হয়েছে। কোনো AI মডেল ব্যবহার করা হয়নি।',
     pages: 'পৃষ্ঠা',
@@ -217,7 +220,7 @@ export function buildLocalSummary({ passages, length, language, keyTerms = [], d
     points.join('\n'),
     '',
     `**${L.terms}**`,
-    terms.length > 0 ? terms.join('\n') : '_No repeated terms were found in this material._',
+    terms.length > 0 ? terms.join('\n') : `_${L.noTerms}_`,
     '',
     `**${L.order}**`,
     order || '- Read the material from the start.',
@@ -392,7 +395,8 @@ export function createSummaryService({ store, retrieval, provider, config, logge
     }
 
     const { citations, invalidIds, citedIds } = validateCitations(rawSummary, passages);
-    const cleaned = clampAnswer(stripInvalidCitations(rawSummary, invalidIds));
+    // Bangla terms keep the exact spelling of the supplied passages.
+    const cleaned = restoreMaterialSpelling(clampAnswer(stripInvalidCitations(rawSummary, invalidIds)), passages);
     const unsupportedQuotes = findUnsupportedQuotes(cleaned, passages);
 
     if (invalidIds.length > 0) {

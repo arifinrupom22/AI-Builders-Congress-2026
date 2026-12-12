@@ -16,6 +16,7 @@ import { useApp } from '../store/AppContext.jsx';
 import { navigate, replace } from '../lib/router.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { Button, Card, ErrorPanel, Field, Spinner } from '../components/ui.jsx';
+import { RichText } from '../lib/markdown.jsx';
 import { ScopePicker } from '../components/ScopePicker.jsx';
 import {
   VOICE_LANGUAGE_OPTIONS,
@@ -118,6 +119,10 @@ export default function ChatPage({ route }) {
   const [asking, setAsking] = useState(false);
   // Which working stage is showing while a question is in flight.
   const [stage, setStage] = useState(0);
+  // The answer as the model writes it. It is a draft: the verified answer opens
+  // on its own page when the stream ends.
+  const [liveAnswer, setLiveAnswer] = useState('');
+  const [liveStage, setLiveStage] = useState(null);
   const [error, setError] = useState(null);
   const [listening, setListening] = useState(false);
   const [dictationLang, setDictationLang] = useState(() => rememberedDictationLanguage());
@@ -129,6 +134,8 @@ export default function ChatPage({ route }) {
   const [requestingMic, setRequestingMic] = useState(false);
   const recognitionRef = useRef(null);
   const stoppedByHandRef = useRef(false);
+  // The live answer request, so leaving the page stops it.
+  const streamRef = useRef(null);
   const canDictate = useMemo(() => speechRecognitionSupported(), []);
   const canSpeak = useMemo(() => speechSynthesisSupported(), []);
 
@@ -176,10 +183,12 @@ export default function ChatPage({ route }) {
     primeSpeechSynthesis();
   }, []);
 
-  // Leaving the page must not leave the microphone on or an answer talking.
+  // Leaving the page must not leave the microphone on, an answer talking, or a
+  // model writing for a page nobody is reading.
   useEffect(
     () => () => {
       recognitionRef.current?.abort?.();
+      streamRef.current?.abort?.();
       stopSpeaking();
     },
     [],
@@ -220,26 +229,43 @@ export default function ChatPage({ route }) {
       stopSpeaking();
       setAsking(true);
       setError(null);
+      setLiveAnswer('');
+      setLiveStage(null);
+      const controller = new AbortController();
+      streamRef.current = controller;
 
       try {
         // A question asked here starts a new session; follow-ups continue one
         // from the answer page, which is what keeps "explain that again" on the
         // same topic instead of turning it into a new subject.
-        const result = await api.ask({
-          question: value,
-          mode,
-          length,
-          materialIds: scope.length ? scope : null,
-          sessionId: null,
-        });
+        //
+        // The answer streams, so the words appear while the model writes them
+        // instead of after a long silent wait. The stored answer is still the
+        // verified one; the stream ends with it.
+        const result = await api.askStream(
+          {
+            question: value,
+            mode,
+            length,
+            materialIds: scope.length ? scope : null,
+            sessionId: null,
+          },
+          {
+            signal: controller.signal,
+            onStatus: (status) => setLiveStage(status?.label ?? null),
+            onDelta: (text) => setLiveAnswer((current) => current + text),
+          },
+        );
         setQuestion('');
         loadSessions();
         // A fresh session is stored as the question, then its answer.
         openAnswer(result.sessionId, 1);
       } catch (err) {
         setError(err);
+        setLiveAnswer('');
         notify(err.message, 'error');
       } finally {
+        streamRef.current = null;
         setAsking(false);
       }
     },
@@ -450,20 +476,39 @@ export default function ChatPage({ route }) {
 
         {asking ? (
           <div className="chat__working">
-            <p className="ls-loading__label">
-              <Spinner size={16} /> Working from your material…
-            </p>
-            <ol className="chat__stages">
-              {ANSWER_STAGES.map((label, index) => (
-                <li
-                  key={label}
-                  className={`chat__stage${index < stage ? ' is-done' : index === stage ? ' is-active' : ''}`}
-                >
-                  {label}
-                </li>
-              ))}
-            </ol>
-            <p className="muted-xs">The answer opens on its own page when it is ready.</p>
+            {liveAnswer ? (
+              <>
+                <p className="ls-loading__label">
+                  <Spinner size={16} /> Writing the answer…
+                </p>
+                <div className="chat__live" aria-live="polite">
+                  <RichText text={liveAnswer} citations={[]} />
+                  <span className="msg__caret" aria-hidden="true" />
+                </div>
+                <p className="muted-xs">
+                  The checked answer, with its sources, opens on its own page when it is ready.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="ls-loading__label">
+                  <Spinner size={16} /> {liveStage ?? 'Working from your material…'}
+                </p>
+                <ol className="chat__stages">
+                  {ANSWER_STAGES.map((label, index) => (
+                    <li
+                      key={label}
+                      className={`chat__stage${index < stage ? ' is-done' : index === stage ? ' is-active' : ''}`}
+                    >
+                      {label}
+                    </li>
+                  ))}
+                </ol>
+                <p className="muted-xs">
+                  The answer starts here as it is written, then opens on its own page with its sources.
+                </p>
+              </>
+            )}
           </div>
         ) : null}
 

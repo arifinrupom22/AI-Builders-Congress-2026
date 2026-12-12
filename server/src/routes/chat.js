@@ -4,6 +4,12 @@
  * A "session" is just an ordered list of the student's own questions and the
  * answers they received, so history is inspectable and the provenance of every
  * answer survives a page reload.
+ *
+ * Two ways in, one pipeline:
+ *   POST /            - wait for the whole answer, then return JSON.
+ *   POST /stream      - the same answer as Server-Sent Events: status, then
+ *                       the text as the model writes it, then the verified
+ *                       answer. Both store the identical transcript.
  */
 import express from 'express';
 import { z } from 'zod';
@@ -23,16 +29,23 @@ const askSchema = z.object({
 export function chatRouter({ store, teacher, config }) {
   const router = express.Router();
 
-  router.post('/', async (req, res) => {
+  /**
+   * Everything an answer needs before the model is called: the validated
+   * question, the session it belongs to, and the last turns for context.
+   * Runs before any response headers are written, so a bad request is still a
+   * normal JSON error on both the plain and the streaming route.
+   */
+  async function prepareTurn(req) {
     const body = parseBody(askSchema, req.body);
 
     if (body.question.length > config.limits.chatQuestionMaxChars) {
       throw AppError.badRequest(`Questions are limited to ${config.limits.chatQuestionMaxChars} characters.`);
     }
 
-    const materialIds = body.materialIds && body.materialIds.length > 0
-      ? body.materialIds.map((id) => assertSafeId(id, 'material id'))
-      : null;
+    const materialIds =
+      body.materialIds && body.materialIds.length > 0
+        ? body.materialIds.map((id) => assertSafeId(id, 'material id'))
+        : null;
 
     // Resolve or create the session BEFORE answering, so a failed generation
     // still leaves the student's question in their history.
@@ -58,6 +71,12 @@ export function chatRouter({ store, teacher, config }) {
       }))
       .filter((message) => message.content.trim().length > 0);
 
+    return { body, materialIds, session, previousQuestion, history };
+  }
+
+  /** Ask the teacher, then store the question and its answer as one turn. */
+  async function answerTurn(req, turn, { onDelta = null, signal = null } = {}) {
+    const { body, materialIds, session, previousQuestion, history } = turn;
     const startedAt = Date.now();
     const result = await teacher.answer({
       learnerId: req.learnerId,
@@ -67,6 +86,8 @@ export function chatRouter({ store, teacher, config }) {
       materialIds,
       previousQuestion,
       history,
+      onDelta,
+      signal,
     });
 
     const now = new Date().toISOString();
@@ -101,7 +122,73 @@ export function chatRouter({ store, teacher, config }) {
       ms: Date.now() - startedAt,
     });
 
-    res.json({ sessionId: session.id, question: body.question, ...result });
+    return { sessionId: session.id, question: body.question, ...result };
+  }
+
+  router.post('/', async (req, res) => {
+    const turn = await prepareTurn(req);
+    const payload = await answerTurn(req, turn);
+    res.json(payload);
+  });
+
+  /**
+   * The same answer as a live stream.
+   *
+   * Events:
+   *   status { label }  - a real stage of the server's work.
+   *   delta  { text }   - the next piece of the answer as the model writes it.
+   *   done   { ... }    - the verified, stored answer. It replaces the draft:
+   *                       citations and language are only final here.
+   *   error  { message } - nothing was stored beyond the student's question.
+   */
+  router.post('/stream', async (req, res) => {
+    const turn = await prepareTurn(req);
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    // A reverse proxy must not buffer the stream, or the student sees one block
+    // at the end - exactly the wait this route exists to remove.
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const send = (event, data) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    // A provider can think for several seconds before the first token. Comments
+    // keep the connection (and any proxy) alive without inventing content.
+    const heartbeat = setInterval(() => {
+      if (!res.writableEnded) res.write(': keep-alive\n\n');
+    }, 15000);
+    if (typeof heartbeat.unref === 'function') heartbeat.unref();
+
+    // The browser tab closing aborts the upstream request instead of leaving a
+    // model call running for nobody.
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+
+    try {
+      send('status', { label: 'Searching your material' });
+      const payload = await answerTurn(req, turn, {
+        onDelta: (text) => send('delta', { text }),
+        signal: controller.signal,
+      });
+      send('done', payload);
+    } catch (err) {
+      req.log?.warn?.('streamed answer failed', { code: err?.code ?? null, message: err?.message ?? null });
+      send('error', {
+        message: err?.message ?? 'The AI Teacher could not answer that question.',
+        code: err?.code ?? 'chat_failed',
+      });
+    } finally {
+      clearInterval(heartbeat);
+      if (!res.writableEnded) res.end();
+    }
   });
 
   router.get('/sessions', async (req, res) => {

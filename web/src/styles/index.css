@@ -7638,6 +7638,30 @@ select.ls-input {
   margin: var(--s5) 0 0;
 }
 
+/* The answer as it is written. It is a draft: the checked answer, with its
+   sources, replaces it on the answer page. Scrolls on its own so a long answer
+   does not push the composer off the screen. */
+.chat__live {
+  max-height: 46vh;
+  overflow-y: auto;
+  padding-right: var(--s2);
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  color: var(--c-ink);
+}
+
+.chat__live > :first-child {
+  margin-top: 0;
+}
+
+.chat__live > :last-child {
+  margin-bottom: 0;
+}
+
+.answer__draft {
+  margin-top: var(--s4);
+}
+
 /* ---- the list of questions already asked ---- */
 .question-list {
   list-style: none;

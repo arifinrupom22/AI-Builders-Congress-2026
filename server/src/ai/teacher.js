@@ -46,6 +46,7 @@ import {
 
 /** Marker returned when a configured provider failed, as distinct from none. */
 const AI_UNAVAILABLE = { aiUnavailable: true };
+import { restoreMaterialSpelling } from './spelling.js';
 import {
   IDENTITY_RETRY_DIRECTIVE,
   findIdentityClaims,
@@ -159,7 +160,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
    * more reliably than the style block), and whichever attempt actually matches
    * the requested language wins.
    */
-  async function chatWithLanguage({ messages, maxTokens, temperature = 0.25, language }) {
+  async function chatWithLanguage({ messages, maxTokens, temperature = 0.25, language, onDelta = null, signal = null }) {
     const withDirective = (directive) =>
       messages.map((message, index) =>
         index === messages.length - 1
@@ -167,7 +168,14 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
           : message,
       );
 
-    const first = await provider.chat({ messages, temperature, maxTokens });
+    // The first attempt can stream, so the student reads the answer as it is
+    // written. A retry below does not stream: the reader would see two answers
+    // spliced together. When a retry wins, the caller sends the final text and
+    // the UI replaces the provisional draft with it.
+    const streamed = typeof onDelta === 'function' && typeof provider.stream === 'function';
+    const first = streamed
+      ? await provider.stream({ messages, temperature, maxTokens, onDelta, signal })
+      : await provider.chat({ messages, temperature, maxTokens, signal });
     const mismatched =
       language === 'bn'
         ? needsBanglaRetry(language, first.content)
@@ -227,7 +235,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
    * that the uploaded material did not cover it. A student who says hello gets
    * a person-shaped reply, and the UI labels it as a conversation.
    */
-  async function answerSmallTalk({ learnerId, category, question }) {
+  async function answerSmallTalk({ learnerId, category, question, onDelta = null, signal = null }) {
     const detected = detectQuestionLanguage(question);
     const language = detected === 'en' ? 'en' : 'bn';
     const banglish = detected === 'banglish';
@@ -257,6 +265,8 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         maxTokens: 320,
         temperature: 0.6,
         language,
+        onDelta,
+        signal,
       });
       logger.info('conversational reply generated', { learnerId, category });
       return {
@@ -337,6 +347,8 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     materialIds = null,
     previousQuestion = null,
     history = [],
+    onDelta = null,
+    signal = null,
   }) {
     const safeMode = ANSWER_MODES.some((m) => m.id === mode) ? mode : DEFAULT_MODE;
     const safeLength = ANSWER_LENGTHS.some((l) => l.id === length) ? length : DEFAULT_LENGTH;
@@ -355,7 +367,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     // A statement of intent about studying gets an instant, material-aware
     // reply rather than being searched for as a topic.
     if (smallTalk === 'study') return answerStudyIntent({ learnerId, question });
-    if (smallTalk) return answerSmallTalk({ learnerId, category: smallTalk, question });
+    if (smallTalk) return answerSmallTalk({ learnerId, category: smallTalk, question, onDelta, signal });
 
     // Follow-ups ("aro bolo", "eta bujhlam na", "example dao") inherit the
     // topic of the previous turn. Searching them on their own matched nothing
@@ -480,7 +492,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
 
       let response;
       try {
-        response = await chatWithLanguage({ messages, maxTokens, temperature: 0.3, language });
+        response = await chatWithLanguage({ messages, maxTokens, temperature: 0.3, language, onDelta, signal });
       } catch (err) {
         logger.warn('general answer failed, falling back to the local notice', {
           learnerId,
@@ -727,7 +739,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
           history,
         });
 
-        const response = await chatWithLanguage({ messages, maxTokens, language });
+        const response = await chatWithLanguage({ messages, maxTokens, language, onDelta, signal });
         rawAnswer = response.content;
         generationMode = 'live';
         logger.info('answer generated', {
@@ -770,7 +782,12 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
 
     // --- verification --------------------------------------------------------
     const { citations, invalidIds, citedIds } = validateCitations(rawAnswer, passages);
-    const cleaned = normaliseAnswerFormat(clampAnswer(stripInvalidCitations(rawAnswer, invalidIds)), language);
+    // A Bangla term is shown with the spelling the student's own passage uses,
+    // so what they revise from matches what they search for later.
+    const cleaned = restoreMaterialSpelling(
+      normaliseAnswerFormat(clampAnswer(stripInvalidCitations(rawAnswer, invalidIds)), language),
+      passages,
+    );
     const unsupportedQuotes = findUnsupportedQuotes(cleaned, passages);
 
     if (invalidIds.length > 0) {

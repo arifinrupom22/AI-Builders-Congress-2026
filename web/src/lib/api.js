@@ -92,12 +92,9 @@ function buildQuery(params) {
   return text ? `?${text}` : '';
 }
 
-/**
- * @param {string} path path after /api, e.g. "/materials"
- * @param {{method?:string, body?:unknown, signal?:AbortSignal, acceptStatuses?:number[]}} options
- */
-async function request(path, { method = 'GET', body, signal, acceptStatuses = [] } = {}) {
-  const headers = { 'X-Learner-Id': getLearnerId(), Accept: 'application/json' };
+/** Identity and CSRF headers, shared by JSON and stream requests. */
+async function baseHeaders(method, accept = 'application/json') {
+  const headers = { 'X-Learner-Id': getLearnerId(), Accept: accept };
   // With Firebase configured the ID token is the credential. The server
   // verifies its signature and derives the account id from it; the header
   // below is only a data-scoping hint for local mode.
@@ -107,6 +104,112 @@ async function request(path, { method = 'GET', body, signal, acceptStatuses = []
     const token = csrfToken();
     if (token) headers['X-CSRF-Token'] = token;
   }
+  return headers;
+}
+
+/**
+ * Read one Server-Sent Events answer.
+ *
+ * `status` events name a real stage of the server's work, `delta` events carry
+ * the answer as it is written, and `done` carries the verified answer that is
+ * stored in the session. A stream that stops before `done` is an error, not a
+ * short answer.
+ */
+async function streamRequest(path, { body, signal, onStatus, onDelta } = {}) {
+  const headers = await baseHeaders('POST', 'text/event-stream');
+  headers['Content-Type'] = 'application/json';
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api${path}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body ?? {}),
+      signal,
+      credentials: 'include',
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    throw new ApiError(
+      'Cannot reach the LearnSphere AI server. Start it with "npm run dev" and try again.',
+      { code: 'network_error' },
+    );
+  }
+
+  if (!response.ok || !response.body) {
+    const text = await response.text().catch(() => '');
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    const error = data?.error ?? {};
+    throw new ApiError(error.message || `Request failed with status ${response.status}.`, {
+      status: response.status,
+      code: error.code ?? 'http_error',
+      details: error.details ?? null,
+      requestId: error.requestId ?? null,
+    });
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let answer = null;
+  let failure = null;
+
+  const handleBlock = (block) => {
+    let event = 'message';
+    const dataLines = [];
+    for (const line of block.split(/\r?\n/)) {
+      if (line.startsWith('event:')) event = line.slice(6).trim();
+      else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+    }
+    if (dataLines.length === 0) return; // a keep-alive comment
+    let payload = null;
+    try {
+      payload = JSON.parse(dataLines.join('\n'));
+    } catch {
+      return;
+    }
+    if (event === 'status') onStatus?.(payload);
+    else if (event === 'delta') onDelta?.(String(payload.text ?? ''));
+    else if (event === 'done') answer = payload;
+    else if (event === 'error') failure = payload;
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const blocks = buffer.split(/\r?\n\r?\n/);
+    buffer = blocks.pop() ?? '';
+    for (const block of blocks) handleBlock(block);
+  }
+  if (buffer.trim()) handleBlock(buffer);
+
+  if (failure) {
+    throw new ApiError(failure.message || 'The AI Teacher could not answer that question.', {
+      code: failure.code ?? 'http_error',
+      status: 500,
+    });
+  }
+  if (!answer) {
+    throw new ApiError('The answer stream ended before the answer arrived. Try again.', {
+      code: 'stream_incomplete',
+      status: 0,
+    });
+  }
+  return answer;
+}
+
+/**
+ * @param {string} path path after /api, e.g. "/materials"
+ * @param {{method?:string, body?:unknown, signal?:AbortSignal, acceptStatuses?:number[]}} options
+ */
+async function request(path, { method = 'GET', body, signal, acceptStatuses = [] } = {}) {
+  const headers = await baseHeaders(method);
   let payload;
   if (body instanceof FormData) {
     payload = body; // let the browser set the multipart boundary
@@ -214,6 +317,8 @@ export const api = {
 
   // --- AI teacher -----------------------------------------------------------
   ask: (payload) => request('/chat', { method: 'POST', body: payload }),
+  /** The same answer, streamed: `onDelta` gets the text as it is written. */
+  askStream: (payload, handlers = {}) => streamRequest('/chat/stream', { body: payload, ...handlers }),
   /** One explanatory picture for a finished answer; null when none is found. */
   illustrate: ({ question, answer, signal }) =>
     request('/illustrations', { method: 'POST', body: { question, answer }, signal }),

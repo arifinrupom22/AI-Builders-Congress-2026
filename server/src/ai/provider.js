@@ -102,6 +102,28 @@ function createSingleProvider(slot, logger) {
   // same output budget. Low effort keeps answers fast and leaves room for text.
   const reasoningEffort = providerId === 'groq' && /gpt-oss/i.test(model) ? 'low' : null;
 
+  /** One error for every non-2xx answer, so both paths explain it the same way. */
+  async function errorFor(response) {
+    // Read a bounded slice of the error body for diagnosis, but never log the
+    // request. Provider messages are safe to relay for 4xx (they describe the
+    // request we made, not the material).
+    await response.text().catch(() => '');
+    const hint =
+      response.status === 401 || response.status === 403
+        ? 'The AI provider rejected the API key.'
+        : response.status === 429
+          ? 'The AI provider rate limit was reached.'
+          : response.status === 404
+            ? `The AI provider does not recognise the model "${model}".`
+            : 'The AI provider returned an error.';
+    return new AiProviderError(hint, {
+      status: response.status === 429 ? 429 : 502,
+      code: response.status === 401 || response.status === 403 ? 'ai_auth_failed' : 'ai_provider_error',
+      retryable: RETRY_STATUSES.has(response.status),
+      providerId,
+    });
+  }
+
   async function once({ messages, temperature, maxTokens, signal }, attempt) {
     const timeout = AbortSignal.timeout(timeoutMs);
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -125,27 +147,7 @@ function createSingleProvider(slot, logger) {
       signal: combined,
     });
 
-    if (!response.ok) {
-      // Read a bounded slice of the error body for diagnosis, but never log the
-      // request. Provider messages are safe to relay for 4xx (they describe the
-      // request we made, not the material).
-      await response.text().catch(() => '');
-      const retryable = RETRY_STATUSES.has(response.status);
-      const hint =
-        response.status === 401 || response.status === 403
-          ? 'The AI provider rejected the API key.'
-          : response.status === 429
-            ? 'The AI provider rate limit was reached.'
-            : response.status === 404
-              ? `The AI provider does not recognise the model "${model}".`
-              : 'The AI provider returned an error.';
-      throw new AiProviderError(hint, {
-        status: response.status === 429 ? 429 : 502,
-        code: response.status === 401 || response.status === 403 ? 'ai_auth_failed' : 'ai_provider_error',
-        retryable,
-        providerId,
-      });
-    }
+    if (!response.ok) throw await errorFor(response);
 
     const data = await response.json().catch(() => null);
     const message = data?.choices?.[0]?.message;
@@ -167,10 +169,172 @@ function createSingleProvider(slot, logger) {
     return { content: answer, usage: data?.usage ?? null, attempt, truncated };
   }
 
+  /**
+   * One streamed completion.
+   *
+   * The provider speaks the OpenAI SSE dialect: `data: {json}` blocks, each
+   * holding a `choices[0].delta.content` fragment, ended by `data: [DONE]`.
+   * The full text is accumulated as well as forwarded, because the caller
+   * still verifies it (citations, language) before the answer is stored.
+   */
+  async function streamOnce({ messages, temperature, maxTokens, signal, onDelta }, attempt) {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${apiKey}`,
+        accept: 'text/event-stream',
+        'HTTP-Referer': 'https://github.com/niter-parallax/learnsphere-ai',
+        'X-Title': 'LearnSphere AI',
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        temperature,
+        max_tokens: tokenBudget(maxTokens, attempt),
+        stream: true,
+        ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+      }),
+      signal: combined,
+    });
+
+    if (!response.ok) throw await errorFor(response);
+    if (!response.body) {
+      throw new AiProviderError('The AI provider did not open a live answer stream.', {
+        status: 502,
+        code: 'ai_stream_unavailable',
+        retryable: true,
+        providerId,
+      });
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let content = '';
+    let usage = null;
+    let finishReason = null;
+
+    // A model that inlines its planning writes it inside <thought> blocks. Those
+    // characters must not be shown as the answer while they stream either.
+    let inThought = false;
+    const emit = (piece) => {
+      let text = piece;
+      if (inThought) {
+        const end = text.indexOf('</thought>');
+        if (end === -1) return;
+        text = text.slice(end + '</thought>'.length);
+        inThought = false;
+      }
+      const open = text.indexOf('<thought');
+      if (open !== -1) {
+        text = text.slice(0, open);
+        inThought = true;
+      }
+      if (text.length > 0) onDelta?.(text);
+    };
+
+    const consume = (block) => {
+      for (const line of block.split(/\r?\n/)) {
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        let event = null;
+        try {
+          event = JSON.parse(payload);
+        } catch {
+          continue;
+        }
+        const choice = event?.choices?.[0];
+        const piece = choice?.delta?.content;
+        if (typeof piece === 'string' && piece.length > 0) {
+          content += piece;
+          emit(piece);
+        }
+        if (choice?.finish_reason) finishReason = choice.finish_reason;
+        if (event?.usage) usage = event.usage;
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split(/\r?\n\r?\n/);
+      buffer = parts.pop() ?? '';
+      for (const part of parts) consume(part);
+    }
+    if (buffer.trim()) consume(buffer);
+
+    const answer = stripReasoning(content);
+    if (answer.length === 0) {
+      throw new AiProviderError('The AI provider returned an empty response.', {
+        status: 502,
+        code: 'ai_empty_response',
+        retryable: true,
+        providerId,
+      });
+    }
+    return { content: answer, usage, attempt, truncated: finishReason === 'length' };
+  }
+
   return {
     id: providerId,
     label: slot.label,
     model,
+
+    /**
+     * Stream one answer, calling `onDelta` with each new piece of text.
+     *
+     * A retry is only safe before the first character reached the caller; after
+     * that a second attempt would duplicate text in the reader's eyes. So a
+     * failure mid-stream is final, and the caller falls back to the stored
+     * (verified) answer it already has.
+     */
+    async stream({ messages, temperature = 0.2, maxTokens = 1400, signal, onDelta } = {}) {
+      const maxAttempts = 2;
+      let lastError = null;
+      let emitted = 0;
+      const forward = (text) => {
+        emitted += text.length;
+        onDelta?.(text);
+      };
+
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        try {
+          const attemptTokens = Math.min(8000, Math.round(maxTokens * (1 + 0.5 * (attempt - 1))));
+          return await streamOnce({ messages, temperature, maxTokens: attemptTokens, signal, onDelta: forward }, attempt);
+        } catch (err) {
+          lastError = err;
+          const aborted = err?.name === 'AbortError' || err?.name === 'TimeoutError';
+          if (aborted) {
+            throw new AiProviderError('The AI provider took too long to respond.', {
+              status: 504,
+              code: 'ai_timeout',
+              retryable: true,
+              providerId,
+            });
+          }
+          if (emitted > 0) throw err;
+          const isNetwork = err instanceof TypeError;
+          const retryable = err instanceof AiProviderError ? err.retryable : isNetwork;
+          if (!retryable || attempt === maxAttempts) break;
+          await sleep(300 * attempt);
+        }
+      }
+
+      throw lastError instanceof AiProviderError
+        ? lastError
+        : new AiProviderError('Could not reach the AI provider.', {
+            status: 502,
+            code: 'ai_unreachable',
+            retryable: true,
+            providerId,
+          });
+    },
 
     async chat({ messages, temperature = 0.2, maxTokens = 1400, signal } = {}) {
       const maxAttempts = 3;
@@ -258,6 +422,43 @@ export function createProvider(aiConfig = config.ai, logger = null) {
     model: primary.model,
     /** Every provider in the chain, primary first. No keys. */
     providers: clients.map((client) => ({ id: client.id, label: client.label, model: client.model })),
+
+    /**
+     * Stream from the first provider that opens a stream. A provider that fails
+     * before writing anything hands over to the next one; once text has reached
+     * the reader, switching would splice two answers together, so the error is
+     * returned instead.
+     */
+    async stream(args = {}) {
+      let lastError = null;
+      let emitted = 0;
+      const onDelta = args.onDelta
+        ? (text) => {
+            emitted += text.length;
+            args.onDelta(text);
+          }
+        : null;
+
+      for (let index = 0; index < clients.length; index += 1) {
+        const client = clients[index];
+        try {
+          const result = await client.stream({ ...args, onDelta });
+          return { ...result, providerId: client.id, providerLabel: client.label };
+        } catch (err) {
+          lastError = err;
+          if (args.signal?.aborted || emitted > 0) throw err;
+          if (index < clients.length - 1) {
+            logger?.warn('ai stream unavailable, trying the next provider', {
+              providerId: client.id,
+              code: err?.code ?? null,
+              status: err?.status ?? null,
+            });
+          }
+        }
+      }
+
+      throw lastError;
+    },
 
     async chat(args = {}) {
       let lastError = null;

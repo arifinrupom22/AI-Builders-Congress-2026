@@ -120,6 +120,8 @@ export default function AnswerPage({ route }) {
   const [picture, setPicture] = useState(null);
   const [followUp, setFollowUp] = useState('');
   const [asking, setAsking] = useState(false);
+  // The follow-up answer as it is written, shown while the student waits.
+  const [liveFollowUp, setLiveFollowUp] = useState('');
   // The voice language is one setting for both directions: it is what the
   // browser listens in and what it reads answers out in, so asking a follow-up
   // and hearing the answer do not disagree about the language.
@@ -322,14 +324,19 @@ export default function AnswerPage({ route }) {
       if (!session) return;
       setAsking(true);
       setDictationNotice(null);
+      setLiveFollowUp('');
       try {
-        await api.ask({
-          question: value,
-          mode: turn?.answer?.mode ?? 'simple',
-          length: 'standard',
-          materialIds: null,
-          sessionId: session.id,
-        });
+        // Streamed, so the follow-up answer appears while it is written.
+        await api.askStream(
+          {
+            question: value,
+            mode: turn?.answer?.mode ?? 'simple',
+            length: 'standard',
+            materialIds: null,
+            sessionId: session.id,
+          },
+          { onDelta: (text) => setLiveFollowUp((current) => current + text) },
+        );
         // Read the session back instead of guessing the new index. The stored
         // session on screen can be older than the server's copy, so a guessed
         // index opened the previous answer and the second follow-up looked
@@ -351,6 +358,7 @@ export default function AnswerPage({ route }) {
         );
       } catch (err) {
         setFollowUp(value);
+        setLiveFollowUp('');
         notify(err.message, 'error');
       } finally {
         setAsking(false);
@@ -814,6 +822,15 @@ export default function AnswerPage({ route }) {
             </span>
           </nav>
         </Card>
+
+        {asking && liveFollowUp ? (
+          <Card className="answer__draft" title="Writing your follow-up answer">
+            <div className="chat__live" aria-live="polite">
+              <RichText text={liveFollowUp} citations={[]} />
+              <span className="msg__caret" aria-hidden="true" />
+            </div>
+          </Card>
+        ) : null}
       </section>
 
       <SourceModal citation={source} onClose={() => setSource(null)} />

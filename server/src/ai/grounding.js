@@ -85,6 +85,20 @@ export function preparePassages(results, { contextChars = 6000 } = {}) {
 const CITATION_RE = /\[S(\d+)\]/g;
 
 /**
+ * One citation style, whatever the model typed.
+ *
+ * Models copy the bracket style of the language they are writing: a Bangla
+ * answer arrives with fullwidth markers like 【S1】 or ［S1］, which the validator
+ * does not recognise. The source chip then disappeared, and the raw bracket
+ * stayed in the text. Markers are normalised before anything is checked.
+ */
+export function normaliseCitationMarkers(answerText) {
+  return String(answerText ?? '')
+    .replace(/[\u3010\uFF3B\u3014\u27E6]\s*[Ss]\s*(\d+)\s*[\u3011\uFF3D\u3015\u27E7]/g, '[S$1]')
+    .replace(/\[\s*[Ss]\s*(\d+)\s*\]/g, '[S$1]');
+}
+
+/**
  * Keep only citations that point at passages we actually retrieved.
  * @returns {{citations:object[], invalidIds:string[], citedIds:string[]}}
  */
@@ -93,7 +107,7 @@ export function validateCitations(answerText, passages) {
   const seen = new Set();
   const invalid = new Set();
 
-  for (const match of String(answerText).matchAll(CITATION_RE)) {
+  for (const match of normaliseCitationMarkers(answerText).matchAll(CITATION_RE)) {
     const id = `S${match[1]}`;
     if (byId.has(id)) seen.add(id);
     else invalid.add(id);
@@ -122,10 +136,11 @@ export function validateCitations(answerText, passages) {
  * it were a real source. Also returns the invalid ids for logging.
  */
 export function stripInvalidCitations(answerText, invalidIds) {
-  if (invalidIds.length === 0) return answerText;
+  const source = normaliseCitationMarkers(answerText);
+  if (invalidIds.length === 0) return source;
   return invalidIds.reduce(
     (text, id) => text.replaceAll(`[${id}]`, '').replace(/[ \t]{2,}/g, ' '),
-    String(answerText),
+    source,
   );
 }
 
