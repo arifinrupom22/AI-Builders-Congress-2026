@@ -102,15 +102,16 @@ test('"answer in English" re-answers the previous question instead of refusing',
   assert.match(prompt, /Answer language: English/, 'the requested language is honoured');
 });
 
-test('a question outside the material gets a real answer labelled as general knowledge', async () => {
+test('an explicit general-knowledge question gets a real answer labelled as general knowledge', async () => {
   const { teacher, calls } = makeTeacher();
 
-  const result = await teacher.answer({ learnerId: 'l1', question: 'What is a hash table?' });
+  const result = await teacher.answer({ learnerId: 'l1', question: 'What is a hash table?', scope: 'general' });
 
   assert.equal(result.kind, 'general');
   assert.equal(result.generationMode, 'live');
   assert.deepEqual(result.citations, []);
-  assert.equal(result.warnings[0].code, 'answered_outside_material');
+  assert.ok(result.warnings.some((warning) => warning.code === 'explicit_general_scope'));
+  assert.ok(result.warnings.some((warning) => warning.code === 'answered_outside_material'));
   assert.match(result.provenance, /general knowledge/i);
 
   const prompt = calls.at(-1).find((message) => message.role === 'user').content;

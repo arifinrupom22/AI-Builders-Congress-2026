@@ -11,7 +11,7 @@
   <a href="https://ai-builders-congress-2026.onrender.com/api/health"><img alt="API" src="https://img.shields.io/badge/API-health-46a2f1?style=flat-square" /></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A520.11-339933?style=flat-square&logo=node.js&logoColor=white" />
   <img alt="React" src="https://img.shields.io/badge/react-19-61dafb?style=flat-square&logo=react&logoColor=black" />
-  <img alt="Tests" src="https://img.shields.io/badge/tests-349_passing-2ea44f?style=flat-square" />
+  <img alt="Tests" src="https://img.shields.io/badge/tests-471_passing-2ea44f?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" />
 </p>
 
@@ -76,16 +76,17 @@ instead of inventing a citation.
 | Area | What it does |
 | --- | --- |
 | **AI Teacher** | Cited answers from your material, multi-turn follow-ups, honest general-knowledge answers when your files do not cover it. |
-| **My Materials** | PDF, DOCX/DOC, RTF, ODT, Markdown and plain text. The extraction result (pages, warnings, character count) is shown for every upload. |
+| **My Materials** | PDF, DOCX/DOC, RTF, ODT, Markdown, plain text, PNG and JPEG. Scanned pages are read with on-server OCR (English and Bangla), tables are extracted with rows, columns and page numbers, and images are detected by page. Bangla and other Unicode file names are kept exactly as typed. The extraction result (pages, warnings, character count, OCR/table/image status) is shown for every upload. |
 | **Study summary** | Revision notes built from your documents, with the same source citations. |
 | **Visual Study Studio** | Concept maps, flowcharts, tables and timelines generated from the material, each traceable to a passage. |
 | **Learning path** | A step-by-step route through the topics your material actually covers. |
-| **Practice** | Quizzes generated from your own documents: definitions, recognition questions, or a mix. Scores are practice feedback, never a predicted grade. |
+| **Practice** | Quizzes generated from your own documents: definitions, recognition questions, or a mix. Each question is labelled with the section heading it came from, never with a file name. Scores are practice feedback, never a predicted grade. |
 | **Flashcards & review** | Every card cites its source; the review queue is derived from your own ratings. |
 | **Progress & Learning DNA** | An evidence profile of recorded attempts and ratings, with the counts behind each claim. |
 | **Exam coach** | The next thing to practise, with the reason and the evidence shown. |
 | **Study plan** | A syllabus mapped to your files, a daily schedule you can edit/pause/complete, and explicit gaps where nothing matched. |
 | **Accounts** | Server-verified sessions, per-user data isolation, JSON export and account deletion. |
+| **Sound** | Menu clicks are off by default and only play after you turn them on; an upload never makes a sound. |
 
 ## How it works
 
@@ -112,8 +113,8 @@ instead of inventing a citation.
 | --- | --- |
 | Frontend | React 19, Vite 8, hand-written CSS (light/dark themes) |
 | Backend | Node.js ≥ 20.11, Express 5 |
-| Retrieval | In-house BM25 with Bangla/Banglish tokenisation |
-| Documents | `pdfjs-dist`, in-house DOCX/ODT/RTF/legacy-DOC readers |
+| Retrieval | In-house BM25 with Bangla/Banglish tokenisation, plus optional Gemini passage embeddings (hybrid search) |
+| Documents | `pdfjs-dist`, in-house DOCX/ODT/RTF/legacy-DOC readers, `tesseract.js` OCR with `@napi-rs/canvas` page rendering, layout-based table detection |
 | Validation | Zod schemas on every mutating endpoint |
 | AI | Groq / Gemini / OpenRouter / Mistral / Cloudflare, with a local fallback |
 | Auth | Firebase Authentication (email/password, email verification); ID tokens verified server-side |
@@ -123,7 +124,13 @@ instead of inventing a citation.
 ### How answers stay grounded
 
 1. Text is extracted from the upload and split into passages that keep document, page and
-   heading metadata.
+   heading metadata. When a Gemini key is configured, each passage also gets a vector that is
+   stored beside it, so a rebuild never pays for the same text twice.
+1a. Search runs BM25 first. Vectors re-rank the keyword hits and can add a close paraphrase
+   whose wording differs from the notes. A vector-only match is accepted only when the question's
+   vocabulary was understood and the cosine similarity reaches the configured threshold; the
+   keyword gate and its refusal behaviour are unchanged. If the embedding provider fails or the
+   quota runs out, search stays on BM25 and the response says `retrievalMode: "bm25"`.
 2. A per-learner BM25 index is built from **that learner's ready documents only**. The learner
    filter is applied when the index is built, so a crafted query cannot reach another account's
    passages.
@@ -131,6 +138,17 @@ instead of inventing a citation.
    threshold. Below it, the teacher refuses instead of answering from a weak match.
 4. Citations are verified against the passages that were actually supplied; invented citations
    are stripped before display.
+5. An answer that cites no retrieved passage is not shown as grounded. The model gets one
+   constrained retry to add real `[S#]` citations; if it still does not, the answer is replaced by
+   the extractive text built from the retrieved passages.
+6. Each cited sentence is checked for numbers and quantities that its own passage does not state
+   (for example a wavelength added to a page that never names one). One retry asks the model to
+   remove them; anything that survives is removed from the answer, and an answer with nothing
+   supported left falls back to the extractive text.
+7. A citation opens the stored original PDF at the cited page in the built-in viewer (page
+   navigation, fit width/page, full screen). The file is fetched with the session's own headers, so
+   a signed-in learner can open their own document and another learner gets 404. A non-PDF source
+   shows the cited passage instead.
 
 There is **no separate "reasoning model" grading answers**. When a live provider is configured it
 writes the wording of an answer or a quiz; correctness for quizzes is decided by the stored
@@ -258,7 +276,7 @@ on the server.
 | `SUPABASE_STORAGE_BUCKET` | `materials` | private bucket for uploaded originals |
 | `VITE_FIREBASE_*` | — | build-time Firebase web config (public) |
 | `TRUST_PROXY` | `0` | reverse-proxy hops to trust for `req.ip` |
-| `CORS_ALLOWED_ORIGINS` | — | comma-separated origins allowed to call the API |
+| `CORS_ALLOWED_ORIGINS` | — | comma-separated origins allowed to call the API; the preflight allows `Authorization` for Firebase bearer tokens |
 | `LEARNSPHERE_DATA_DIR` | `server/data` | storage directory |
 | `LEARNSPHERE_AI_PROVIDER` | `none` | `none`, `groq`, `gemini`, `openrouter`, `mistral`, `cloudflare`, `custom` |
 | `LEARNSPHERE_AI_API_KEY` | — | server-side only; never sent to the browser |
@@ -267,6 +285,7 @@ on the server.
 | `AI_TIMEOUT_MS` | `45000` | per-attempt provider timeout |
 | `RATE_LIMIT_PER_MINUTE` | `120` | per-profile ceiling; the per-IP ceiling is 4× this |
 | `MAX_UPLOAD_MB`, `MAX_DOCUMENTS`, `RETRIEVAL_TOP_K`, `RETRIEVAL_MIN_SCORE` | see `.env.example` | limits and retrieval tuning |
+| `OCR`, `OCR_LANGUAGES`, `OCR_MAX_PAGES`, `OCR_PAGE_TIMEOUT_MS`, `OCR_PAGE_SCALE` | `on`, `eng+ben`, `10`, `60000`, `2` | local OCR for scans and images; see [document intelligence](docs/DOCUMENT-INTELLIGENCE.md) |
 
 ## Accounts and security
 
@@ -347,7 +366,7 @@ password anywhere in the repository or the environment.
    account row is created on that first verified request and keyed by the Firebase UID, so it is
    stable for the life of the account.
 4. **Store** — the profile and every owned row (materials, passages, sessions, quizzes, attempts,
-   flashcard decks and reviews, visuals, learning paths, study plans) live in Supabase with
+   flashcard decks and reviews, visuals, learning paths, study plans, learning profile) live in Supabase with
    `owner_id` set to that Firebase UID. The service-role backend filters every read and write by the
    UID from the verified token, so two accounts can never see each other's rows.
 
@@ -463,6 +482,34 @@ truncated JSON (`server/test/storage.queue.test.js` covers it). Back up by copyi
 while the service is stopped. A single instance is supported; multiple instances would need shared
 storage and a shared rate-limit store.
 
+### File names and encoding
+
+A multipart upload delivers the file name as bytes, and the parser decodes those bytes as latin1. A
+Bangla name such as `বাংলা-নোট.pdf` therefore arrives as `à¦¬à¦¾à¦‚à¦²à¦¾-à¦¨à§‹à¦Ÿ.pdf`. Before this
+was handled, that mangled text was stored and then shown in the library, the citations, the quiz
+source and the coach's concept list.
+
+- `server/src/documents/filename.js` decodes the name back to UTF-8, and decodes only when the bytes
+  really were UTF-8 (a round-trip test). A name that is already correct, or a genuine latin1 name
+  such as `café.pdf`, is returned untouched, so a name is never decoded twice.
+- New uploads store the correct name everywhere: material record, raw file, passages, citations,
+  quizzes, flashcards and coach evidence.
+- Records written before the fix are repaired **when they are read**, so an old document shows its
+  real name without rewriting or deleting a row.
+- A concept is the passage's section heading. When a document has no headings the label is
+  `General concepts`; a file name is never used as a concept.
+
+To rewrite old names in the stored data as well (optional, idempotent, no deletions):
+
+```bash
+node scripts/repair-filenames.mjs            # report only: which records would change
+node scripts/repair-filenames.mjs --apply    # write the repaired names
+```
+
+Back up the data directory (or take a Supabase snapshot) before `--apply`. The script prints the
+store it is working on, never deletes a record, and writes a record only when its name changed. It
+uses the same configured store as the server, so it repairs Supabase deployments too.
+
 ## API
 
 All routes are JSON and require a session in `required` mode (except the public ones noted).
@@ -470,6 +517,7 @@ All routes are JSON and require a session in `required` mode (except the public 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/health` | Status, provider chain, store counts (public) |
+| `GET` | `/api/ready` | Readiness probe: 200 ready, 503 when the store or index cannot answer (public) |
 | `GET` | `/api/config` | Public UI configuration (public) |
 | `POST` | `/api/auth/register`, `/login`, `/logout` | Account lifecycle |
 | `POST` | `/api/auth/password-reset/request`, `/confirm` | Password reset |
@@ -486,23 +534,129 @@ All routes are JSON and require a session in `required` mode (except the public 
 | `GET` | `/api/flashcards/due` | Review queue |
 | `POST` | `/api/flashcards/:id/review`, `/snooze` | Record a rating / defer a card |
 | `GET` | `/api/progress`, `/api/dna`, `/api/coach` | Evidence profile and next practice |
+| `GET`/`PUT` | `/api/learning/profile` | Read or update the learning profile |
+| `GET` | `/api/learning/revision` | Topic revision board |
+| `POST` | `/api/learning/revision/focus` | Mark or unmark a topic for extra revision |
+| `GET` | `/api/learning/analytics` | Verified quiz performance and evidence-based mastery |
 | `POST` | `/api/plan` | Create a study plan from a syllabus |
 | `PATCH` | `/api/plan/:id` | Edit schedule settings |
-| `PATCH` | `/api/plan/:id/tasks/:taskId` | Mark done / pause / resume |
+| `PATCH` | `/api/plan/:id/tasks/:taskId` | Mark done / pause / resume, or reschedule with `date` |
 | `GET` | `/api/account/export` | Export the caller's data |
 | `DELETE` | `/api/account` | Delete the account and its data |
+
+## Personalised learning (Phase 4)
+
+- **Learning profile** — one `learner-profiles` row per learner (subjects, goal, exam date,
+  minutes/day, days/week, practice language, focus topics). It is created lazily and scoped by the
+  same learner id as every other collection. No new table or SQL migration is needed: both storage
+  drivers already store all collections in the existing records table. No new environment variables.
+- **Weakness and mastery** — quiz answers and flashcard ratings produce per-topic evidence. A topic
+  needs revision below 80% over at least 2 answered questions, or when at least half of its ratings
+  are "Again"/"Hard". "Strong practice record" requires at least 6 answered questions across 2
+  quizzes at 90%+, with no strong weak-rating signal. Fewer answers stay `insufficient`; nothing is
+  called mastered from thin data. Quiz accuracy and mastery are shown as separate figures.
+- **Repeated mistakes** — the same question text missed twice is counted per topic and listed in
+  analytics, with its last source citation.
+- **Adaptive quizzes** — `difficulty: auto` reads only the learner's own topic/all-topic attempts:
+  fewer than 2 answers or under 60% starts at foundation; 6+ answers, 2+ quizzes and 85%+ unlocks
+  challenge. Challenge sets mix MCQ, true/false and short answer; every question keeps a passage
+  citation. Short answers are compared after case, punctuation and whitespace normalisation. The
+  accepted answer is withheld until submission. Existing four-option default behaviour is unchanged.
+- **Revision and planner** — the topic board merges quiz evidence, card due dates and learner-marked
+  topics. Due dates still come only from card ratings. Plans accept profile defaults, schedule a
+  5-minute break when the day is 45 minutes or longer, and report planned tasks on past dates as
+  `overdueTasks`. The plan page lists those tasks with their planned date; the learner can move a task
+  to a date between today and the exam, or mark it done. Rescheduling moves the same task and keeps
+  its id, so the count cannot double. Done/paused tasks survive refreshes as before.
+- **Analytics** — `/api/learning/analytics` returns verified quiz counts/accuracy, mastery counts under
+  the published rule, repeated mistakes and the revision counts. The UI labels the two kinds of
+  evidence separately and never turns them into one progress percentage.
+
+## Accessibility, voice and offline learning (Phase 5)
+
+- **Language** — English and Bangla are available across navigation, settings, quiz, planner,
+  revision, analytics, errors and notifications. The choice is stored in
+  `learnsphere.language` and restored on the next visit. Banglish input is detected for voice
+  questions, and a mixed Bangla-English transcript is sent to the learner for review before it is
+  asked. Uploaded documents are never translated automatically.
+- **Voice** — dictated questions use the browser's speech recognition; answers can be read aloud
+  with Play, Pause, Resume and Stop. Voice selection is per language, and a missing Bangla or
+  English voice is reported in text instead of reading the wrong script. LearnSphere does not upload
+  recordings; the browser or operating system speech service may process audio under its own policy,
+  and the ask page says so before the microphone is used.
+- **Installable PWA** — `web/public/manifest.webmanifest` gives the app a name, icons (192 and 512),
+  standalone display and shortcuts. `web/public/sw.js` caches only public shell files in a versioned
+  cache. It never handles `/api/*`; private material, decks and plans are kept in learner-scoped local
+  snapshots instead (`web/src/lib/offline.js`). The service worker registers in production builds only,
+  so development is never served stale assets.
+- **Offline reading** — the last successful library, flashcard decks, review queue and study plan are
+  saved per learner id and shown when the API cannot be reached. A banner says the copy is saved and
+  which actions need a connection. New questions, quizzes, uploads, AI generation, deck creation and
+  plan creation/refresh are online-only and are never imitated offline.
+- **Safe sync** — only idempotent plan-task status changes are queued. Each queued change stores the
+  status it was based on; on reconnect the server value is read first. If the task changed in the
+  meantime, the queued change is not applied and the learner is told, so newer data is never silently
+  overwritten. Date moves and plan edits stay online-only. Queues and snapshots are keyed by the
+  signed-in account id (or the local study profile) and are cleared per learner.
+- **Accessibility** — the shell keeps a skip link, visible `:focus-visible` states, keyboard-operable
+  menus and labelled controls. Status changes use `role="status"`/`aria-live`, voice controls expose
+  their state with `aria-pressed`, and Bangla text is marked with `lang="bn"` where the content
+  language is known. Layouts remain responsive at phone and desktop widths.
+
+### Browser compatibility and limitations
+
+| Capability | Chrome/Edge | Firefox | Safari |
+| --- | --- | --- | --- |
+| Installable PWA | Yes | Yes (desktop; no iOS install prompt) | Add to Home Screen; no `beforeinstallprompt` |
+| Service-worker shell | Yes | Yes | Yes (HTTPS/localhost only) |
+| Speech recognition | Yes (online service) | No in most builds; text input remains | Limited; text input remains |
+| Speech synthesis | Yes | Yes, depends on installed voices | Yes, depends on installed voices |
+| Bangla TTS | Only if a Bangla voice is installed (see below); otherwise a text notice | Only if a Bangla voice is installed | Only if a Bangla voice is installed |
+| Offline reading | Yes | Yes | Yes |
+| Offline AI answers | Not supported | Not supported | Not supported |
+
+Service workers need HTTPS (or `localhost`). Private browsing and full storage can disable snapshots;
+read-aloud still works when the platform supplies a voice. Speech recognition and synthesis are
+platform features, so availability cannot be guaranteed by the app.
+
+### Adding a Bangla speech voice on Windows
+
+The read-aloud control uses the voices the operating system and browser expose to
+`speechSynthesis`. Windows 11 does not install a Bangla voice by default, so a machine with only
+English voices will show the Bangla "no voice" notice and will not read Bangla text with an English
+voice. To add one:
+
+1. Open **Settings → Time & language → Language & region → Add a language**, choose **বাংলা
+   (Bangla)**, and install it.
+2. Under that language, open **Language options → Speech** and install the speech pack. (On some
+   builds this appears as **Add voices** under **Settings → Time & language → Speech → Voices**.)
+3. Restart the browser, then check **Read answers aloud** on a Bangla answer. Edge may also offer
+   online voices when the page is online; these are not available offline.
+
+To confirm which voices are present, run this in Edge DevTools:
+
+```js
+speechSynthesis.getVoices().map((v) => `${v.name} (${v.lang})`)
+```
+
+A voice with `lang` starting `bn` is required. Headless browsers report an empty voice list, so run
+this in a normal window.
 
 ## Testing
 
 ```bash
-npm test           # 349 tests (337 server + 12 web)
-npm run test:eval  # 10 grounded-answer evaluations
+npm test           # 568 tests (526 server + 42 web)
+npm run test --workspace server  # server suite only, including real OCR
+npm run test:eval  # grounded-answer evaluation suite (41 labelled questions)
 npm run build      # production bundle
 ```
 
 `npm test` boots the real Express app against a temporary data directory (no mocks) and covers
 retrieval, grounding, uploads, quizzes, flashcards, the review queue, DNA, coach, study plans,
-account isolation, Firebase token verification, rate limiting, CORS and secret handling.
+account isolation, Firebase token verification, rate limiting, CORS and secret handling. The
+document-intelligence tests generate real scanned, mixed and table PDFs and run Tesseract for
+real (English, plus Bangla when a system font exists). `node scripts/verify-phase3.mjs` prints
+OCR confidence and word accuracy, table cell accuracy and timings.
 `npm run build` is also required before the "no key in the bundle" test can inspect `web/dist`.
 
 ## Deployment
@@ -537,12 +691,18 @@ be answered with `index.html`.
 | `SUPABASE_STORAGE_BUCKET` | `materials` | Optional; defaults to `materials`. |
 | `CORS_ALLOWED_ORIGINS` | e.g. `https://<site>` | Optional now that the SPA is same-origin. |
 | `LEARNSPHERE_AI_PROVIDER`, `LEARNSPHERE_AI_API_KEY`, `LEARNSPHERE_AI_MODEL` | `groq`, the key, `openai/gpt-oss-20b` | Optional; without them the app runs in local demo mode. |
+| `OCR`, `OCR_LANGUAGES`, `OCR_MAX_PAGES`, `OCR_CACHE_DIR`, `OCR_LANG_PATH` | `on`, `eng+ben`, `10`, OS temp, — | Local OCR. First use downloads the language model; `OCR_LANG_PATH` points at a bundled `tessdata` for offline deployments. |
 
 Frontend Firebase values are **build-time** variables and must exist when `npm run build` runs:
 `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`,
 `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`. They are
 public by design; a build without them keeps the built-in password sign-in and never loads the
 Firebase SDK.
+
+`@napi-rs/canvas` ships a prebuilt Linux binary as an optional dependency: install with plain
+`npm ci` (never `--omit=optional`). Tesseract language models are cached in the OS temp directory
+(or `OCR_CACHE_DIR`), so a restart downloads them again. OCR itself is local; see
+[`docs/DOCUMENT-INTELLIGENCE.md`](docs/DOCUMENT-INTELLIGENCE.md) for measured accuracy and limits.
 
 **For any public deployment:** set `AUTH_MODE=required`, keep `TRUST_PROXY=0` unless a known proxy
 is in front, and give the service a persistent disk when using the JSON driver.
@@ -551,7 +711,9 @@ is in front, and give the service a persistent disk when using the JSON driver.
 
 1. Create a project at <https://console.firebase.google.com>.
 2. **Authentication → Sign-in method → Email/Password → Enable.** Firebase sends the verification
-   and reset emails itself; no mail provider is needed in this app.
+   and reset emails itself; no mail provider or SMTP service is needed in this app. The client
+   calls Firebase's own `sendEmailVerification` and `sendPasswordResetEmail`; the server never
+   sends mail. Local (non-Firebase) mode keeps the development reset token documented above.
 3. **Project settings → Your apps → Web app** — register the app and copy the `firebaseConfig`
    values into the `VITE_FIREBASE_*` variables above.
 4. **Authentication → Settings → Authorized domains** — add the Render host
@@ -585,7 +747,7 @@ is in front, and give the service a persistent disk when using the JSON driver.
 
 ### Verifying a deployment
 
-1. `GET /api/health` → `200` with `environment: production`, the provider chain and store counts.
+1. `GET /api/health` → `200` with `environment: production`, the provider chain and store counts. `GET /api/ready` → `200 ready` when the data store and the retrieval index can be opened, `503 not_ready` when they cannot.
 2. `GET /` → `200 text/html`; the referenced `/assets/*.js` and `.css` return `200`.
 3. Create an account → the verification email arrives → the link verifies it → signing in before
    verifying returns `403 email_not_verified`, and the sign-in screen offers **Resend verification
@@ -599,11 +761,30 @@ is in front, and give the service a persistent disk when using the JSON driver.
 
 ## Privacy
 
-- With no provider key, no study content leaves the machine. The only external request the
-  interface makes is for its web fonts (Google Fonts); uploads, questions and generated answers
-  stay local.
-- With a provider, only the retrieved passages for one request are sent. Uploaded files are never
-  sent whole, and the rest of the library is never sent.
+What leaves this machine, exactly:
+
+- **With no provider key:** uploaded files, extracted passages and generated answers stay local.
+  Two opt-out network features still run by default:
+  - a question about current affairs is sent **as a search query** to Google News RSS and Wikipedia
+    (`LIVE_WEB=off` stops it), and
+  - a picture search for an answer sends its **topic words** to Wikimedia Commons
+    (`ILLUSTRATIONS=off` stops it).
+  Neither feature sends a document, a passage or the whole question text with your notes attached.
+  The browser also loads its web fonts from Google Fonts.
+- **With a provider:** the question, the retrieved passages for that request and the last few turns
+  of the conversation are sent to the configured provider (and its configured fallbacks). Uploaded
+  files are never sent whole, and the rest of the library is never sent. `GET /api/config` and the
+  settings page show the provider and whether it states it trains on inputs.
+- **With semantic retrieval:** passage text and the question text are sent to Google's Gemini
+  embeddings API. Files, your profile id and conversation history are not sent. Google's free-tier
+  data-use policy applies to that text. `EMBEDDINGS=off` keeps retrieval keyword-only, and the
+  settings page says which mode is active.
+- **With OCR:** scanned pages and image uploads are read by a local Tesseract engine. The page
+  images and the OCR text never leave this server; the only network call is the one-time download
+  of the Tesseract language model, which contains no document content. OCR text is still passage
+  text, so with semantic retrieval on it is sent to Gemini embeddings like any other passage.
+- Pictures are fetched by the server from Wikimedia Commons and cached; the browser requests them
+  from this API with the session's own credentials, never from a third party.
 - The API never logs question text, document content or keys. Request logs contain only method,
   path, status and duration.
 - API responses are `Cache-Control: no-store`. Session cookies are HttpOnly and SameSite=Lax.
@@ -650,17 +831,37 @@ Until this exists, the honest status is: tested by the team, not yet by users.
 
 Stated plainly so nobody plans around a feature that is not there:
 
-- **No OCR.** Scanned/image-only PDFs extract no text; the upload is kept with an extraction
-  warning and nothing is indexed, so those pages are reported as uncovered — never as covered.
+- **No diagram understanding.** Images and diagrams inside PDFs are detected and cited by page,
+  but not classified, labelled or described. There is no vision model in this build: My Materials
+  shows "N images, p3, p7" and the citation opens the original page.
+- **OCR is local but not perfect.** Scanned PDFs and PNG/JPEG uploads are read by Tesseract
+  (`eng+ben` by default) on this server, so no document leaves it for OCR. Measured on clean
+  generated scans: 100% of English words and 90% of Bangla words, with occasional misread
+  characters. OCR passages carry a confidence value and a warning. Handwriting, skew, stamps and
+  other scripts are unreliable; `OCR_LANGUAGES` accepts only `eng` and `ben`.
+- **OCR is capped and synchronous.** At most 10 scanned pages per document (60 s per page) are
+  read during the upload, so a large scan waits; pages beyond the cap are reported, not dropped
+  silently. `OCR=off` keeps the file and says plainly that it is not searchable. If the renderer
+  or engine is missing, the upload reports `ocr_unavailable` instead of failing the file.
+- **Table extraction is heuristic.** Tables are built from cell positions and need clear rows
+  and columns. Merged cells, multi-line cells, borderless or rotated tables and tables spanning
+  pages can be missed or split; the original page remains the authority.
+- **A vector-only page with no text layer** is treated as blank/unsupported, because no embedded
+  image exists to render.
+
+- **Damaged text layers are refused.** A file whose text layer is more than 2% damaged characters
+  is stored but not indexed: My Materials marks it **Text quality poor** and advises a clean
+  re-export or OCR. Nothing is deleted. The original stays available for a later reprocess.
 - **No live web or news access.** Current-affairs questions get an explicit "I cannot verify this,
   check a live source" caveat instead of a guess; real-time grounding needs a search API key and
   is not wired in this build.
-- **No offline/PWA mode and no voice input/output.**
+- **No offline/PWA mode.** Voice input and read-aloud use the browser's Web Speech APIs. Recognition listens in one language per recording; Auto follows the typed draft or interface language, so mixed Bangla-English/Banglish may need a retry and transcript edit. LearnSphere sends the transcript with the question, not microphone audio, but the browser's speech service may process audio under its own policy.
 - **No asynchronous AI job queue.** Requests are synchronous, bounded by the provider timeout.
 - **Interface translation is partial.** Welcome, sign-in, sign-up, reset, onboarding, the
-  navigation shell, appearance/language controls and account settings are translated between
-  English and Bangla. Deep tool screens (quiz player, studio, plan editor) still use English
-  labels; Bangla and English *material* is handled end to end.
+  navigation shell, AI Teacher, citation viewer, quizzes, flashcards, studio, coach, settings and
+  account screens are translated between English and Bangla. Some server-written free text (the
+  coach's reason and disclaimer, quiz setup copy) and the plan editor still use English; Bangla
+  and English *material* is handled end to end.
 - **No email delivery for password reset.** The flow is implemented and tested, but no mail
   provider is bundled; production needs a delivery integration.
 - **Rate limiting is in-memory per process**, exact for one instance and indicative for more.

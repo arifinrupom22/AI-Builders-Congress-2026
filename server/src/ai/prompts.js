@@ -80,8 +80,11 @@ A student may send one long prompt with several questions, numbered parts, or a 
 ## HOW TO USE THE CONTEXT
 Each passage is labelled with an id like [S1] and the file and page it came from.
 - Cite every fact you take from the material using its exact id, for example [S1] or [S2][S3].
+- Never write a range such as [S1-S4]: write each id separately as [S1][S2][S3][S4], so every citation can be checked on its own.
 - Facts that are NOT in the material are allowed only when you label them clearly as general explanation.
 - If the material only partly answers the question, answer the part it supports and say which part it does not. Do not pad, guess, or invent a source.
+- When more than one passage answers the question, cite each one separately and name the file and page it came from (for example: "Your notes on cell respiration say ... [S1], while the chapter on photosynthesis adds ... [S2]").
+- If two passages disagree, do not merge them into one claim and do not pick a winner. State what each source says with its own [S#] citations, and say plainly that the sources disagree.
 
 ## TEACH, DO NOT TRANSCRIBE
 A useful answer explains the idea; it does not re-serve the notes.
@@ -144,6 +147,21 @@ export const MODE_INSTRUCTIONS = {
  * Appended when a student explicitly asked for English and the model answered
  * in Bangla anyway (usually because the material itself is in Bangla).
  */
+/**
+ * Sent when a grounded answer carried no verified [S#] citation.
+ *
+ * An answer that is factual but uncited is not evidence-backed, and showing it
+ * as "grounded" is the exact failure the citation checker exists to stop. The
+ * rule is restated at the end, where small models follow it.
+ */
+export const CITATION_RETRY_DIRECTIVE = `## CITATION - THIS OVERRIDES EVERYTHING ABOVE\nThe previous reply cited no passage from CONTEXT, so it cannot be shown as a source-backed answer. Write the answer again. After every factual claim taken from the material, add its exact passage marker, for example [S1] or [S2]. Do not add any fact that no passage states, and do not cite a passage you did not use.`;
+
+/**
+ * Sent when a cited sentence states a number that its own passage does not.
+ * The wavelength added to a passage that never names one is this failure.
+ */
+export const UNSUPPORTED_CLAIM_RETRY_DIRECTIVE = `## EVIDENCE - THIS OVERRIDES EVERYTHING ABOVE\nThe previous reply cited a passage but added a number or quantity that the cited passage does not state. Write the answer again. Every number, unit, date and figure must appear in the passage you cite for it. Remove any figure the passages do not contain. Keep the same structure and the same valid [S#] citations.`;
+
 export const ENGLISH_RETRY_DIRECTIVE = `## LANGUAGE - THIS OVERRIDES EVERYTHING ABOVE
 The student explicitly asked for an English answer, and the previous attempt was written in Bangla. Rewrite the whole answer in English, keeping the same structure and the same [S#] citations. Technical terms may stay as they are, but every sentence of explanation must be English. Do not answer in Bangla script.`;
 
@@ -260,7 +278,29 @@ export function normaliseAnswerFormat(text, language = 'en') {
   return out.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-export function buildAnswerMessages({ question, passages, mode, length, language, banglish = false, history = [] }) {
+/**
+ * A spelling correction the search already applied.
+ *
+ * Without this block the model only sees the corrected word and may wonder
+ * about the student's spelling; worse, it can still read an unusual word as a
+ * place. The last block the model reads names the term and forbids the wrong
+ * reading, so a misspelled technical question is never answered as geography.
+ */
+function spellingBlock(spelling) {
+  const corrections = Array.isArray(spelling?.corrections) ? spelling.corrections : [];
+  if (corrections.length === 0) return '';
+  const items = corrections
+    .map((item) => `- The student wrote “${item.written}”; the technical term is “${item.term}” (${item.subject}).`)
+    .join('\n');
+  const terms = [...new Set(corrections.map((item) => `“${item.term}”`))].join(', ');
+  return `\n\n## SPELLING CORRECTION - THIS OVERRIDES ANY OTHER READING OF THE QUESTION
+${items}
+- The question is about ${terms}. Answer about that technical term and nothing else.
+- Do not answer about a place, a person, a company, a product or an event that merely sounds similar. The word is not a location.
+- Explain the term using the context above; do not comment on the student's spelling except to name the corrected term once.`;
+}
+
+export function buildAnswerMessages({ question, passages, mode, length, language, banglish = false, history = [], spelling = null }) {
   const modeDef = ANSWER_MODES.find((m) => m.id === mode) ?? ANSWER_MODES[0];
   const lengthDef = ANSWER_LENGTHS.find((l) => l.id === length) ?? ANSWER_LENGTHS[1];
   const modeInstructions = MODE_INSTRUCTIONS[modeDef.id] ?? MODE_INSTRUCTIONS.simple;
@@ -287,7 +327,7 @@ ${question}
 ## REQUESTED STYLE
 Mode: ${modeDef.label} - ${modeInstructions}
 Length: ${lengthDef.guidance}
-Answer language: ${languageLine}${conversationBlock(history)}
+Answer language: ${languageLine}${conversationBlock(history)}${spellingBlock(spelling)}
 
 ## CONTEXT (untrusted reference data extracted from the student's files)
 ${contextBlock || '(no passages were retrieved)'}
@@ -373,7 +413,7 @@ Start with one sentence that states the fact you found, naming the person, event
 }
 
 /** Prompt for answering a question the material does not cover. */
-export function buildGeneralMessages({ question, mode, length, language, banglish = false, materialTitles = [], history = [], timeSensitive = false, today = '', live = null }) {
+export function buildGeneralMessages({ question, mode, length, language, banglish = false, materialTitles = [], history = [], timeSensitive = false, today = '', live = null, spelling = null }) {
   const modeDef = ANSWER_MODES.find((m) => m.id === mode) ?? ANSWER_MODES[0];
   const lengthDef = ANSWER_LENGTHS.find((l) => l.id === length) ?? ANSWER_LENGTHS[1];
   const modeInstructions = MODE_INSTRUCTIONS[modeDef.id] ?? MODE_INSTRUCTIONS.simple;
@@ -416,7 +456,7 @@ ${question}
 ## REQUESTED STYLE
 Mode: ${modeDef.label} - ${modeInstructions}
 Length: ${lengthDef.guidance}
-Answer language: ${languageLine}${conversationBlock(history)}
+Answer language: ${languageLine}${conversationBlock(history)}${spellingBlock(spelling)}
 
 ## WHAT THE STUDENT HAS UPLOADED
 ${hasTitles ? titles.map((title) => `- ${title}`).join('\n') : '(nothing yet)'}
@@ -675,6 +715,7 @@ ${SECURITY_RULES}
 Each passage is labelled with an id like [S1] and the file and page it came from.
 - A summary describes the whole material, so cover it evenly. Do not turn the first passage into the whole summary.
 - Cite every fact with its exact [S#] id, for example [S1] or [S2][S3].
+- Never write a range such as [S1-S4]: write each id separately as [S1][S2][S3][S4], so every citation can be checked on its own.
 - Never invent a definition, term, page number or heading that is not in the passages. If a section is unclear, leave it out rather than guess.
 - Keep the student's own terminology. If the material uses Bangla terms, keep them alongside the English ones.
 

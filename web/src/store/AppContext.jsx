@@ -8,17 +8,18 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, getLearnerId, setLearnerId as persistLearnerId, normaliseLearnerId } from '../lib/api.js';
+import { firebaseErrorText } from '../lib/firebaseMessages.js';
 import {
   firebaseCheckVerification,
-  firebaseErrorMessage,
   firebaseRegister,
   firebaseResendVerification,
   firebaseSignIn,
   firebaseSignOut,
   isFirebaseConfigured,
 } from '../lib/firebase.js';
-import { createTranslator, detectLanguage, persistLanguage } from '../lib/i18n.js';
+import { bilingual, createTranslator, detectLanguage, persistLanguage, setActiveLanguage } from '../lib/i18n.js';
 import { applyTheme, getStoredTheme, persistTheme, watchSystemTheme } from '../lib/theme.js';
+import { readSnapshot, saveSnapshot } from '../lib/offline.js';
 
 const AppContext = createContext(null);
 
@@ -68,6 +69,9 @@ export function AppProvider({ children }) {
   const [bootAttempt, setBootAttempt] = useState(0);
   const bootController = useRef(null);
   const [materialsState, setMaterialsState] = useState('loading'); // loading | ready | error
+  // True when the current screen is showing a learner-scoped offline copy.
+  const [offlineData, setOfflineData] = useState(false);
+  const scopeRef = useRef(getLearnerId());
 
   // Appearance and interface language are personal preferences: stored locally
   // and, when signed in, mirrored to the account profile.
@@ -119,6 +123,9 @@ export function AppProvider({ children }) {
     if (signal?.aborted) return;
     setConfig(nextConfig);
     setHealth(nextHealth);
+    // Public configuration holds no learner data, but it is still stored per
+    // profile so switching profiles cannot carry a stale capability list over.
+    saveSnapshot(scopeRef.current, 'config', nextConfig);
     return nextConfig;
   }, []);
 
@@ -142,8 +149,20 @@ export function AppProvider({ children }) {
       setMaterials(data.materials ?? []);
       setMaterialIndex(data.index ?? null);
       setMaterialsState('ready');
+      setOfflineData(false);
+      saveSnapshot(scopeRef.current, 'materials', data);
     } catch (err) {
       if (signal?.aborted || err?.name === 'AbortError') return;
+      const cached = readSnapshot(scopeRef.current, 'materials');
+      if (cached?.data) {
+        // The last successful library stays readable; the shell states clearly
+        // that it is a saved copy and that AI actions need a connection.
+        setMaterials(cached.data.materials ?? []);
+        setMaterialIndex(cached.data.index ?? null);
+        setMaterialsState('ready');
+        setOfflineData(true);
+        return;
+      }
       setMaterialsState('error');
       throw err;
     }
@@ -153,7 +172,7 @@ export function AppProvider({ children }) {
     try {
       await loadMaterials();
     } catch (err) {
-      notify(err?.message ?? 'Could not refresh your library.', 'error');
+      notify(err?.message ?? bilingual('Could not refresh your library.', 'আপনার লাইব্রেরি রিফ্রেশ করা যায়নি।'), 'error');
     }
   }, [loadMaterials, notify]);
 
@@ -187,6 +206,22 @@ export function AppProvider({ children }) {
           if (signal?.aborted) return 'aborted';
           const retryable = isRetryableBootError(err);
           if (!retryable || attempt >= BOOT_RETRY_DELAYS_MS.length) {
+            const scope = scopeRef.current;
+            const cachedConfig = readSnapshot(scope, 'config')?.data;
+            const cachedMaterials = readSnapshot(scope, 'materials')?.data;
+            // An account deployment must still sign in first; exposing a cached
+            // library before identity is known would cross the account boundary.
+            if (cachedConfig && cachedConfig.auth?.mode !== 'required') {
+              setConfig(cachedConfig);
+              setAuth({ state: 'ready', mode: cachedConfig.auth?.mode ?? 'local', user: null, limitations: cachedConfig.auth?.limitations ?? [] });
+              setMaterials(cachedMaterials?.materials ?? []);
+              setMaterialIndex(cachedMaterials?.index ?? null);
+              setMaterialsState(cachedMaterials ? 'ready' : 'error');
+              setOfflineData(true);
+              setBootError(err);
+              setBootState('ready');
+              return 'ready-offline';
+            }
             setBootError(err);
             setBootState('offline');
             return 'offline';
@@ -203,6 +238,9 @@ export function AppProvider({ children }) {
   // Boot (and re-boot when the identity changes: profile in local mode, account
   // in account mode). Materials are loaded inside boot so the order is right.
   const identityKey = auth.user?.id ?? learnerId;
+  useEffect(() => {
+    scopeRef.current = identityKey;
+  }, [identityKey]);
   useEffect(() => {
     const controller = new AbortController();
     boot(controller.signal);
@@ -227,6 +265,9 @@ export function AppProvider({ children }) {
     [config?.auth?.mode, loadMaterials],
   );
 
+  /** True only when the server verifies Firebase tokens AND this build has the web config. */
+  const firebaseActive = config?.auth?.provider === 'firebase' && isFirebaseConfigured;
+
   /**
    * The server decides which provider signs people in. A build that is missing
    * its Firebase web configuration must not silently fall back to the password
@@ -236,7 +277,10 @@ export function AppProvider({ children }) {
   const assertIdentityProvider = useCallback(() => {
     if (config?.auth?.provider === 'firebase' && !isFirebaseConfigured) {
       throw new ApiError(
-        'This deployment signs in with Firebase, but this build is missing its Firebase web configuration. Rebuild the frontend with the VITE_FIREBASE_* values and redeploy.',
+        bilingual(
+          'This deployment signs in with Firebase, but this build is missing its Firebase web configuration. Rebuild the frontend with the VITE_FIREBASE_* values and redeploy.',
+          'এই ডিপ্লয়মেন্ট Firebase দিয়ে সাইন ইন করে, কিন্তু এই বিল্ডে Firebase-এর web config নেই। VITE_FIREBASE_* মান দিয়ে ফ্রন্টএন্ড নতুন করে বিল্ড করে আবার ডিপ্লয় করুন।',
+        ),
         { code: 'firebase_config_missing' },
       );
     }
@@ -245,44 +289,56 @@ export function AppProvider({ children }) {
   const signIn = useCallback(
     async (email, password) => {
       assertIdentityProvider();
-      // Firebase authenticates when it is configured; the server then verifies
-      // the ID token and returns the account it belongs to.
-      if (isFirebaseConfigured) {
+      // Firebase authenticates when the server names it the provider; the
+      // server then verifies the ID token and returns the account it owns.
+      if (firebaseActive) {
         let result;
         try {
           result = await firebaseSignIn(email, password);
         } catch (err) {
-          throw new ApiError(firebaseErrorMessage(err), { code: err?.code ?? 'firebase_error' });
+          throw new ApiError(firebaseErrorText(err, bilingual), { code: err?.code ?? 'firebase_error' });
         }
         if (!result.emailVerified) {
           // firebaseSignIn has already dropped the unverified session.
           throw new ApiError(
-            'Verify your email address before signing in. Check your inbox for the verification link, then resend it if it never arrived.',
+            bilingual(
+              'Verify your email address before signing in. Check your inbox for the verification link, then resend it if it never arrived.',
+              'সাইন ইন করার আগে ইমেইল ঠিকানা যাচাই করুন। ইনবক্সে যাচাইকরণ লিংক দেখুন; না এলে আবার পাঠান।',
+            ),
             { code: 'email_not_verified' },
           );
         }
         const session = await api.session();
+        if (!session?.user) {
+          throw new ApiError(
+            bilingual(
+              'Firebase signed you in, but the LearnSphere server did not accept the session. Try again. If it keeps failing, the backend and the Firebase project may not match.',
+              'Firebase সাইন ইন করেছে, কিন্তু LearnSphere সার্ভার সেশনটি গ্রহণ করেনি। আবার চেষ্টা করুন। বারবার ব্যর্থ হলে ব্যাকএন্ড ও Firebase প্রকল্প মিলছে না।',
+            ),
+            { code: 'session_not_established', status: 401 },
+          );
+        }
         await applySession(session);
-        notify(`Signed in as ${session.user?.email ?? email}.`, 'success');
+        notify(bilingual(`Signed in as ${session.user?.email ?? email}.`, `${session.user?.email ?? email} হিসেবে সাইন ইন হয়েছে।`), 'success');
         return session.user;
       }
       const session = await api.login({ email, password });
       await applySession(session);
-      notify(`Signed in as ${session.user.email}.`, 'success');
+      notify(bilingual(`Signed in as ${session.user.email}.`, `${session.user.email} হিসেবে সাইন ইন হয়েছে।`), 'success');
       return session.user;
     },
-    [applySession, assertIdentityProvider, notify],
+    [applySession, assertIdentityProvider, firebaseActive, notify],
   );
 
   const registerAccount = useCallback(
     async (email, password, displayName) => {
       assertIdentityProvider();
-      if (isFirebaseConfigured) {
+      if (firebaseActive) {
         let result;
         try {
           result = await firebaseRegister(email, password, displayName);
         } catch (err) {
-          throw new ApiError(firebaseErrorMessage(err), { code: err?.code ?? 'firebase_error' });
+          throw new ApiError(firebaseErrorText(err, bilingual), { code: err?.code ?? 'firebase_error' });
         }
         // The account exists from this point on. A verification email that
         // could not be sent is a resend problem, never a failed sign-up:
@@ -290,13 +346,19 @@ export function AppProvider({ children }) {
         // longer succeed.
         if (!result.verificationSent) {
           notify(
-            `Account created, but the verification email could not be sent: ${result.verificationError ?? 'unknown error'}. Use “Resend verification email”.`,
+            bilingual(
+              `Account created, but the verification email could not be sent: ${result.verificationError ?? 'unknown error'}. Use “Resend verification email”.`,
+              `অ্যাকাউন্ট তৈরি হয়েছে, কিন্তু যাচাইকরণ ইমেইল পাঠানো যায়নি: ${result.verificationError ?? 'অজানা ত্রুটি'}। “যাচাইকরণ ইমেইল আবার পাঠান” ব্যবহার করুন।`,
+            ),
             'warning',
             { timeoutMs: 16000 },
           );
         } else {
           notify(
-            `Account created. A verification link was sent to ${email}. Verify it, then sign in.`,
+            bilingual(
+              `Account created. A verification link was sent to ${email}. Verify it, then sign in.`,
+              `অ্যাকাউন্ট তৈরি হয়েছে। ${email} ঠিকানায় যাচাইকরণ লিংক পাঠানো হয়েছে। যাচাই করে সাইন ইন করুন।`,
+            ),
             'success',
             { timeoutMs: 14000 },
           );
@@ -312,10 +374,16 @@ export function AppProvider({ children }) {
       }
       const session = await api.register({ email, password, displayName });
       await applySession(session);
-      notify('Account created. Your library is private to this account.', 'success');
+      notify(
+        bilingual(
+          'Account created. Your library is private to this account.',
+          'অ্যাকাউন্ট তৈরি হয়েছে। আপনার লাইব্রেরি শুধু এই অ্যাকাউন্টের জন্য।',
+        ),
+        'success',
+      );
       return session.user;
     },
-    [applySession, assertIdentityProvider, notify],
+    [applySession, assertIdentityProvider, firebaseActive, notify],
   );
 
   /**
@@ -326,7 +394,7 @@ export function AppProvider({ children }) {
     try {
       return await firebaseResendVerification(email, password);
     } catch (err) {
-      throw new ApiError(firebaseErrorMessage(err), { code: err?.code ?? 'firebase_error' });
+      throw new ApiError(firebaseErrorText(err, bilingual), { code: err?.code ?? 'firebase_error' });
     }
   }, []);
 
@@ -335,19 +403,36 @@ export function AppProvider({ children }) {
     try {
       return await firebaseCheckVerification(email, password);
     } catch (err) {
-      throw new ApiError(firebaseErrorMessage(err), { code: err?.code ?? 'firebase_error' });
+      throw new ApiError(firebaseErrorText(err, bilingual), { code: err?.code ?? 'firebase_error' });
     }
   }, []);
 
   const signOut = useCallback(async () => {
-    if (isFirebaseConfigured) await firebaseSignOut().catch(() => {});
-    await api.logout();
+    // Leave no signed-in state behind in this tab, even when the server cannot
+    // be reached: staying visually signed in after the Firebase session ended
+    // made every later request fail with no way back to the form.
+    if (firebaseActive) await firebaseSignOut().catch(() => {});
+    let serverError = null;
+    try {
+      await api.logout();
+    } catch (err) {
+      serverError = err;
+    }
     setAuth({ state: 'ready', mode: config?.auth?.mode ?? null, user: null, limitations: [] });
     setMaterials([]);
     setMaterialIndex(null);
     setMaterialsState('ready');
-    notify('Signed out. Your data stays in your account.', 'info');
-  }, [config?.auth?.mode, notify]);
+    notify(bilingual('Signed out. Your data stays in your account.', 'সাইন আউট হয়েছে। আপনার ডেটা অ্যাকাউন্টেই আছে।'), 'info');
+    if (serverError) {
+      notify(
+        bilingual(
+          'Signed out on this device, but the server could not be reached to close its copy of the session. Reload before signing in again.',
+          'এই ডিভাইসে সাইন আউট হয়েছে, কিন্তু সার্ভারের সেশনটি বন্ধ করার জন্য সার্ভারে পৌঁছানো যায়নি। আবার সাইন ইন করার আগে পৃষ্ঠা আবার লোড করুন।',
+        ),
+        'warning',
+      );
+    }
+  }, [config?.auth?.mode, firebaseActive, notify]);
 
   const setTheme = useCallback((next) => {
     setThemeState(persistTheme(next));
@@ -361,7 +446,13 @@ export function AppProvider({ children }) {
       // here must not undo the local choice, so it is reported and ignored.
       if (auth.user) {
         api.updateProfile({ language: applied }).catch(() => {
-          notify('Language changed here, but could not be saved to your account.', 'warning');
+          notify(
+            bilingual(
+              'Language changed here, but could not be saved to your account.',
+              'ভাষা এখানে বদলেছে, কিন্তু অ্যাকাউন্টে সংরক্ষণ করা যায়নি।',
+            ),
+            'warning',
+          );
         });
       }
       return applied;
@@ -391,7 +482,10 @@ export function AppProvider({ children }) {
     async (currentPassword, newPassword) => {
       const session = await api.changePassword({ currentPassword, newPassword });
       await applySession(session);
-      notify('Password updated. Other devices were signed out.', 'success');
+      notify(
+        bilingual('Password updated. Other devices were signed out.', 'পাসওয়ার্ড আপডেট হয়েছে। অন্য ডিভাইসগুলো সাইন আউট হয়েছে।'),
+        'success',
+      );
       return session.user;
     },
     [applySession, notify],
@@ -413,12 +507,15 @@ export function AppProvider({ children }) {
     (raw) => {
       const next = persistLearnerId(normaliseLearnerId(raw));
       setLearnerIdState(next);
-      notify(`Now studying as “${next}”.`, 'success');
+      notify(bilingual(`Now studying as “${next}”.`, `এখন “${next}” হিসেবে পড়ছেন।`), 'success');
       return next;
     },
     [notify],
   );
 
+  // Kept in step before children render, so the shared UI kit can show labels in
+  // the active language without reading the provider itself.
+  setActiveLanguage(language);
   const t = useMemo(() => createTranslator(language), [language]);
 
   const value = useMemo(
@@ -450,6 +547,7 @@ export function AppProvider({ children }) {
       bootState,
       bootError,
       bootAttempt,
+      offlineData,
       bootRetryLimit: BOOT_RETRY_LIMIT,
       /**
        * Try again without throwing away anything already in the browser: the
@@ -493,6 +591,7 @@ export function AppProvider({ children }) {
       bootState,
       bootError,
       bootAttempt,
+      offlineData,
       boot,
       toasts,
       notify,

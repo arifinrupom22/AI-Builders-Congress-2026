@@ -1,3 +1,5 @@
+import { getActiveLanguage } from './i18n.js';
+
 /** Presentation-only formatting helpers. No logic about the domain lives here. */
 
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB'];
@@ -22,10 +24,11 @@ export function formatNumber(value) {
 }
 
 export function formatDate(iso, { withTime = true } = {}) {
-  if (!iso) return 'unknown date';
+  const bangla = getActiveLanguage() === 'bn';
+  if (!iso) return bangla ? 'তারিখ অজানা' : 'unknown date';
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return 'unknown date';
-  return date.toLocaleString(undefined, {
+  if (Number.isNaN(date.getTime())) return bangla ? 'তারিখ অজানা' : 'unknown date';
+  return date.toLocaleString(bangla ? 'bn-BD' : undefined, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -40,13 +43,16 @@ export function formatRelative(iso) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
   const diff = Date.now() - date.getTime();
-  if (diff < 60_000) return 'just now';
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} min ago`;
-  if (diff < DAY_MS) return `${Math.floor(diff / 3_600_000)} h ago`;
+  const bangla = getActiveLanguage() === 'bn';
+  if (diff < 60_000) return bangla ? 'এইমাত্র' : 'just now';
+  if (diff < 3_600_000)
+    return bangla ? `${Math.floor(diff / 60_000)} মিনিট আগে` : `${Math.floor(diff / 60_000)} min ago`;
+  if (diff < DAY_MS)
+    return bangla ? `${Math.floor(diff / 3_600_000)} ঘণ্টা আগে` : `${Math.floor(diff / 3_600_000)} h ago`;
   const days = Math.floor(diff / DAY_MS);
-  if (days === 1) return 'yesterday';
-  if (days < 7) return `${days} days ago`;
-  if (days < 31) return `${Math.floor(days / 7)} wk ago`;
+  if (days === 1) return bangla ? 'গতকাল' : 'yesterday';
+  if (days < 7) return bangla ? `${days} দিন আগে` : `${days} days ago`;
+  if (days < 31) return bangla ? `${Math.floor(days / 7)} সপ্তাহ আগে` : `${Math.floor(days / 7)} wk ago`;
   return formatDate(iso, { withTime: false });
 }
 

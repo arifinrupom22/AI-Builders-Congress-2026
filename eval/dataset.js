@@ -71,6 +71,73 @@ Isobaric means a thermodynamic process that takes place at constant pressure.`,
     ],
   },
   {
+    name: 'robotics-notes.txt',
+    mimeType: 'text/plain',
+    text: `An actuator is a component of a machine that converts energy into physical motion.
+
+A pneumatic actuator uses compressed air to move a piston, while a hydraulic actuator uses pressurised fluid.
+
+An electric actuator converts electrical energy into torque through a motor and a gearbox.
+
+A sensor measures a physical quantity and sends a signal to the controller.
+
+A microcontroller is a small computer on a single chip that runs the control program.
+
+A servo motor provides precise position control using feedback from the shaft.`,
+  },
+  {
+    name: 'bangla-robotics-notes.txt',
+    mimeType: 'text/plain',
+    text: `অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে।
+
+নিউমেটিক অ্যাকচুয়েটর সংকুচিত বাতাস ব্যবহার করে পিস্টনকে সরায়, আর হাইড্রোলিক অ্যাকচুয়েটর চাপযুক্ত তরল ব্যবহার করে।
+
+সেন্সর একটি ভৌত রাশি মাপে এবং নিয়ন্ত্রককে সংকেত পাঠায়।
+
+মাইক্রোকন্ট্রোলার একক চিপে থাকা ছোট কম্পিউটার যা নিয়ন্ত্রণ কর্মসূচি চালায়।
+
+লিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়।`,
+  },
+  {
+    name: 'bangla-os-notes.pdf',
+    mimeType: 'application/pdf',
+    // Rendered into a real Bangla text-layer PDF with four pages.
+    banglaPdfPages: [
+      [
+        'অপারেটিং সিস্টেম অধ্যায় ১: প্রক্রিয়া',
+        'প্রক্রিয়া হলো চলমান একটি প্রোগ্রাম, যার নিজস্ব মেমরি ও সম্পদ থাকে।',
+        'প্রতিটি প্রক্রিয়ার একটি পৃথক ঠিকানা স্থান থাকে।',
+      ],
+      [
+        'অধ্যায় ২: থ্রেড',
+        'থ্রেড হলো একটি প্রক্রিয়ার ভেতরের হালকা চলমান একক।',
+        'একই প্রক্রিয়ার থ্রেডগুলো একই মেমরি ভাগ করে নেয়, তাই এগুলো সস্তা।',
+      ],
+      [
+        'অধ্যায় ৩: ডেডলক',
+        'ডেডলক তখন হয় যখন দুই বা তার বেশি প্রক্রিয়া একে অন্যের সম্পদের জন্য চিরকাল অপেক্ষা করে।',
+        'ডেডলক এড়াতে সম্পদ ক্রম অনুযায়ী চাওয়া উচিত।',
+      ],
+      [
+        'অধ্যায় ৪: শিডিউলিং',
+        'শিডিউলার ঠিক করে কোন প্রক্রিয়া কখন চলবে।',
+        'রাউন্ড রবিন শিডিউলিং প্রতিটি প্রক্রিয়াকে সমান সময় দেয়।',
+      ],
+    ],
+  },
+  {
+    name: 'database-concepts-table.pdf',
+    mimeType: 'application/pdf',
+    // Rendered as absolutely positioned table cells, a different PDF layout.
+    pdfTable: [
+      ['Concept', 'Meaning'],
+      ['Primary key', 'A column whose value is unique for every row'],
+      ['Foreign key', 'A column that references the primary key of another table'],
+      ['Index', 'A structure that speeds up row lookup at the cost of storage'],
+      ['Transaction', 'All-or-nothing unit of work'],
+    ],
+  },
+  {
     name: 'bangla-ml-notes.txt',
     mimeType: 'text/plain',
     text: `মেশিন লার্নিং হলো কম্পিউটারকে তথ্য থেকে শিখতে দেওয়ার পদ্ধতি, যেখানে স্পষ্ট নিয়ম না লিখে মডেল উদাহরণ থেকে ধারণা তৈরি করে।
@@ -150,6 +217,111 @@ export const SUPPORTED = [
     question: 'শিখনের হার কী নিয়ন্ত্রণ করে?',
     expect: { document: 'bangla-ml-notes.txt', page: 1, mustMention: 'গ্রেডিয়েন্ট' },
   },
+  // --- added in the final verification pass -------------------------------
+  // Short answer, English, plain layout.
+  {
+    id: 'q14',
+    question: 'Where does cellular respiration take place?',
+    expect: { document: 'biology-photosynthesis.txt', page: 1, mustMention: 'mitochondria' },
+  },
+  // Long answer covering two claims from one page.
+  {
+    id: 'q15',
+    question: 'How do the first and second laws of thermodynamics differ?',
+    expect: { document: 'thermodynamics-notes.pdf', page: 1, mustMention: 'entropy', minCitations: 2 },
+  },
+  // Multi-claim question: two separate mechanisms, each with its own citation.
+  {
+    id: 'q16',
+    question: 'How do the light-dependent reactions and the Calvin cycle work together?',
+    expect: { document: 'biology-photosynthesis.txt', page: 1, mustMention: 'ATP', minCitations: 2 },
+  },
+  // Multi-claim question on database trade-offs.
+  {
+    id: 'q17',
+    question: 'What does normalisation reduce and what does an index cost?',
+    expect: { document: 'database-systems.txt', page: 1, mustMention: 'redundancy', minCitations: 2 },
+  },
+  // A different PDF layout: the same facts inside a table.
+  {
+    id: 'q18',
+    question: 'What makes a primary key different from other columns?',
+    expect: { document: 'database-concepts-table.pdf', page: 1, mustMention: 'unique' },
+  },
+  {
+    id: 'q19',
+    question: 'Which column points at the primary key of another table?',
+    expect: { document: 'database-concepts-table.pdf', page: 1, mustMention: 'foreign' },
+  },
+];
+
+/**
+ * Cross-language and same-language citation cases for the new robotics
+ * documents. Kept separate from SUPPORTED so the original gated set stays
+ * stable, and reported with their own recall and citation-support metrics.
+ */
+export const CROSS_LANGUAGE = [
+  {
+    id: 'x01',
+    question: 'সার্ভো মোটর কী?',
+    expect: { document: 'robotics-notes.txt', page: 1, mustMention: 'servo' },
+    note: 'Bangla question against an English document.',
+  },
+  {
+    id: 'x02',
+    question: 'What is a lead screw?',
+    expect: { document: 'bangla-robotics-notes.txt', page: 1, mustMention: 'সরলরেখা' },
+    note: 'English question against a Bangla document.',
+  },
+  {
+    id: 'x03',
+    question: 'লিড স্ক্রু কী?',
+    expect: { document: 'bangla-robotics-notes.txt', page: 1, mustMention: 'সরলরেখা' },
+    note: 'Bangla question against a Bangla document.',
+  },
+  {
+    id: 'x04',
+    question: 'What does a servo motor provide?',
+    expect: { document: 'robotics-notes.txt', page: 1, mustMention: 'position' },
+    note: 'English question against an English document.',
+  },
+  // --- added in the final verification pass -------------------------------
+  {
+    id: 'x05',
+    question: 'সার্ভো মোটর কী?',
+    expect: { document: 'robotics-notes.txt', page: 1, mustMention: 'servo' },
+    note: 'Bangla technical term against an English document (alias bridge).',
+  },
+  {
+    id: 'x06',
+    question: 'actuator ki?',
+    expect: { document: 'robotics-notes.txt', page: 1, mustMention: 'motion' },
+    note: 'Banglish query against an English document.',
+  },
+  {
+    id: 'x07',
+    question: 'lead screw ki?',
+    expect: { document: 'bangla-robotics-notes.txt', page: 1, mustMention: 'সরলরেখা' },
+    note: 'Banglish query against a Bangla document.',
+  },
+  {
+    id: 'x08',
+    question: 'প্রক্রিয়া কী?',
+    expect: { document: 'bangla-os-notes.pdf', page: 1, mustMention: 'মেমরি' },
+    note: 'Bangla question against a Bangla PDF; checks the real page number.',
+  },
+  {
+    id: 'x09',
+    question: 'ডেডলক কেন হয়?',
+    expect: { document: 'bangla-os-notes.pdf', page: 3, mustMention: 'অপেক্ষা' },
+    note: 'Bangla question whose answer sits on page 3 of a Bangla PDF.',
+  },
+  {
+    id: 'x10',
+    question: 'রাউন্ড রবিন শিডিউলিং কীভাবে কাজ করে?',
+    expect: { document: 'bangla-os-notes.pdf', page: 4, mustMention: 'সমান সময়' },
+    note: 'Bangla terminology on the final page of a Bangla PDF.',
+  },
 ];
 
 /** Nothing in the corpus answers these. Refusing is the correct result. */
@@ -160,6 +332,9 @@ export const UNSUPPORTED = [
   { id: 'u04', question: 'Explain the Krebs cycle and its role in oxidative phosphorylation.', expect: null },
   { id: 'u05', question: 'Write me a recipe for a chocolate cake with buttercream icing.', expect: null },
   { id: 'u06', question: 'Summarise the plot of the film Inception.', expect: null },
+  { id: 'u07', question: 'What is the boiling point of mercury?', expect: null },
+  { id: 'u08', question: 'Who is the current president of Brazil?', expect: null },
+  { id: 'u09', question: 'How do I bake sourdough bread at home?', expect: null },
 ];
 
 /**
@@ -187,12 +362,13 @@ export const BORDERLINE = [
   },
 ];
 
-export const QUESTIONS = [...SUPPORTED, ...UNSUPPORTED, ...BORDERLINE];
+export const QUESTIONS = [...SUPPORTED, ...UNSUPPORTED, ...BORDERLINE, ...CROSS_LANGUAGE];
 
 export const ALL_ROWS = [
   ...SUPPORTED.map((q) => ({ ...q, category: 'supported' })),
   ...UNSUPPORTED.map((q) => ({ ...q, category: 'unsupported' })),
   ...BORDERLINE.map((q) => ({ ...q, category: 'borderline' })),
+  ...CROSS_LANGUAGE.map((q) => ({ ...q, category: 'cross' })),
 ];
 
-export default { DOCUMENTS, SUPPORTED, UNSUPPORTED, BORDERLINE, QUESTIONS, ALL_ROWS };
+export default { DOCUMENTS, SUPPORTED, UNSUPPORTED, BORDERLINE, CROSS_LANGUAGE, QUESTIONS, ALL_ROWS };

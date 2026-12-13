@@ -4,11 +4,12 @@
  * The properties that matter: the profile is a count of real recorded activity,
  * accuracy comes only from quiz attempts (never from self-rated flashcards),
  * thin evidence says "not enough practice data yet" instead of guessing, two
- * learners never share evidence, and nothing is ever labelled mastered.
+ * learners never share evidence, and mastery is never inferred from thin evidence.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHarness } from './helpers/harness.js';
+import { GENERAL_TOPIC } from '../src/quiz/topics.js';
 
 const DATABASES = `A relational database is a collection of data organised as tables with rows and columns and related by keys.
 
@@ -79,8 +80,14 @@ test('dna: quiz attempts yield real accuracy per concept, and a practice signal'
   assert.equal(profile.totals.questionsCorrect, 2);
   assert.equal(profile.totals.overallAccuracy, 50);
 
-  const concept = profile.concepts.find((c) => c.concept === 'databases.txt');
-  assert.ok(concept, `expected a databases.txt concept, got ${JSON.stringify(profile.concepts.map((c) => c.concept))}`);
+  // A concept is the section heading the question came from. This document has
+  // no headings, so the general label is used - never the file name.
+  const concept = profile.concepts.find((c) => c.concept === GENERAL_TOPIC);
+  assert.ok(concept, `expected a ${GENERAL_TOPIC} concept, got ${JSON.stringify(profile.concepts.map((c) => c.concept))}`);
+  assert.ok(
+    !profile.concepts.some((c) => /\.(txt|pdf|md|docx)$/i.test(c.concept)),
+    'a file name must never be used as a concept',
+  );
   assert.equal(concept.quiz.quizzes, 1);
   assert.equal(concept.quiz.answered, 4);
   assert.equal(concept.quiz.correct, 2);
@@ -149,8 +156,8 @@ test('dna: flashcard ratings are reported as ratings, never as accuracy', async 
   assert.equal(profile.totals.questionsAnswered, 0);
   assert.equal(profile.totals.overallAccuracy, null, 'there is no quiz accuracy to report');
 
-  const concept = profile.concepts.find((c) => c.concept === 'databases.txt');
-  assert.ok(concept);
+  const concept = profile.concepts.find((c) => c.concept === GENERAL_TOPIC);
+  assert.ok(concept, `expected a ${GENERAL_TOPIC} concept, got ${JSON.stringify(profile.concepts.map((c) => c.concept))}`);
   assert.equal(concept.quiz.accuracy, null, 'self-ratings must never become an accuracy figure');
   assert.equal(concept.quiz.answered, 0);
   assert.equal(concept.flashcards.ratings, 2);

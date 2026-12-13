@@ -17,6 +17,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { JsonCollection } from './jsonCollection.js';
 import AppError from '../errors.js';
+import { repairDisplayName } from '../documents/filename.js';
 
 export const DEFAULT_LEARNER_ID = 'local';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -45,6 +46,12 @@ export function assertSafeId(id, label = 'id') {
   return id;
 }
 
+/** A figure id becomes a filename, so only this shape is accepted. */
+export function assertSafeFigureId(id) {
+  if (!FIGURE_ID_RE.test(String(id ?? ''))) throw AppError.badRequest('Invalid figure id.');
+  return String(id);
+}
+
 export function normaliseLearnerId(raw) {
   if (typeof raw !== 'string') return DEFAULT_LEARNER_ID;
   const trimmed = raw.trim();
@@ -56,6 +63,9 @@ export function sha256(buffer) {
 }
 
 const nowIso = () => new Date().toISOString();
+
+/** Figure ids are `<materialId>-p<page>-fig<n>`; nothing else becomes a path. */
+const FIGURE_ID_RE = /^[A-Za-z0-9_-]{1,140}$/;
 
 /**
  * Re-key the rows `select` picks out to `learnerId`.
@@ -88,11 +98,17 @@ function isUniqueViolation(err) {
 export async function createStore({ dataDir, logger, adapters = null }) {
   const chunksDir = path.join(dataDir, 'chunks');
   const rawDir = path.join(dataDir, 'raw');
+  // Figure crops live beside the uploads on the local driver. On a deployment
+  // with an ephemeral disk this directory is lost on restart, which is why the
+  // ingestion path refuses to write here unless the driver is durable or the
+  // operator accepted the limitation explicitly. See config.figures.storageMode.
+  const figuresDir = path.join(dataDir, 'figures');
   // A database driver supplies its own collections and blob store; only the
   // local JSON driver needs directories on disk.
   if (!adapters) {
     await fs.mkdir(chunksDir, { recursive: true });
     await fs.mkdir(rawDir, { recursive: true });
+    await fs.mkdir(figuresDir, { recursive: true });
   }
   const collection = (name, defaultValue) =>
     adapters?.collections ? adapters.collections(name) : new JsonCollection(path.join(dataDir, `${name}.json`), defaultValue);
@@ -113,6 +129,10 @@ export async function createStore({ dataDir, logger, adapters = null }) {
   // is deleted as soon as it is used or when the password changes.
   const passwordResets = collection('password-resets', []);
   const plans = collection('study-plans', []);
+  // One learning profile per learner: goals, subjects, exam date, study
+  // preferences and topics the learner marked for revision. It never stores
+  // derived progress; that is always read from attempts and ratings.
+  const profiles = collection('learner-profiles', []);
   /**
    * Accounts from before Firebase sign-in, and the learning data that belongs
    * to them, keyed by verified email. A row holds the data rather than pointing
@@ -121,6 +141,12 @@ export async function createStore({ dataDir, logger, adapters = null }) {
    * not available for a custom update. See `recoverLegacyAccounts`.
    */
   const legacyHolds = collection('legacy-hold', []);
+  /**
+   * One record per extracted figure. The image bytes are a blob, never part of
+   * this record: a JSONB row must not carry an image. Learner-scoped like
+   * every other collection.
+   */
+  const figures = collection('figures', []);
 
   // ---- passages ------------------------------------------------------------
   // Passages and uploaded originals are the only large blobs in the system. A
@@ -139,17 +165,63 @@ export async function createStore({ dataDir, logger, adapters = null }) {
   }
 
   async function readPassages(materialId) {
-    if (blobs) return blobs.readPassages(materialId);
-    try {
-      return JSON.parse(await fs.readFile(chunkFile(materialId), 'utf8'));
-    } catch {
-      return [];
+    let passages;
+    if (blobs) {
+      passages = await blobs.readPassages(materialId);
+    } else {
+      try {
+        passages = JSON.parse(await fs.readFile(chunkFile(materialId), 'utf8'));
+      } catch {
+        return [];
+      }
     }
+    if (!Array.isArray(passages)) return [];
+    // A passage written before the multipart filename fix carries the mangled
+    // name in every citation. The name is repaired on read, so old documents
+    // show their real name without rewriting (or losing) a single record.
+    return passages.map((passage) =>
+      typeof passage?.documentName === 'string'
+        ? { ...passage, documentName: repairDisplayName(passage.documentName) }
+        : passage,
+    );
   }
 
   async function deletePassages(materialId) {
     if (blobs) return blobs.deletePassages(materialId);
     await fs.rm(chunkFile(materialId), { force: true });
+  }
+
+  /**
+   * Add vectors to existing passages without rewriting their text.
+   *
+   * Lazy backfill must never delete and re-insert a passage set: on Supabase
+   * that is a visible empty window and a crash mid-write loses the document's
+   * text. The local file is re-read and written atomically; the database updates
+   * only the rows that gained a vector. A passage that already has a vector is
+   * left alone.
+   *
+   * @param {string} materialId
+   * @param {{passageId:string, position:number, passage:object}[]} entries
+   */
+  async function savePassageVectors(materialId, entries) {
+    if (!Array.isArray(entries) || entries.length === 0) return;
+    if (blobs?.savePassageVectors) return blobs.savePassageVectors(materialId, entries);
+
+    const current = await readPassages(materialId);
+    const wanted = new Map(entries.map((entry) => [entry.passageId, entry.passage?.embedding]));
+    let changed = false;
+    for (const passage of current) {
+      const vector = wanted.get(passage?.id);
+      if (Array.isArray(vector) && vector.length > 0) {
+        passage.embedding = vector;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    const file = chunkFile(materialId);
+    const tmp = `${file}.${process.pid}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(current), 'utf8');
+    await fs.rename(tmp, file);
   }
 
   // ---- raw uploads ---------------------------------------------------------
@@ -175,10 +247,71 @@ export async function createStore({ dataDir, logger, adapters = null }) {
     await fs.rm(rawPath(materialId, ext), { force: true });
   }
 
+  // ---- figure crops --------------------------------------------------------
+  // A crop is not the original file, so it gets its own blob key. Reusing the
+  // raw key would make the citation route and cleanup logic guess at shapes.
+  const FIGURE_EXT = { 'image/png': '.png', 'image/jpeg': '.jpg' };
+
+  function figurePath(materialId, figureId, mimeType = 'image/png') {
+    const ext = FIGURE_EXT[mimeType] ?? '.png';
+    return path.join(figuresDir, assertSafeId(materialId, 'material id'), `${assertSafeFigureId(figureId)}${ext}`);
+  }
+
+  async function saveFigure(materialId, figureId, buffer, mimeType = 'image/png') {
+    assertSafeId(materialId, 'material id');
+    assertSafeFigureId(figureId);
+    if (blobs?.saveFigure) return blobs.saveFigure(materialId, figureId, buffer, mimeType);
+    const file = figurePath(materialId, figureId, mimeType);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, buffer);
+    return file;
+  }
+
+  async function readFigure(materialId, figureId, mimeType = 'image/png') {
+    assertSafeId(materialId, 'material id');
+    assertSafeFigureId(figureId);
+    if (blobs?.readFigure) return blobs.readFigure(materialId, figureId, mimeType);
+    return fs.readFile(figurePath(materialId, figureId, mimeType));
+  }
+
+  async function deleteFigure(materialId, figureId) {
+    if (blobs?.deleteFigure) return blobs.deleteFigure(materialId, figureId);
+    await Promise.all(
+      Object.values(FIGURE_EXT).map((ext) =>
+        fs
+          .rm(path.join(figuresDir, assertSafeId(materialId, 'material id'), `${assertSafeFigureId(figureId)}${ext}`), {
+            force: true,
+          })
+          .catch(() => {}),
+      ),
+    );
+  }
+
+  /** Remove every figure row and crop of one material, for this learner only. */
+  async function deleteFiguresForMaterial(materialId, learnerId) {
+    let owned = [];
+    await figures.update((list) => {
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        if (list[i].materialId === materialId && list[i].learnerId === learnerId) {
+          owned.push(list[i]);
+          list.splice(i, 1);
+        }
+      }
+    });
+    if (blobs?.deleteFiguresForMaterial && owned.length > 0) {
+      await blobs.deleteFiguresForMaterial(materialId).catch(() => {});
+    } else {
+      await Promise.all(owned.map((figure) => deleteFigure(materialId, figure.id).catch(() => {})));
+    }
+    return owned.length;
+  }
+
   // ---- materials -----------------------------------------------------------
   const publicMaterial = (m) => ({
     id: m.id,
-    name: m.name,
+    // Repaired on read, so a name stored before the UTF-8 fix is shown and
+    // cited correctly until the repair script rewrites it.
+    name: repairDisplayName(m.name),
     sizeBytes: m.sizeBytes,
     kind: m.kind,
     // The extension is what the library UI groups files by; sending it avoids
@@ -193,6 +326,16 @@ export async function createStore({ dataDir, logger, adapters = null }) {
     pageCount: m.pageCount ?? 0,
     passageCount: m.passageCount ?? 0,
     charCount: m.charCount ?? 0,
+    // Document intelligence: whether OCR read the file, how many tables were
+    // extracted, and on which pages images were detected. Counts and page
+    // numbers only; no generated image description is stored.
+    ocr: m.ocr ?? null,
+    tables: m.tables ?? { count: 0, pages: [] },
+    images: m.images ?? { count: 0, pages: [] },
+    // Extracted figures: counts, pages and how their bytes are stored. The
+    // records themselves live in their own collection and are listed by
+    // GET /api/materials/:id/figures.
+    figures: m.figures ?? null,
     sha256: m.sha256,
     createdAt: m.createdAt,
     updatedAt: m.updatedAt,
@@ -219,6 +362,44 @@ export async function createStore({ dataDir, logger, adapters = null }) {
     passwordResets,
     plans,
     legacyHolds,
+    figures,
+    // What kind of storage figure crops get on this driver. `durable` is true
+    // only when a blob adapter backs it, so a restart cannot lose a picture.
+    figureStorage: adapters?.blobs ? { mode: 'object', durable: true } : { mode: 'disk', durable: false },
+
+    /** Persist figure records (one per extracted figure). */
+    async saveFigureRecords(records) {
+      if (!Array.isArray(records) || records.length === 0) return 0;
+      await figures.update((list) => {
+        for (const record of records) {
+          const index = list.findIndex((row) => row.id === record.id);
+          if (index === -1) list.push(record);
+          else list[index] = { ...list[index], ...record };
+        }
+      });
+      return records.length;
+    },
+
+    async listFigures(materialId, learnerId) {
+      const all = await figures.read();
+      return all
+        .filter((row) => row.materialId === materialId && row.learnerId === learnerId)
+        .sort((a, b) => a.pageNumber - b.pageNumber || a.figureNumber - b.figureNumber);
+    },
+
+    async getFigure(materialId, figureId, learnerId) {
+      if (!FIGURE_ID_RE.test(String(figureId ?? ''))) return null;
+      const all = await figures.read();
+      return (
+        all.find((row) => row.id === figureId && row.materialId === materialId && row.learnerId === learnerId) ??
+        null
+      );
+    },
+
+    saveFigure,
+    readFigure,
+    deleteFigure,
+    deleteFiguresForMaterial,
 
     // --- accounts -----------------------------------------------------------
     /** Internal record, including the password hash. Never send this out. */
@@ -573,7 +754,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
      * row id. Password hashes are removed before a record ever leaves here.
      */
     async collectLearnerData(learnerId) {
-      const [mats, sess, quizRows, attemptRows, deckRows, reviewRows, visualRows, pathRows, planRows] =
+      const [mats, sess, quizRows, attemptRows, deckRows, reviewRows, visualRows, pathRows, planRows, profileRows, figureRows] =
         await Promise.all([
           materials.read(),
           sessions.read(),
@@ -584,6 +765,8 @@ export async function createStore({ dataDir, logger, adapters = null }) {
           visuals.read(),
           paths.read(),
           plans.read(),
+          profiles.read(),
+          figures.read(),
         ]);
       const mine = (rows) => rows.filter((row) => row.learnerId === learnerId);
       const ownedMaterials = mine(mats);
@@ -602,8 +785,10 @@ export async function createStore({ dataDir, logger, adapters = null }) {
         flashcardDecks: mine(deckRows),
         flashcardReviews: mine(reviewRows),
         visuals: mine(visualRows),
+        figures: mine(figureRows),
         learningPaths: mine(pathRows),
         studyPlans: mine(planRows),
+        learningProfile: mine(profileRows)[0] ?? null,
       };
     },
 
@@ -613,6 +798,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
       for (const material of owned) {
         await deletePassages(material.id);
         await deleteRaw(material.id, material.ext);
+        await deleteFiguresForMaterial(material.id, learnerId);
       }
       const removed = {};
       const purge = async (collection, key) => {
@@ -634,8 +820,10 @@ export async function createStore({ dataDir, logger, adapters = null }) {
       await purge(decks, 'decks');
       await purge(reviews, 'reviews');
       await purge(visuals, 'visuals');
+      await purge(figures, 'figures');
       await purge(paths, 'paths');
       await purge(plans, 'plans');
+      await purge(profiles, 'profiles');
       return removed;
     },
 
@@ -716,6 +904,28 @@ export async function createStore({ dataDir, logger, adapters = null }) {
       return removed;
     },
 
+    // --- learning profile ---------------------------------------------------
+    async getLearningProfile(learnerId) {
+      const all = await profiles.read();
+      return all.find((profile) => profile.learnerId === learnerId) ?? null;
+    },
+
+    /** Create or replace the single profile row for this learner. */
+    async saveLearningProfile(profile) {
+      let saved = null;
+      await profiles.update((list) => {
+        const index = list.findIndex((entry) => entry.learnerId === profile.learnerId);
+        if (index === -1) {
+          list.push(profile);
+          saved = profile;
+        } else {
+          list[index] = { ...list[index], ...profile, updatedAt: nowIso() };
+          saved = list[index];
+        }
+      });
+      return saved;
+    },
+
     // --- materials ----------------------------------------------------------
     async listMaterials(learnerId) {
       const all = await materials.read();
@@ -730,6 +940,51 @@ export async function createStore({ dataDir, logger, adapters = null }) {
       const all = await materials.read();
       const found = all.find((m) => m.id === id && m.learnerId === learnerId);
       return found ? publicMaterial(found) : null;
+    },
+
+    /**
+     * Maintenance only: every material record across all learners.
+     * Used by scripts/repair-filenames.mjs; no route calls it.
+     */
+    async listAllMaterialsForRepair() {
+      return (await materials.read()).map((m) => ({ ...m }));
+    },
+
+    /**
+     * Maintenance only: a copy of every record in one collection, across all
+     * learners. Used by the repair script's dry run.
+     */
+    async readCollectionForRepair(collectionName) {
+      const collection = { materials, sessions, quizzes, attempts, decks, visuals, paths, plans, profiles }[
+        collectionName
+      ];
+      if (!collection) throw new Error(`Unknown collection "${collectionName}".`);
+      return (await collection.read()).map((record) => structuredClone(record));
+    },
+
+    /**
+     * Maintenance only: rewrite records of one collection with `mutator`.
+     *
+     * The mutator edits a copy and returns true when it changed something. A
+     * record is only ever replaced by its repaired copy - nothing is removed,
+     * and an unchanged record is not touched at all.
+     */
+    async rewriteCollectionForRepair(collectionName, mutator) {
+      const collection = { materials, sessions, quizzes, attempts, decks, visuals, paths, plans, profiles }[
+        collectionName
+      ];
+      if (!collection) throw new Error(`Unknown collection "${collectionName}".`);
+      let changed = 0;
+      await collection.update((list) => {
+        for (let i = 0; i < list.length; i += 1) {
+          const draft = structuredClone(list[i]);
+          if (mutator(draft) === true) {
+            list[i] = draft;
+            changed += 1;
+          }
+        }
+      });
+      return changed;
     },
 
     async countMaterials(learnerId) {
@@ -834,11 +1089,12 @@ export async function createStore({ dataDir, logger, adapters = null }) {
         const idx = list.findIndex((m) => m.id === id && m.learnerId === learnerId);
         if (idx !== -1) list.splice(idx, 1);
       });
-      await Promise.all([deletePassages(id), deleteRaw(id, record.ext)]);
+      await Promise.all([deletePassages(id), deleteRaw(id, record.ext), deleteFiguresForMaterial(id, learnerId)]);
       return true;
     },
 
     savePassages,
+    savePassageVectors,
     readPassages,
     saveRaw,
     readRaw,
@@ -1153,6 +1409,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
         users,
         authSessions,
         plans,
+        figures,
       ]) {
         await collection.update((data) => {
           if (Array.isArray(data)) data.length = 0;
@@ -1163,8 +1420,10 @@ export async function createStore({ dataDir, logger, adapters = null }) {
       });
       await fs.rm(chunksDir, { recursive: true, force: true });
       await fs.rm(rawDir, { recursive: true, force: true });
+      await fs.rm(figuresDir, { recursive: true, force: true });
       await fs.mkdir(chunksDir, { recursive: true });
       await fs.mkdir(rawDir, { recursive: true });
+      await fs.mkdir(figuresDir, { recursive: true });
     },
 
     async stats(learnerId) {

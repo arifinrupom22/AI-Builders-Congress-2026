@@ -18,12 +18,20 @@
 import { DOCUMENTS, ALL_ROWS } from './dataset.js';
 import { ingestMaterial } from '../server/src/documents/ingest.js';
 import { makePdf } from '../scripts/lib/minimal-pdf.mjs';
+import { makeBanglaPdf } from '../scripts/lib/bangla-pdf.mjs';
+import { makeTablePdf } from '../scripts/lib/layout-pdf.mjs';
 
 function buildBuffers() {
   return DOCUMENTS.map((doc) => ({
     name: doc.name,
     mimeType: doc.mimeType,
-    buffer: doc.pdfPages ? makePdf(doc.pdfPages) : Buffer.from(doc.text, 'utf8'),
+    buffer: doc.pdfPages
+      ? makePdf(doc.pdfPages)
+      : doc.banglaPdfPages
+        ? makeBanglaPdf(doc.banglaPdfPages)
+        : doc.pdfTable
+          ? makeTablePdf(doc.pdfTable)
+          : Buffer.from(doc.text, 'utf8'),
   }));
 }
 
@@ -86,6 +94,7 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
       supported: item.category === 'supported',
       expectedDocument: expected?.document ?? null,
       expectedPage: expected?.page ?? null,
+      expectedMinCitations: expected?.minCitations ?? null,
       retrievedDocuments,
       retrievalHit: expected ? retrievedDocuments.includes(expected.document) : null,
       kind: answer.kind,
@@ -123,6 +132,7 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
   const supportedRows = rows.filter((r) => r.category === 'supported');
   const unsupportedRows = rows.filter((r) => r.category === 'unsupported');
   const borderlineRows = rows.filter((r) => r.category === 'borderline');
+  const crossRows = rows.filter((r) => r.category === 'cross');
   const pageRows = supportedRows.filter((r) => r.expectedPage !== null);
 
   const rate = (numerator, denominator) => (denominator === 0 ? null : Number((numerator / denominator).toFixed(4)));
@@ -143,6 +153,31 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
     refusalRate: rate(unsupportedRows.filter((r) => r.kind === 'insufficient_material').length, unsupportedRows.length),
     falseAnswerRate: rate(unsupportedRows.filter((r) => r.kind === 'grounded').length, unsupportedRows.length),
     answeredFromMaterialRate: rate(supportedRows.filter((r) => r.kind === 'grounded').length, supportedRows.length),
+    // Share of cited answers whose citations both resolve and point at the
+    // document that actually answers the question.
+    citationSupportPrecision: rate(
+      supportedRows.filter((r) => r.citationsResolve && r.citedExpectedDocument).length,
+      supportedRows.filter((r) => r.citationCount > 0).length,
+    ),
+    // English/Bangla and cross-language cases on the new robotics documents.
+    crossLanguage: {
+      questions: crossRows.length,
+      retrievalRecall: rate(crossRows.filter((r) => r.retrievalHit).length, crossRows.length),
+      documentAccuracy: rate(crossRows.filter((r) => r.citedExpectedDocument).length, crossRows.length),
+      citationSupportPrecision: rate(
+        crossRows.filter((r) => r.citationsResolve && r.citedExpectedDocument).length,
+        crossRows.filter((r) => r.citationCount > 0).length,
+      ),
+      answered: crossRows.filter((r) => r.kind === 'grounded').length,
+    },
+    // Multi-claim questions: more than one distinct fact, so the answer must
+    // carry more than one citation. Reported, and checked per case below.
+    multiClaim: {
+      cases: supportedRows.filter((r) => r.expectedMinCitations).length,
+      satisfied: supportedRows.filter(
+        (r) => r.expectedMinCitations && r.citationCount >= r.expectedMinCitations && r.citedExpectedDocument,
+      ).length,
+    },
     // Borderline questions are reported but never used as a pass/fail gate: the
     // honest position is that a paraphrase may reasonably be answered or
     // refused, so there is no correct target rate to assert.
@@ -178,6 +213,11 @@ export function toMarkdown(report, { title = 'LearnSphere AI - retrieval and gro
     `| False answer rate | **${pct(m.falseAnswerRate)}** | Unsupported questions that were answered anyway. Lower is better. |`,
     `| Content mention rate | ${pct(m.contentMentionRate)} | The expected key phrase appears in the answer. |`,
     `| Answered from material | ${pct(m.answeredFromMaterialRate)} | Supported questions that produced a grounded answer. |`,
+    `| Citation support precision | **${pct(m.citationSupportPrecision)}** | Cited answers in which every citation resolves and points at the document that answers the question. |`,
+    '',
+    `Cross-language set: **${m.crossLanguage.questions}** question(s) - retrieval recall ${pct(m.crossLanguage.retrievalRecall)}, document accuracy ${pct(m.crossLanguage.documentAccuracy)}, citation support precision ${pct(m.crossLanguage.citationSupportPrecision)}.`,
+    '',
+    `Multi-claim questions: **${m.multiClaim.cases}** case(s) - ${m.multiClaim.satisfied} answered with at least two citations to the right document. These are reported, not gated.`,
     '',
     `Borderline (paraphrased) questions: **${m.borderlineQuestions}** total - ${m.borderlineAnswered} answered, ${m.borderlineRefused} refused. Either behaviour is acceptable for these; they are shown for transparency and are not used as a pass mark.`,
     '',

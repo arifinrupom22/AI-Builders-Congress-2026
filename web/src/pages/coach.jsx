@@ -23,9 +23,9 @@ import {
 import { formatNumber, formatPercent, formatRelative, pluralise, truncate } from '../lib/format.js';
 
 const MODE_LABELS = {
-  baseline: 'Baseline',
-  adaptive: 'Adaptive',
-  'no-material': 'Waiting for material',
+  baseline: { en: 'Baseline', bn: 'বেসলাইন' },
+  adaptive: { en: 'Adaptive', bn: 'অভিযোজিত' },
+  'no-material': { en: 'Waiting for material', bn: 'উপকরণের অপেক্ষায়' },
 };
 
 const STEP_ICONS = {
@@ -36,33 +36,47 @@ const STEP_ICONS = {
 };
 
 const STEP_ACTION_LABELS = {
-  practice: 'Open quiz',
-  material: 'Open document',
-  review: 'Open queue',
-  plan: 'Open study plan',
+  practice: { en: 'Open quiz', bn: 'কুইজ খুলুন' },
+  material: { en: 'Open document', bn: 'নথি খুলুন' },
+  review: { en: 'Open queue', bn: 'পুনরালোচনা খুলুন' },
+  plan: { en: 'Open study plan', bn: 'পড়ার পরিকল্পনা খুলুন' },
 };
 
-function EvidenceChips({ evidence }) {
+function EvidenceChips({ evidence, bn }) {
   if (!evidence) return null;
   const chips = [];
   if (evidence.answersOnConcept > 0) {
     chips.push(
-      `${evidence.correctOnConcept} of ${evidence.answersOnConcept} quiz answers correct${
-        evidence.accuracy !== null ? ` (${formatPercent(evidence.accuracy)})` : ''
-      }`,
+      bn
+        ? `${evidence.answersOnConcept}টির মধ্যে ${evidence.correctOnConcept}টি কুইজ উত্তর সঠিক${
+            evidence.accuracy !== null ? ` (${formatPercent(evidence.accuracy)})` : ''
+          }`
+        : `${evidence.correctOnConcept} of ${evidence.answersOnConcept} quiz answers correct${
+            evidence.accuracy !== null ? ` (${formatPercent(evidence.accuracy)})` : ''
+          }`,
     );
   } else {
-    chips.push('No quiz answers on this concept');
+    chips.push(bn ? 'এই ধারণায় কোনো কুইজ উত্তর নেই' : 'No quiz answers on this concept');
   }
   chips.push(
     evidence.ratingsOnConcept > 0
-      ? `${evidence.ratingsOnConcept} flashcard rating${pluralise(evidence.ratingsOnConcept, '', 's')}${
-          evidence.weakRatingsOnConcept > 0 ? ` · ${evidence.weakRatingsOnConcept} Again/Hard` : ''
-        }`
-      : 'No flashcard ratings on this concept',
+      ? bn
+        ? `${evidence.ratingsOnConcept}টি ফ্ল্যাশকার্ড রেটিং${
+            evidence.weakRatingsOnConcept > 0 ? ` · ${evidence.weakRatingsOnConcept}টি আবার/কঠিন` : ''
+          }`
+        : `${evidence.ratingsOnConcept} flashcard rating${pluralise(evidence.ratingsOnConcept, '', 's')}${
+            evidence.weakRatingsOnConcept > 0 ? ` · ${evidence.weakRatingsOnConcept} Again/Hard` : ''
+          }`
+      : bn
+        ? 'এই ধারণায় কোনো ফ্ল্যাশকার্ড রেটিং নেই'
+        : 'No flashcard ratings on this concept',
   );
   if (evidence.lastPractisedAt) {
-    chips.push(`Last practised ${formatRelative(evidence.lastPractisedAt)}`);
+    chips.push(
+      bn
+        ? `সর্বশেষ অনুশীলন ${formatRelative(evidence.lastPractisedAt)}`
+        : `Last practised ${formatRelative(evidence.lastPractisedAt)}`,
+    );
   }
   return (
     <ul className="coach-chips">
@@ -76,7 +90,8 @@ function EvidenceChips({ evidence }) {
 }
 
 export default function CoachPage() {
-  const { learnerId } = useApp();
+  const { learnerId, language } = useApp();
+  const bn = language === 'bn';
   const [plan, setPlan] = useState(null);
   const [state, setState] = useState('loading');
   const [error, setError] = useState(null);
@@ -105,8 +120,8 @@ export default function CoachPage() {
   if (state === 'loading') {
     return (
       <div className="page">
-        <Card title="Adaptive Exam Coach">
-          <LoadingPanel label="Reading your practice record" rows={4} />
+        <Card title={bn ? 'অভিযোজিত পরীক্ষা কোচ' : 'Adaptive Exam Coach'}>
+          <LoadingPanel label={bn ? 'আপনার অনুশীলনের রেকর্ড পড়ছি' : 'Reading your practice record'} rows={4} />
         </Card>
       </div>
     );
@@ -115,7 +130,11 @@ export default function CoachPage() {
   if (state === 'error') {
     return (
       <div className="page">
-        <ErrorPanel error={error} onRetry={() => load()} title="Could not load your coaching plan" />
+        <ErrorPanel
+          error={error}
+          onRetry={() => load()}
+          title={bn ? 'আপনার কোচিং পরিকল্পনা লোড করা যায়নি' : 'Could not load your coaching plan'}
+        />
       </div>
     );
   }
@@ -128,42 +147,54 @@ export default function CoachPage() {
   return (
     <div className="page">
       <Card
-        title="Adaptive Exam Coach"
-        subtitle="Your next practice, chosen from quiz answers and flashcard ratings that are already recorded — with the reason shown."
-        actions={<Badge tone={plan.mode === 'adaptive' ? 'accent' : 'neutral'}>{MODE_LABELS[plan.mode] ?? plan.mode}</Badge>}
+        title={bn ? 'অভিযোজিত পরীক্ষা কোচ' : 'Adaptive Exam Coach'}
+        subtitle={
+          bn
+            ? 'আপনার পরবর্তী অনুশীলন, ইতিমধ্যে সংরক্ষিত কুইজ উত্তর ও ফ্ল্যাশকার্ড রেটিং থেকে বেছে নেওয়া — কারণসহ।'
+            : 'Your next practice, chosen from quiz answers and flashcard ratings that are already recorded — with the reason shown.'
+        }
+        actions={
+          <Badge tone={plan.mode === 'adaptive' ? 'accent' : 'neutral'}>
+            {MODE_LABELS[plan.mode] ? (bn ? MODE_LABELS[plan.mode].bn : MODE_LABELS[plan.mode].en) : plan.mode}
+          </Badge>
+        }
       >
         <div className="coach-summary">
           <StatTile
-            label="Quizzes attempted"
+            label={bn ? 'চেষ্টা করা কুইজ' : 'Quizzes attempted'}
             value={formatNumber(totals.quizzesAttempted ?? 0)}
-            hint="Recorded attempts only"
+            hint={bn ? 'শুধু সংরক্ষিত চেষ্টা' : 'Recorded attempts only'}
             icon="quiz"
           />
           <StatTile
-            label="Questions answered"
+            label={bn ? 'উত্তর দেওয়া প্রশ্ন' : 'Questions answered'}
             value={formatNumber(totals.questionsAnswered ?? 0)}
             hint={
               totals.overallAccuracy == null
-                ? 'No answers recorded'
-                : `${formatPercent(totals.overallAccuracy)} correct overall`
+                ? bn
+                  ? 'কোনো উত্তর সংরক্ষিত নেই'
+                  : 'No answers recorded'
+                : bn
+                  ? `সামগ্রিকভাবে ${formatPercent(totals.overallAccuracy)} সঠিক`
+                  : `${formatPercent(totals.overallAccuracy)} correct overall`
             }
             icon="target"
           />
           <StatTile
-            label="Flashcard ratings"
+            label={bn ? 'ফ্ল্যাশকার্ড রেটিং' : 'Flashcard ratings'}
             value={formatNumber(totals.ratings ?? 0)}
-            hint="Your own self-assessment"
+            hint={bn ? 'আপনার নিজের মূল্যায়ন' : 'Your own self-assessment'}
             icon="cards"
           />
           <StatTile
-            label="Concepts with evidence"
+            label={bn ? 'প্রমাণসহ ধারণা' : 'Concepts with evidence'}
             value={formatNumber(totals.conceptsPractised ?? 0)}
-            hint="Each appears in Learning DNA"
+            hint={bn ? 'প্রতিটি লার্নিং ডিএনএ-তে আছে' : 'Each appears in Learning DNA'}
             icon="dna"
           />
         </div>
 
-        <Alert tone="info" title="What the coach is">
+        <Alert tone="info" title={bn ? 'কোচ কী' : 'What the coach is'}>
           <p>{plan.disclaimer}</p>
         </Alert>
       </Card>
@@ -171,22 +202,26 @@ export default function CoachPage() {
       {plan.mode === 'no-material' ? (
         <EmptyState
           icon="library"
-          title="Nothing to coach you from yet"
-          description="The coach chooses practice from your own uploaded material. Upload a document and it can start you with a baseline quiz."
+          title={bn ? 'এখনো কোচিং করার মতো কিছু নেই' : 'Nothing to coach you from yet'}
+          description={
+            bn
+              ? 'কোচ আপনার নিজের আপলোড করা উপকরণ থেকেই অনুশীলন বেছে নেয়। একটি নথি আপলোড করুন, সে বেসলাইন কুইজ দিয়ে শুরু করতে পারবে।'
+              : 'The coach chooses practice from your own uploaded material. Upload a document and it can start you with a baseline quiz.'
+          }
           action={
             <a className="ls-btn ls-btn--primary ls-btn--md" href="#/materials">
               <Icon name="upload" size={17} />
-              <span>Add study material</span>
+              <span>{bn ? 'উপকরণ যোগ করুন' : 'Add study material'}</span>
             </a>
           }
         />
       ) : recommendation ? (
         <Card
-          title="Your next practice"
-          subtitle="The coach's choice for this session, with the evidence behind it."
+          title={bn ? 'আপনার পরবর্তী অনুশীলন' : 'Your next practice'}
+          subtitle={bn ? 'এই সেশনের জন্য কোচের পছন্দ, পেছনের প্রমাণসহ।' : "The coach's choice for this session, with the evidence behind it."}
           actions={
             <Badge tone={recommendation.baseline ? 'neutral' : 'accent'} icon={recommendation.baseline ? 'shield' : 'compass'}>
-              {recommendation.baseline ? 'Baseline' : 'Adaptive'}
+              {recommendation.baseline ? (bn ? 'বেসলাইন' : 'Baseline') : bn ? 'অভিযোজিত' : 'Adaptive'}
             </Badge>
           }
         >
@@ -201,19 +236,19 @@ export default function CoachPage() {
             </div>
 
             <p className="coach-reco__why">
-              <strong>Why this:</strong> {recommendation.reason}
+              <strong>{bn ? 'কেন এটি:' : 'Why this:'}</strong> {recommendation.reason}
             </p>
 
-            <EvidenceChips evidence={recommendation.evidence} />
+            <EvidenceChips evidence={recommendation.evidence} bn={bn} />
 
             <div className="row-actions">
               <a className="ls-btn ls-btn--primary ls-btn--md" href={`#${recommendation.href}`}>
                 <Icon name="quiz" size={17} />
-                <span>Start this quiz</span>
+                <span>{bn ? 'এই কুইজ শুরু করুন' : 'Start this quiz'}</span>
               </a>
               <a className="ls-btn ls-btn--secondary ls-btn--md" href="#/dna">
                 <Icon name="dna" size={17} />
-                <span>See the evidence profile</span>
+                <span>{bn ? 'প্রমাণের প্রোফাইল দেখুন' : 'See the evidence profile'}</span>
               </a>
             </div>
 
@@ -229,8 +264,12 @@ export default function CoachPage() {
 
       {steps.length > 0 ? (
         <Card
-          title="Next steps"
-          subtitle="A short plan from your recorded practice, your unpractised documents and the existing review queue."
+          title={bn ? 'পরবর্তী ধাপ' : 'Next steps'}
+          subtitle={
+            bn
+              ? 'আপনার সংরক্ষিত অনুশীলন, অনুশীলন না করা নথি ও বিদ্যমান পুনরালোচনা সারি থেকে একটি ছোট পরিকল্পনা।'
+              : 'A short plan from your recorded practice, your unpractised documents and the existing review queue.'
+          }
         >
           <ol className="coach-steps">
             {steps.map((step) => (
@@ -244,40 +283,50 @@ export default function CoachPage() {
                   {step.meta ? <span className="coach-step__meta">{step.meta}</span> : null}
                 </div>
                 <a className="coach-step__action" href={`#${step.href}`}>
-                  {STEP_ACTION_LABELS[step.kind] ?? 'Open'} <Icon name="chevronRight" size={14} />
+                  {STEP_ACTION_LABELS[step.kind] ? (bn ? STEP_ACTION_LABELS[step.kind].bn : STEP_ACTION_LABELS[step.kind].en) : bn ? 'খুলুন' : 'Open'}{' '}
+                  <Icon name="chevronRight" size={14} />
                 </a>
               </li>
             ))}
           </ol>
           <p className="muted-xs coach-note">
-            The review step links to the existing “Due for review” queue. The coach does not create, move, or duplicate
-            any review date.
+            {bn
+              ? 'পুনরালোচনা ধাপটি বিদ্যমান “পুনরালোচনার জন্য” সারিতে যায়। কোচ কোনো পুনরালোচনার তারিখ তৈরি, সরায় বা নকল করে না।'
+              : 'The review step links to the existing “Due for review” queue. The coach does not create, move, or duplicate any review date.'}
           </p>
         </Card>
       ) : null}
 
       <Card
-        title="Recent practice"
-        subtitle="The scores you actually recorded. Nothing here is a predicted score."
+        title={bn ? 'সাম্প্রতিক অনুশীলন' : 'Recent practice'}
+        subtitle={
+          bn
+            ? 'আপনি যে ফলাফল সত্যিই সংরক্ষণ করেছেন। এখানে কিছুই অনুমিত স্কোর নয়।'
+            : 'The scores you actually recorded. Nothing here is a predicted score.'
+        }
         actions={
           plan.retest ? (
             <a className="ls-btn ls-btn--secondary ls-btn--sm" href={`#${plan.retest.href}`}>
               <Icon name="refresh" size={15} />
-              <span>Retest</span>
+              <span>{bn ? 'আবার পরীক্ষা' : 'Retest'}</span>
             </a>
           ) : null
         }
       >
         {recentAttempts.length === 0 ? (
           <p className="muted">
-            No quiz attempts are recorded yet. Your first quiz becomes the baseline the coach works from.
+            {bn
+              ? 'এখনো কোনো কুইজের চেষ্টা সংরক্ষিত নেই। আপনার প্রথম কুইজই হবে কোচের বেসলাইন।'
+              : 'No quiz attempts are recorded yet. Your first quiz becomes the baseline the coach works from.'}
           </p>
         ) : (
           <ul className="coach-attempts">
             {recentAttempts.map((attempt) => (
               <li key={`${attempt.quizId}-${attempt.createdAt}`} className="coach-attempt">
                 <div className="coach-attempt__main">
-                  <span className="coach-attempt__title">{truncate(attempt.title ?? 'Practice quiz', 70)}</span>
+                  <span className="coach-attempt__title">
+                    {truncate(attempt.title ?? (bn ? 'অনুশীলন কুইজ' : 'Practice quiz'), 70)}
+                  </span>
                   <span className="coach-attempt__meta">
                     {attempt.topic ? `${truncate(attempt.topic, 50)} · ` : ''}
                     {formatRelative(attempt.createdAt)}
@@ -286,7 +335,9 @@ export default function CoachPage() {
                 <div className="coach-attempt__score">
                   <span className="coach-attempt__percent">{formatPercent(attempt.percent)}</span>
                   <span className="coach-attempt__count">
-                    {attempt.correctCount} of {attempt.total} correct
+                    {bn
+                      ? `${attempt.total}টির মধ্যে ${attempt.correctCount}টি সঠিক`
+                      : `${attempt.correctCount} of ${attempt.total} correct`}
                   </span>
                 </div>
               </li>
@@ -294,8 +345,9 @@ export default function CoachPage() {
           </ul>
         )}
         <p className="muted-xs coach-note">
-          Score changes between attempts are just that — different scores on different question sets. The coach makes no
-          claim about learning gain or mastery from them.
+          {bn
+            ? 'পর পর দুটি চেষ্টার স্কোরের পার্থক্য মানে শুধু আলাদা প্রশ্নে আলাদা স্কোর। কোচ এ থেকে শেখার অর্জন বা দক্ষতার দাবি করে না।'
+            : 'Score changes between attempts are just that — different scores on different question sets. The coach makes no claim about learning gain or mastery from them.'}
         </p>
       </Card>
     </div>

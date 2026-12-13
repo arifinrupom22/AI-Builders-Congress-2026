@@ -29,6 +29,7 @@ import { progressRouter } from './routes/progress.js';
 import { dnaRouter } from './routes/dna.js';
 import { coachRouter } from './routes/coach.js';
 import { plannerRouter } from './routes/planner.js';
+import { learningRouter } from './routes/learning.js';
 import { accountRouter } from './routes/account.js';
 import { teachbackRouter } from './routes/teachback.js';
 import { illustrationsRouter } from './routes/illustrations.js';
@@ -41,8 +42,12 @@ const SPA_CSP = [
   // The two font hosts are the faces named in web/index.html; without them the
   // stylesheet is parsed but every font request is refused.
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "img-src 'self' data:",
+  // Protected pictures and document pages are fetched with the session header
+  // and shown from a blob: object URL, which this policy must allow.
+  "img-src 'self' data: blob:",
   "font-src 'self' https://fonts.gstatic.com",
+  // The citation viewer shows the stored original (a PDF) from a blob: URL.
+  "frame-src 'self' blob:",
   // Firebase Authentication and Supabase are the only cross-origin calls the
   // app itself makes. Anything else (a provider key, an arbitrary host) stays
   // blocked.
@@ -68,7 +73,10 @@ export function createApp({
   dnaService,
   coachService,
   plannerService,
+  learningService,
   teachbackService,
+  embedder = null,
+  ocr = null,
   illustrationService = null,
   startedAt = Date.now(),
 }) {
@@ -134,11 +142,12 @@ export function createApp({
   app.use('/api/visuals', visualsRouter({ store, visualsService }));
   app.use('/api/learning-path/generate', expensiveIpLimit, expensiveLimit);
   app.use('/api/learning-path', learningPathRouter({ store, learningPathService }));
-  app.use('/api/materials', materialsRouter({ store, retrieval, config, logger, uploadMiddleware }));
+  app.use('/api/materials', materialsRouter({ store, retrieval, config, logger, uploadMiddleware, embedder, ocr }));
   app.use('/api/progress', progressRouter({ progressService }));
   app.use('/api/dna', dnaRouter({ dnaService }));
   app.use('/api/coach', coachRouter({ coachService }));
   app.use('/api/plan', plannerRouter({ plannerService }));
+  app.use('/api/learning', learningRouter({ learningService }));
   app.use('/api/account', accountRouter({ store, authService, config }));
   app.use('/api/teachback', expensiveIpLimit, expensiveLimit, teachbackRouter({ teachbackService }));
   if (illustrationService) {

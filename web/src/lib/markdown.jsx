@@ -11,6 +11,7 @@
  * [S1] citation chips.
  */
 import { useMemo } from 'react';
+import { bilingual } from './i18n.js';
 
 const INLINE_PATTERN =
   '(\\*\\*[^*]+\\*\\*|`[^`]+`|\\*[^*\\n]+\\*|_[^_\\n]+_|\\[[^\\]]+\\]\\([^)\\s]+\\)|\\[[SW]\\d+\\])';
@@ -72,7 +73,10 @@ function InlineText({ text, citations, onCitation, idPrefix }) {
               className="cite-chip"
               onClick={() => onCitation?.(citation)}
               title={`${citation.documentName} — page ${citation.pageNumber}`}
-              aria-label={`Source ${citationId}: ${citation.documentName} page ${citation.pageNumber}`}
+              aria-label={bilingual(
+                `Source ${citationId}: ${citation.documentName} page ${citation.pageNumber}`,
+                `উৎস ${citationId}: ${citation.documentName}, পৃষ্ঠা ${citation.pageNumber}`,
+              )}
             >
               {citationId}
             </button>,

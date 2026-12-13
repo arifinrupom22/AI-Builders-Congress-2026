@@ -18,6 +18,16 @@ function showFatal(message) {
     </div>`;
 }
 
+// The service worker caches only public shell files. Private API responses stay
+// in learner-scoped storage managed by the app, never in Cache Storage.
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch((error) => {
+      console.warn('LearnSphere AI: offline shell is unavailable', error);
+    });
+  });
+}
+
 if (!container) {
   console.error('LearnSphere AI: #root is missing from index.html');
 } else {

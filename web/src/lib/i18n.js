@@ -49,7 +49,7 @@ const en = {
   'shell.openNav': 'Open navigation',
   'shell.closeNav': 'Close navigation',
   'shell.footer': 'International AI Builders Congress 2026 · Challenge: AI Teacher · Team NITER_Parallax',
-  'shell.footerNote': 'Answers are citation-verified against your own uploads. LearnSphere AI never measures mastery.',
+  'shell.footerNote': 'Answers are citation-verified against your own uploads. Mastery labels describe recorded practice, not guaranteed knowledge.',
 
   'welcome.eyebrow': 'International AI Builders Congress 2026',
   'welcome.title': 'Study from your own material, with a tutor that cites its sources.',
@@ -69,8 +69,8 @@ const en = {
   'welcome.f3b': 'Map your syllabus to your own files and get a daily schedule you can edit, pause and complete.',
   'welcome.f4t': 'Private by default',
   'welcome.f4b': 'Accounts are protected by server-verified sessions. You can export or delete everything you have uploaded at any time.',
-  'welcome.f5t': 'Ask by voice, in Bangla or English',
-  'welcome.f5b': 'Speak your question and the tutor answers in the same language, then reads the answer back. Voice stays in your browser; no recording is uploaded.',
+  'welcome.f5t': 'Ask by voice, then review your transcript',
+  'welcome.f5b': 'Speech recognition uses one browser language per recording. Auto follows your draft or interface language; mixed Bangla-English may need a retry. LearnSphere sends the transcript, not the audio, though your browser speech service may process audio under its own policy.',
   'welcome.f6t': 'Current answers from live sources',
   'welcome.f6b': 'Questions about today — prices, results, who holds an office — are checked against dated news pages, and every source link is shown under the answer.',
   'welcome.privacy': 'No password, session token or API key is stored in this browser.',
@@ -89,9 +89,9 @@ const en = {
   'auth.email': 'Email',
   'auth.emailHint': 'Used only to sign in. It is not sent to an AI provider.',
   'auth.password': 'Password',
-  'auth.passwordHint': 'At least {min} characters. Stored only as a salted scrypt hash.',
+  'auth.passwordHint': 'At least {min} characters.',
   'auth.displayName': 'Display name',
-  'auth.displayNameHint': 'Optional. Shown in the sidebar instead of your email.',
+  'auth.displayNameHint': 'Required. Shown in the sidebar instead of your email.',
   'auth.showPassword': 'Show password',
   'auth.hidePassword': 'Hide password',
   'auth.signIn': 'Sign in',
@@ -102,7 +102,17 @@ const en = {
   'auth.forgot': 'Forgot your password?',
   'auth.emailInvalid': 'Enter a valid email address.',
   'auth.passwordShort': 'Use at least {min} characters.',
+  'auth.passwordRules': 'At least {min} characters. A long phrase you can remember is best.',
   'auth.passwordRequired': 'Enter your password.',
+  'auth.passwordConfirmRequired': 'Type the password again.',
+  'auth.passwordMismatch': 'The passwords do not match.',
+  'auth.confirmPassword': 'Confirm password',
+  'auth.emailRequired': 'Enter your email address.',
+  'auth.nameRequired': 'Enter your name.',
+  'auth.nameLong': 'Use 60 characters or fewer for your name.',
+  'auth.alreadyRegistered': 'Sign in to this account instead',
+  'auth.verifiedTitle': 'Email verified',
+  'auth.verifiedBody': 'Your email address is confirmed. Sign in with your password to continue.',
   'auth.genericError': 'Could not continue. Please try again.',
   'auth.signedInAs': 'Signed in as {email}.',
   'auth.created': 'Account created. Welcome to LearnSphere AI.',
@@ -126,24 +136,15 @@ const en = {
   'auth.verificationSpam': 'If the email does not arrive in a few minutes, check your spam folder.',
 
   'reset.title': 'Reset your password',
-  'reset.lead': 'Enter the email on your account. The answer is the same whether or not an account exists.',
-  'reset.request': 'Send reset token',
-  'reset.requesting': 'Creating token…',
-  'reset.sent': 'If that email has an account, a one-time token has been created. It expires in 30 minutes.',
-  'reset.devTitle': 'Development token',
-  'reset.devBody':
-    'No email provider is configured on this build, so the server returns the token here. In production this is not shown and reset email delivery must be configured.',
-  'reset.token': 'Reset token',
-  'reset.newPassword': 'New password',
-  'reset.confirm': 'Set new password',
-  'reset.confirming': 'Updating…',
-  'reset.done': 'Password updated. Sign in with your new password.',
-  'reset.invalid': 'That token is not valid or has expired. Request a new one.',
+  'reset.lead': 'Enter the email on your account. Firebase sends a secure reset link to that address.',
+  'reset.emailTitle': 'Password reset by email',
+  'reset.emailBody': 'We send a reset link only if that address has an account. The link expires after a short time.',
+  'reset.request': 'Send reset email',
+  'reset.requesting': 'Sending…',
+  'reset.emailSentTitle': 'Reset email sent',
+  'reset.emailSentBody': 'If {email} has an account, a reset link is on its way. Check the inbox and the spam folder.',
+  'reset.unavailable': 'Password reset by email is not available on this deployment.',
   'reset.backToLogin': 'Back to sign in',
-  'reset.needToken': 'Paste the reset token from your email.',
-  'reset.emailConfigured': 'A reset email will be sent if the address has an account.',
-  'reset.notConfigured':
-    'No email delivery is configured on this deployment. Ask the project owner, or use the token shown below in development.',
 
   'onboard.title': 'Set up your study profile',
   'onboard.lead': 'A few details make the plan and practice suggestions useful. Everything here can be changed later in Settings.',
@@ -251,8 +252,9 @@ const bn = {
   'welcome.f3b': 'সিলেবাসকে নিজের ফাইলের সাথে মিলিয়ে প্রতিদিনের সূচি নিন — সম্পাদনা, বিরতি ও সম্পন্ন করা যায়।',
   'welcome.f4t': 'ডিফল্টভাবেই ব্যক্তিগত',
   'welcome.f4b': 'অ্যাকাউন্ট সার্ভার-যাচাইকৃত সেশন দিয়ে সুরক্ষিত। যেকোনো সময় সব ডেটা এক্সপোর্ট বা মুছে ফেলতে পারেন।',
-  'welcome.f5t': 'বাংলা বা ইংরেজিতে মুখে প্রশ্ন করুন',
-  'welcome.f5b': 'মুখে প্রশ্ন করলে শিক্ষক একই ভাষায় উত্তর দেন এবং উত্তরটি পড়ে শোনান। ভয়েস ব্রাউজারেই থাকে, কোনো রেকর্ডিং আপলোড হয় না।',
+
+  'welcome.f5t': 'কণ্ঠে বলুন, পাঠানোর আগে লেখা দেখে নিন',
+  'welcome.f5b': 'প্রতিটি রেকর্ডিংয়ে ব্রাউজার একটিই ভাষা ধরে। স্বয়ংক্রিয় (Auto) আপনার লেখা বা অ্যাপের ভাষা অনুসরণ করে; বাংলা-ইংরেজি মিশ্র হলে আবার বলতে হতে পারে। LearnSphere লেখা পাঠায়, অডিও নয়; তবে ব্রাউজারের স্পিচ সেবা নিজের নীতিতে অডিও প্রক্রিয়া করতে পারে।',
   'welcome.f6t': 'সাম্প্রতিক প্রশ্নের উত্তর লাইভ উৎস থেকে',
   'welcome.f6b': 'আজকের দাম, ফলাফল বা কে কোন পদে — এমন প্রশ্ন তারিখসহ সংবাদ উৎসের সাথে মিলিয়ে দেখা হয়, আর প্রতিটি সোর্স লিংক উত্তরের নিচে থাকে।',
   'welcome.privacy': 'এই ব্রাউজারে কোনো পাসওয়ার্ড, সেশন টোকেন বা এপিআই কী রাখা হয় না।',
@@ -271,9 +273,9 @@ const bn = {
   'auth.email': 'ইমেইল',
   'auth.emailHint': 'শুধু সাইন ইন করতে ব্যবহৃত। এআই প্রোভাইডারের কাছে যায় না।',
   'auth.password': 'পাসওয়ার্ড',
-  'auth.passwordHint': 'কমপক্ষে {min} অক্ষর। শুধু সল্টেড scrypt হ্যাশ হিসেবে সংরক্ষিত।',
+  'auth.passwordHint': 'কমপক্ষে {min} অক্ষর।',
   'auth.displayName': 'প্রদর্শিত নাম',
-  'auth.displayNameHint': 'ঐচ্ছিক। সাইডবারে ইমেইলের বদলে দেখানো হয়।',
+  'auth.displayNameHint': 'আবশ্যক। সাইডবারে ইমেইলের বদলে দেখানো হয়।',
   'auth.showPassword': 'পাসওয়ার্ড দেখুন',
   'auth.hidePassword': 'পাসওয়ার্ড লুকান',
   'auth.signIn': 'সাইন ইন',
@@ -284,7 +286,17 @@ const bn = {
   'auth.forgot': 'পাসওয়ার্ড ভুলে গেছেন?',
   'auth.emailInvalid': 'সঠিক ইমেইল দিন।',
   'auth.passwordShort': 'কমপক্ষে {min} অক্ষর ব্যবহার করুন।',
+  'auth.passwordRules': 'কমপক্ষে {min} অক্ষর। মনে রাখতে পারার মতো একটি লম্বা বাক্যাংশ সবচেয়ে ভালো।',
   'auth.passwordRequired': 'পাসওয়ার্ড দিন।',
+  'auth.passwordConfirmRequired': 'পাসওয়ার্ডটি আবার লিখুন।',
+  'auth.passwordMismatch': 'দুটি পাসওয়ার্ড মিলছে না।',
+  'auth.confirmPassword': 'পাসওয়ার্ড নিশ্চিত করুন',
+  'auth.emailRequired': 'ইমেইল ঠিকানা দিন।',
+  'auth.nameRequired': 'আপনার নাম দিন।',
+  'auth.nameLong': 'নামে ৬০ অক্ষরের বেশি নয়।',
+  'auth.alreadyRegistered': 'বরং এই অ্যাকাউন্টে সাইন ইন করুন',
+  'auth.verifiedTitle': 'ইমেইল যাচাই হয়েছে',
+  'auth.verifiedBody': 'ইমেইল ঠিকানা নিশ্চিত হয়েছে। এগিয়ে যেতে পাসওয়ার্ড দিয়ে সাইন ইন করুন।',
   'auth.genericError': 'এগোনো যায়নি। আবার চেষ্টা করুন।',
   'auth.signedInAs': '{email} হিসেবে সাইন ইন হয়েছে।',
   'auth.created': 'অ্যাকাউন্ট তৈরি হয়েছে। LearnSphere AI-তে স্বাগতম।',
@@ -308,23 +320,15 @@ const bn = {
   'auth.verificationSpam': 'কয়েক মিনিটেও ইমেইল না এলে স্প্যাম ফোল্ডার দেখুন।',
 
   'reset.title': 'পাসওয়ার্ড রিসেট',
-  'reset.lead': 'অ্যাকাউন্টের ইমেইল দিন। অ্যাকাউন্ট থাকুক বা না থাকুক উত্তর একই থাকবে।',
-  'reset.request': 'রিসেট টোকেন তৈরি করুন',
-  'reset.requesting': 'টোকেন তৈরি হচ্ছে…',
-  'reset.sent': 'ঐ ইমেইলে অ্যাকাউন্ট থাকলে একবার ব্যবহারযোগ্য টোকেন তৈরি হয়েছে। এটি ৩০ মিনিটে শেষ হয়।',
-  'reset.devTitle': 'ডেভেলপমেন্ট টোকেন',
-  'reset.devBody':
-    'এই বিল্ডে ইমেইল সেবা নেই, তাই সার্ভার টোকেনটি এখানে দেখায়। প্রোডাকশনে এটি দেখানো হয় না; সেখানে ইমেইল ডেলিভারি কনফিগার করতে হবে।',
-  'reset.token': 'রিসেট টোকেন',
-  'reset.newPassword': 'নতুন পাসওয়ার্ড',
-  'reset.confirm': 'নতুন পাসওয়ার্ড দিন',
-  'reset.confirming': 'আপডেট হচ্ছে…',
-  'reset.done': 'পাসওয়ার্ড আপডেট হয়েছে। নতুন পাসওয়ার্ড দিয়ে সাইন ইন করুন।',
-  'reset.invalid': 'টোকেনটি সঠিক নয় বা সময় শেষ। নতুন একটি নিন।',
+  'reset.lead': 'অ্যাকাউন্টের ইমেইল দিন। Firebase ওই ঠিকানায় একটি নিরাপদ রিসেট লিংক পাঠাবে।',
+  'reset.emailTitle': 'ইমেইলে পাসওয়ার্ড রিসেট',
+  'reset.emailBody': 'ঠিকানায় অ্যাকাউন্ট থাকলে তবেই রিসেট লিংক পাঠানো হয়। লিংকটি অল্প সময়ে শেষ হয়।',
+  'reset.request': 'রিসেট ইমেইল পাঠান',
+  'reset.requesting': 'পাঠানো হচ্ছে…',
+  'reset.emailSentTitle': 'রিসেট ইমেইল পাঠানো হয়েছে',
+  'reset.emailSentBody': '{email} ঠিকানায় অ্যাকাউন্ট থাকলে রিসেট লিংক আসছে। ইনবক্স ও স্প্যাম ফোল্ডার দেখুন।',
+  'reset.unavailable': 'এই ডেপ্লয়মেন্টে ইমেইলে পাসওয়ার্ড রিসেট নেই।',
   'reset.backToLogin': 'সাইন ইনে ফিরুন',
-  'reset.needToken': 'ইমেইলের রিসেট টোকেন পেস্ট করুন।',
-  'reset.emailConfigured': 'অ্যাকাউন্ট থাকলে রিসেট ইমেইল পাঠানো হবে।',
-  'reset.notConfigured': 'এই ডেপ্লয়মেন্টে ইমেইল নেই। প্রকল্পের মালিককে জিজ্ঞাসা করুন, বা নিচের ডেভেলপমেন্ট টোকেন ব্যবহার করুন।',
 
   'onboard.title': 'পড়ার প্রোফাইল সাজান',
   'onboard.lead': 'কয়েকটি তথ্য পরিকল্পনা ও অনুশীলনের পরামর্শ কাজে লাগায়। সবকিছু পরে সেটিংসে বদলানো যায়।',
@@ -411,6 +415,29 @@ export function translate(language, key, params) {
 
 export function createTranslator(language) {
   return (key, params) => translate(language, key, params);
+}
+
+/**
+ * The language the app is currently rendering in.
+ *
+ * Shared components (the UI kit, navigation tables) are used outside the React
+ * provider in a few crash paths, so they read this module value instead of a
+ * hook. AppProvider keeps it in step with the stored choice.
+ */
+let activeLanguage = 'en';
+
+export function setActiveLanguage(language) {
+  activeLanguage = LANGUAGE_IDS.includes(language) ? language : 'en';
+  return activeLanguage;
+}
+
+export function getActiveLanguage() {
+  return activeLanguage;
+}
+
+/** Pick the Bangla text when Bangla is active, otherwise the English text. */
+export function bilingual(english, bangla) {
+  return activeLanguage === 'bn' ? bangla : english;
 }
 
 export { en, bn };

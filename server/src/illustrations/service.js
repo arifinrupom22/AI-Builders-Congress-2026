@@ -281,6 +281,11 @@ export function createIllustrationService({ config, logger, provider = null, fet
       const title = String(page.title ?? '').replace(/^File:/, '');
       const lowerTitle = title.toLowerCase();
       const matching = wanted.filter((term) => lowerTitle.includes(term)).length;
+      // A search hit is not a match. Wikimedia returns loosely related pages, so
+      // a picture whose title contains none of the question's topic words is
+      // rejected here. Without this gate an unrelated place or object was shown
+      // as an explanation of a technical concept.
+      if (matching === 0) continue;
       let score = matching * 2;
       // A title about the asked topic and little else is a better match than one
       // about a narrow variant ("C4 photosynthesis…" for a question on
@@ -300,6 +305,9 @@ export function createIllustrationService({ config, logger, provider = null, fet
     }
     if (scored.length === 0) return null;
     scored.sort((a, b) => b.score - a.score);
+    // A weak match (one incidental word, several unrelated words) is not good
+    // enough to show as a reference for this answer.
+    if (scored[0].score < 2) return null;
     return scored[0];
   }
 

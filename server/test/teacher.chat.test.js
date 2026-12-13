@@ -71,7 +71,7 @@ function stubRetrieval() {
   };
 }
 
-function makeTeacher({ withProvider = true } = {}) {
+function makeTeacher({ withProvider = true, retrieval = stubRetrieval() } = {}) {
   const calls = [];
   const provider = {
     id: 'stub',
@@ -86,7 +86,7 @@ function makeTeacher({ withProvider = true } = {}) {
     },
   };
   const teacher = createTeacher({
-    retrieval: stubRetrieval(),
+    retrieval,
     provider: withProvider ? provider : null,
     config: { retrieval: { contextChars: 6000 } },
     logger: { info() {}, warn() {}, debug() {} },
@@ -156,6 +156,46 @@ test('a study question is never mistaken for small talk', () => {
   assert.equal(detectSmallTalk(''), null);
 });
 
+test('document scope does not silently use general knowledge when retrieval has no evidence', async () => {
+  const { teacher, calls } = makeTeacher();
+  const result = await teacher.answer({
+    learnerId: 'local',
+    question: 'What is a hash table?',
+    scope: 'material',
+  });
+
+  assert.equal(result.kind, 'insufficient_material');
+  assert.equal(result.scope, 'material');
+  assert.deepEqual(result.citations, []);
+  assert.equal(calls.length, 0, 'material scope must not call the general-knowledge model');
+});
+
+test('all-material scope with an empty library does not silently switch to general knowledge', async () => {
+  const retrieval = stubRetrieval();
+  retrieval.search = async () => ({
+    results: [],
+    queryTerms: ['photosynthesis'],
+    unknownTerms: ['photosynthesis'],
+    knownTerms: 0,
+    vocabularyOk: false,
+    reason: 'too_many_unknown_terms',
+    candidates: [],
+    documentsSearched: 0,
+    hasMaterials: false,
+    searchedMaterialIds: [],
+    minScore: 0.35,
+    topK: 6,
+    supported: false,
+  });
+  const { teacher, calls } = makeTeacher({ retrieval });
+  const result = await teacher.answer({ learnerId: 'local', question: 'What is photosynthesis?', scope: 'material' });
+
+  assert.equal(result.kind, 'no_materials');
+  assert.equal(result.scope, 'material');
+  assert.deepEqual(result.citations, []);
+  assert.equal(calls.length, 0, 'general knowledge must be an explicit scope choice');
+});
+
 test('a greeting gets a live conversational reply with no citations and no warning', async () => {
   const { teacher, calls } = makeTeacher();
   const result = await teacher.answer({ learnerId: 'local', question: 'Hi' });
@@ -215,7 +255,7 @@ test('a greeting never searches the library', async () => {
 });
 
 test('follow-ups are recognised so they continue the previous topic', () => {
-  for (const text of ['aro bolo', 'eta bujhlam na', 'example dao', 'why?', 'explain more', 'aro']) {
+  for (const text of ['aro bolo', 'eta bujhlam na', 'example dao', 'why?', 'explain more', 'aro', 'এই আলোক শক্তি পরে কোথায় লাগে?']) {
     assert.equal(isFollowUp(text), true, `${text} should be a follow-up`);
   }
   for (const text of ['what is photosynthesis', 'algorithm ki', 'explain time complexity with an example']) {
@@ -310,7 +350,7 @@ test('current-affairs questions are recognised as time-sensitive', () => {
 
 test('a time-sensitive answer is labelled as possibly out of date, not stated as current fact', async () => {
   const { teacher } = makeTeacher();
-  const result = await teacher.answer({ learnerId: 'local', question: 'Bangladesh er PM er name ki bolo toh' });
+  const result = await teacher.answer({ learnerId: 'local', question: 'Bangladesh er PM er name ki bolo toh', scope: 'general' });
   assert.equal(result.kind, 'general');
   assert.ok(
     result.warnings.some((warning) => warning.code === 'time_sensitive_unverified'),

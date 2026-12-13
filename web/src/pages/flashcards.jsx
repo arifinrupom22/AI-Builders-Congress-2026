@@ -15,9 +15,11 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api.js';
+import { serverText } from '../lib/serverText.js';
 import { useApp } from '../store/AppContext.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { ScopePicker } from '../components/ScopePicker.jsx';
+import { readSnapshot, saveSnapshot } from '../lib/offline.js';
 import {
   Alert,
   Badge,
@@ -41,6 +43,15 @@ const GRADES = [
 
 const GRADE_TONES = Object.fromEntries(GRADES.map((g) => [g.id, g.tone]));
 
+/** Bangla labels for the four self-assessment grades. */
+const GRADE_BANGLA = {
+  again: { label: 'আবার', hint: 'ভুলে গেছি' },
+  hard: { label: 'কঠিন', hint: 'কষ্ট করে মনে আছে' },
+  good: { label: 'ভালো', hint: 'চেষ্টা করে মনে আছে' },
+  easy: { label: 'সহজ', hint: 'সাথে সাথে মনে ছিল' },
+};
+const gradeText = (grade, bn) => (bn ? GRADE_BANGLA[grade.id] ?? grade : { label: grade.label, hint: grade.hint });
+
 /** Fisher–Yates so each session reorders the deck without changing the server copy. */
 function shuffle(items) {
   const copy = [...items];
@@ -52,6 +63,8 @@ function shuffle(items) {
 }
 
 function GeneratorForm({ limits, materials, onGenerated, busy, setBusy }) {
+  const { language: uiLanguage } = useApp();
+  const bn = uiLanguage === 'bn';
   const [topic, setTopic] = useState('');
   const [count, setCount] = useState(10);
   const [language, setLanguage] = useState('auto');
@@ -76,36 +89,49 @@ function GeneratorForm({ limits, materials, onGenerated, busy, setBusy }) {
   };
 
   return (
-    <Card title="Create a deck" subtitle="Cards are written from your indexed passages only — nothing is invented to fill a gap.">
+    <Card
+      title={bn ? 'ডেক তৈরি করুন' : 'Create a deck'}
+      subtitle={
+        bn
+          ? 'কার্ড কেবল আপনার সূচিবদ্ধ প্যাসেজ থেকে লেখা হয় — শূন্যতা ভরতে কিছু বানানো হয় না।'
+          : 'Cards are written from your indexed passages only — nothing is invented to fill a gap.'
+      }
+    >
       <form className="quiz-form" onSubmit={submit}>
         <div className="quiz-form__row">
-          <Field label="Topic focus" hint="Leave blank to cover the whole selection.">
+          <Field
+            label={bn ? 'বিষয়ের কেন্দ্রবিন্দু' : 'Topic focus'}
+            hint={bn ? 'পুরো নির্বাচন কভার করতে ফাঁকা রাখুন।' : 'Leave blank to cover the whole selection.'}
+          >
             {({ id }) => (
               <input
                 id={id}
                 className="ls-input"
                 type="text"
                 value={topic}
-                placeholder="e.g. normalisation, chapter 2, ACID properties"
+                placeholder={bn ? 'যেমন: নরমালাইজেশন, অধ্যায় ২, ACID' : 'e.g. normalisation, chapter 2, ACID properties'}
                 onChange={(e) => setTopic(e.target.value)}
               />
             )}
           </Field>
-          <Field label="Cards">
+          <Field label={bn ? 'কার্ড সংখ্যা' : 'Cards'}>
             {({ id }) => (
               <select id={id} className="ls-input" value={count} onChange={(e) => setCount(e.target.value)}>
                 {Array.from({ length: maxCards }, (_, i) => i + 1).map((n) => (
                   <option key={n} value={n}>
-                    {n} card{n === 1 ? '' : 's'}
+                    {bn ? `${n}টি কার্ড` : `${n} card${n === 1 ? '' : 's'}`}
                   </option>
                 ))}
               </select>
             )}
           </Field>
-          <Field label="Language" hint="By default cards follow the language your material is written in.">
+          <Field
+            label={bn ? 'ভাষা' : 'Language'}
+            hint={bn ? 'ডিফল্টভাবে কার্ড আপনার উপকরণের ভাষা অনুসরণ করে।' : 'By default cards follow the language your material is written in.'}
+          >
             {({ id }) => (
               <select id={id} className="ls-input" value={language} onChange={(e) => setLanguage(e.target.value)}>
-                <option value="auto">Follow the material</option>
+                <option value="auto">{bn ? 'উপকরণ অনুসরণ করুন' : 'Follow the material'}</option>
                 <option value="en">English</option>
                 <option value="bn">বাংলা (Bangla)</option>
               </select>
@@ -117,10 +143,12 @@ function GeneratorForm({ limits, materials, onGenerated, busy, setBusy }) {
 
         <div className="quiz-form__actions">
           <Button type="submit" icon="sparkles" loading={busy}>
-            Create deck
+            {bn ? 'ডেক তৈরি করুন' : 'Create deck'}
           </Button>
           <span className="muted-xs">
-            If your material cannot support {count} cards, the server builds fewer rather than inventing facts.
+            {bn
+              ? `আপনার উপকরণ ${count}টি কার্ড সমর্থন করতে না পারলে সার্ভার তথ্য বানিয়ে না করে কম কার্ড বানায়।`
+              : `If your material cannot support ${count} cards, the server builds fewer rather than inventing facts.`}
           </span>
         </div>
       </form>
@@ -129,10 +157,12 @@ function GeneratorForm({ limits, materials, onGenerated, busy, setBusy }) {
 }
 
 function GenerationNotices({ meta }) {
+  const { language } = useApp();
+  const bn = language === 'bn';
   return (
     <>
       {meta?.warnings?.length ? (
-        <Alert tone="warning" title="Fewer cards than you asked for">
+        <Alert tone="warning" title={bn ? 'চাওয়ার তুলনায় কম কার্ড' : 'Fewer cards than you asked for'}>
           <ul className="ls-list ls-list--compact">
             {meta.warnings.map((warning, i) => (
               <li key={warning.code ?? i}>{warning.message}</li>
@@ -141,11 +171,14 @@ function GenerationNotices({ meta }) {
         </Alert>
       ) : null}
       {meta?.fallback ? (
-        <Alert tone="warning" title="The AI provider could not be used">
-          <p>{meta.fallback.message} These cards were built locally from your material instead.</p>
+        <Alert tone="warning" title={bn ? 'এআই প্রোভাইডার ব্যবহার করা যায়নি' : 'The AI provider could not be used'}>
+          <p>
+            {meta.fallback.message}{' '}
+            {bn ? 'এই কার্ডগুলো তার বদলে আপনার উপকরণ থেকে স্থানীয়ভাবে তৈরি।' : 'These cards were built locally from your material instead.'}
+          </p>
         </Alert>
       ) : null}
-      {meta?.provenance ? <p className="muted-xs">{meta.provenance}</p> : null}
+      {meta?.provenance ? <p className="muted-xs">{serverText(meta.provenance)}</p> : null}
     </>
   );
 }
@@ -156,6 +189,8 @@ function GenerationNotices({ meta }) {
  * forgot comes round once more before the deck ends.
  */
 function StudySession({ deck, onGraded, onExit, saving }) {
+  const { language } = useApp();
+  const bn = language === 'bn';
   const [queue, setQueue] = useState(() => shuffle(deck.cards).map((card) => card.id));
   const [revealed, setRevealed] = useState(false);
   const [sessionResults, setSessionResults] = useState([]);
@@ -191,14 +226,32 @@ function StudySession({ deck, onGraded, onExit, saving }) {
     const counts = { again: 0, hard: 0, good: 0, easy: 0 };
     for (const result of sessionResults) counts[result.grade] += 1;
     return (
-      <Card title="Session complete" subtitle={`${sessionResults.length} rating${pluralise(sessionResults.length, '', 's')} across ${seen} card${pluralise(seen, '', 's')}`}>
+      <Card
+        title={bn ? 'সেশন শেষ' : 'Session complete'}
+        subtitle={
+          bn
+            ? `${seen}টি কার্ডে ${sessionResults.length}টি রেটিং`
+            : `${sessionResults.length} rating${pluralise(sessionResults.length, '', 's')} across ${seen} card${pluralise(seen, '', 's')}`
+        }
+      >
         <div className="stat-row stat-row--compact">
           {GRADES.map((g) => (
-            <StatTile key={g.id} label={g.label} value={counts[g.id]} tone={g.tone === 'danger' ? 'danger' : g.tone === 'warning' ? 'warning' : g.tone === 'success' ? 'success' : 'default'} />
+            <StatTile
+              key={g.id}
+              label={gradeText(g, bn).label}
+              value={counts[g.id]}
+              tone={g.tone === 'danger' ? 'danger' : g.tone === 'warning' ? 'warning' : g.tone === 'success' ? 'success' : 'default'}
+            />
           ))}
         </div>
         <p className="muted-xs" style={{ marginTop: 'var(--s4)' }}>
-          {saving ? 'Saving your ratings…' : 'Your ratings are saved to this deck. They show what to revisit — LearnSphere AI does not treat them as a measure of ability.'}
+          {saving
+            ? bn
+              ? 'রেটিং সংরক্ষণ হচ্ছে…'
+              : 'Saving your ratings…'
+            : bn
+              ? 'আপনার রেটিং এই ডেকে সংরক্ষিত। এগুলো দেখায় কী আবার দেখতে হবে — LearnSphere AI এগুলোকে দক্ষতার মাপকাঠি মনে করে না।'
+              : 'Your ratings are saved to this deck. They show what to revisit — LearnSphere AI does not treat them as a measure of ability.'}
         </p>
         <div className="row-actions" style={{ marginTop: 'var(--s4)' }}>
           <Button icon="refresh" onClick={() => {
@@ -207,10 +260,10 @@ function StudySession({ deck, onGraded, onExit, saving }) {
             setRevealed(false);
             setDone(false);
           }}>
-            Study again
+            {bn ? 'আবার পড়ুন' : 'Study again'}
           </Button>
           <Button variant="ghost" onClick={onExit}>
-            Back to decks
+            {bn ? 'ডেকে ফিরে যান' : 'Back to decks'}
           </Button>
         </div>
       </Card>
@@ -220,16 +273,23 @@ function StudySession({ deck, onGraded, onExit, saving }) {
   if (!card) return null;
 
   return (
-    <Card title={deck.title} subtitle={`Card ${seen + 1} of ${total} · ${deck.language === 'bn' ? 'বাংলা' : 'English'}`}>
+    <Card
+      title={deck.title}
+      subtitle={
+        bn
+          ? `কার্ড ${seen + 1}/${total} · ${deck.language === 'bn' ? 'বাংলা' : 'English'}`
+          : `Card ${seen + 1} of ${total} · ${deck.language === 'bn' ? 'বাংলা' : 'English'}`
+      }
+    >
       <div className="quiz-progress">
-        <ProgressBar value={seen} max={total} label="Cards reviewed" />
+        <ProgressBar value={seen} max={total} label={bn ? 'দেখা কার্ড' : 'Cards reviewed'} />
         <span className="muted-xs">
-          {seen} of {total} rated
+          {bn ? `${total}টির মধ্যে ${seen}টি রেট করা` : `${seen} of ${total} rated`}
         </span>
       </div>
 
       <div className="flashcard">
-        <p className="flashcard__label">Question</p>
+        <p className="flashcard__label">{bn ? 'প্রশ্ন' : 'Question'}</p>
         <p className="flashcard__question" lang={deck.language === 'bn' ? 'bn' : undefined}>
           {card.question}
         </p>
@@ -237,15 +297,15 @@ function StudySession({ deck, onGraded, onExit, saving }) {
         {revealed ? (
           <>
             <hr className="flashcard__divider" />
-            <p className="flashcard__label flashcard__label--answer">Answer</p>
+            <p className="flashcard__label flashcard__label--answer">{bn ? 'উত্তর' : 'Answer'}</p>
             <p className="flashcard__answer" lang={deck.language === 'bn' ? 'bn' : undefined}>
               {card.answer}
             </p>
             {card.source?.documentName ? (
               <p className="flashcard__source">
                 <Icon name="file" size={14} />
-                from {card.source.documentName}
-                {card.source.pageNumber ? ` · page ${card.source.pageNumber}` : ''}
+                {bn ? 'থেকে' : 'from'} {card.source.documentName}
+                {card.source.pageNumber ? ` · ${bn ? 'পৃষ্ঠা' : 'page'} ${card.source.pageNumber}` : ''}
               </p>
             ) : null}
             <div className="flashcard__grades">
@@ -255,30 +315,40 @@ function StudySession({ deck, onGraded, onExit, saving }) {
                   type="button"
                   className={`grade-btn grade-btn--${g.tone}`}
                   onClick={() => grade(g.id)}
-                  title={g.hint}
+                  title={gradeText(g, bn).hint}
                 >
-                  {g.label}
+                  {gradeText(g, bn).label}
                 </button>
               ))}
             </div>
-            <p className="muted-xs flashcard__grade-hint">How well did you know this? “Again” brings the card back before the deck ends.</p>
+            <p className="muted-xs flashcard__grade-hint">
+              {bn
+                ? 'আপনি এটি কতটা জানতেন? “আবার” দিলে ডেক শেষ হওয়ার আগে কার্ডটি আবার আসবে।'
+                : 'How well did you know this? “Again” brings the card back before the deck ends.'}
+            </p>
           </>
         ) : (
           <div className="flashcard__reveal">
             <Button icon="eye" size="lg" onClick={() => setRevealed(true)}>
-              Show answer
+              {bn ? 'উত্তর দেখুন' : 'Show answer'}
             </Button>
-            <p className="muted-xs">Try to recall it first — that struggle is the point.</p>
+            <p className="muted-xs">
+              {bn ? 'আগে নিজে মনে করার চেষ্টা করুন — এই চেষ্টাটাই আসল।' : 'Try to recall it first — that struggle is the point.'}
+            </p>
           </div>
         )}
       </div>
 
       <div className="quiz-submit">
         <Button variant="ghost" icon="close" onClick={onExit}>
-          End session
+          {bn ? 'সেশন শেষ করুন' : 'End session'}
         </Button>
         {sessionResults.length > 0 ? (
-          <span className="muted-xs">{sessionResults.length} rating{pluralise(sessionResults.length, '', 's')} so far — they are saved when the deck ends.</span>
+          <span className="muted-xs">
+            {bn
+              ? `এখন পর্যন্ত ${sessionResults.length}টি রেটিং — ডেক শেষ হলে সংরক্ষিত হবে।`
+              : `${sessionResults.length} rating${pluralise(sessionResults.length, '', 's')} so far — they are saved when the deck ends.`}
+          </span>
         ) : null}
       </div>
     </Card>
@@ -286,9 +356,12 @@ function StudySession({ deck, onGraded, onExit, saving }) {
 }
 
 export default function FlashcardsPage() {
-  const { materials, config, notify, learnerId } = useApp();
+  const { materials, config, notify, learnerId, auth, language } = useApp();
+  const bn = language === 'bn';
+  const scope = auth?.user?.id ?? learnerId;
   const [decks, setDecks] = useState([]);
   const [decksState, setDecksState] = useState('loading');
+  const [cachedAt, setCachedAt] = useState(null);
   const [activeDeck, setActiveDeck] = useState(null);
   const [meta, setMeta] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -301,14 +374,23 @@ export default function FlashcardsPage() {
       const data = await api.listFlashcardDecks();
       setDecks(data.decks ?? []);
       setDecksState('ready');
+      setCachedAt(null);
+      saveSnapshot(scope, 'flashcards', data);
     } catch {
-      setDecksState('error');
+      const cached = readSnapshot(scope, 'flashcards');
+      if (cached?.data) {
+        setDecks(cached.data.decks ?? []);
+        setDecksState('ready');
+        setCachedAt(cached.savedAt);
+      } else {
+        setDecksState('error');
+      }
     }
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
     loadDecks();
-  }, [loadDecks, learnerId]);
+  }, [loadDecks, learnerId, scope]);
 
   const readyMaterials = materials.filter((m) => m.status === 'ready');
 
@@ -330,12 +412,16 @@ export default function FlashcardsPage() {
       {readyMaterials.length === 0 ? (
         <EmptyState
           icon="library"
-          title="Nothing to make flashcards from yet"
-          description="Decks are built from your indexed passages, so upload a study material first."
+          title={bn ? 'এখনো ফ্ল্যাশকার্ড বানানোর মতো কিছু নেই' : 'Nothing to make flashcards from yet'}
+          description={
+            bn
+              ? 'ডেক আপনার সূচিবদ্ধ প্যাসেজ থেকে তৈরি হয়, তাই আগে একটি পড়ার উপকরণ আপলোড করুন।'
+              : 'Decks are built from your indexed passages, so upload a study material first.'
+          }
           action={
             <a className="ls-btn ls-btn--primary ls-btn--md" href="#/materials">
               <Icon name="upload" size={17} />
-              <span>Add study material</span>
+              <span>{bn ? 'উপকরণ যোগ করুন' : 'Add study material'}</span>
             </a>
           }
         />
@@ -353,16 +439,37 @@ export default function FlashcardsPage() {
             });
             setActiveDeck(payload.deck);
             setError(null);
-            notify(`Deck ready with ${payload.deck.cards.length} card${pluralise(payload.deck.cards.length, '', 's')}.`, 'success');
+            notify(
+              bn
+                ? `${payload.deck.cards.length}টি কার্ডের ডেক তৈরি হয়েছে।`
+                : `Deck ready with ${payload.deck.cards.length} card${pluralise(payload.deck.cards.length, '', 's')}.`,
+              'success',
+            );
             loadDecks();
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
         />
       )}
 
-      {error ? <ErrorPanel error={error} title="Flashcard generation failed" onRetry={() => setError(null)} /> : null}
+      {error ? (
+        <ErrorPanel
+          error={error}
+          title={bn ? 'ফ্ল্যাশকার্ড তৈরি করা যায়নি' : 'Flashcard generation failed'}
+          onRetry={() => setError(null)}
+        />
+      ) : null}
 
       <GenerationNotices meta={meta} />
+
+      {cachedAt ? (
+        <Alert tone="warning" title={bn ? 'সংরক্ষিত অফলাইন ডেক' : 'Saved offline decks'}>
+          <p>
+            {bn
+              ? 'আগে লোড করা ডেকগুলো দেখা ও অনুশীলন করা যাবে। নতুন ডেক তৈরি বা ফলাফল সার্ভারে পাঠাতে ইন্টারনেট লাগবে।'
+              : 'Previously loaded decks can be read and practised. Creating decks or sending results needs a connection.'}
+          </p>
+        </Alert>
+      ) : null}
 
       {activeDeck ? (
         <StudySession
@@ -378,22 +485,34 @@ export default function FlashcardsPage() {
       ) : null}
 
       <Card
-        title="Your decks"
-        subtitle={decks.length ? `${decks.length} deck${pluralise(decks.length, '', 's')} · every answer cites its document and page` : 'No decks yet.'}
+        title={bn ? 'আপনার ডেক' : 'Your decks'}
+        subtitle={
+          decks.length
+            ? bn
+              ? `${decks.length}টি ডেক · প্রতিটি উত্তর তার নথি ও পৃষ্ঠা দেখায়`
+              : `${decks.length} deck${pluralise(decks.length, '', 's')} · every answer cites its document and page`
+            : bn
+              ? 'এখনো কোনো ডেক নেই।'
+              : 'No decks yet.'
+        }
         actions={
           <Button variant="ghost" size="sm" icon="refresh" onClick={loadDecks}>
-            Refresh
+            {bn ? 'রিফ্রেশ' : 'Refresh'}
           </Button>
         }
       >
         {decksState === 'loading' ? (
-          <LoadingPanel label="Loading decks" rows={2} />
+          <LoadingPanel label={bn ? 'ডেক লোড হচ্ছে' : 'Loading decks'} rows={2} />
         ) : decksState === 'error' ? (
-          <Alert tone="warning" title="Could not load your decks">
-            <p>The rest of the page still works.</p>
+          <Alert tone="warning" title={bn ? 'আপনার ডেক লোড করা যায়নি' : 'Could not load your decks'}>
+            <p>{bn ? 'পৃষ্ঠার বাকি অংশ এখনো কাজ করছে।' : 'The rest of the page still works.'}</p>
           </Alert>
         ) : decks.length === 0 ? (
-          <p className="muted">Create a deck above and it will be listed here with your review history.</p>
+          <p className="muted">
+            {bn
+              ? 'উপরে একটি ডেক তৈরি করুন, এটি আপনার রিভিউ ইতিহাসসহ এখানে দেখা যাবে।'
+              : 'Create a deck above and it will be listed here with your review history.'}
+          </p>
         ) : (
           <ul className="row-list">
             {decks.map((deck) => (
@@ -404,18 +523,32 @@ export default function FlashcardsPage() {
                 <div className="row-list__main">
                   <span className="row-list__title">{truncate(deck.title, 70)}</span>
                   <span className="row-list__meta">
-                    {deck.cardCount} card{pluralise(deck.cardCount, '', 's')}
+                    {bn ? `${deck.cardCount}টি কার্ড` : `${deck.cardCount} card${pluralise(deck.cardCount, '', 's')}`}
                     {' · '}
                     {deck.language === 'bn' ? 'বাংলা' : 'English'}
                     {' · '}
-                    {deck.generationMode === 'live' ? 'model-written' : 'built locally'}
-                    {deck.lastReviewedAt ? ` · reviewed ${formatRelative(deck.lastReviewedAt)}` : ' · not reviewed yet'}
+                    {deck.generationMode === 'live'
+                      ? bn
+                        ? 'মডেল লিখিত'
+                        : 'model-written'
+                      : bn
+                        ? 'স্থানীয়ভাবে তৈরি'
+                        : 'built locally'}
+                    {deck.lastReviewedAt
+                      ? bn
+                        ? ` · ${formatRelative(deck.lastReviewedAt)} রিভিউ`
+                        : ` · reviewed ${formatRelative(deck.lastReviewedAt)}`
+                      : bn
+                        ? ' · এখনো রিভিউ হয়নি'
+                        : ' · not reviewed yet'}
                   </span>
                 </div>
                 <div className="row-list__side row-actions">
                   {deck.reviewedCards > 0 ? (
                     <Badge tone="accent" icon="target">
-                      {deck.reviewedCards}/{deck.cardCount} seen
+                      {bn
+                        ? `${deck.cardCount}টির মধ্যে ${deck.reviewedCards}টি দেখা`
+                        : `${deck.reviewedCards}/${deck.cardCount} seen`}
                     </Badge>
                   ) : null}
                   <Button
@@ -433,26 +566,30 @@ export default function FlashcardsPage() {
                       }
                     }}
                   >
-                    Study
+                    {bn ? 'পড়ুন' : 'Study'}
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
                     icon="trash"
-                    aria-label={`Delete deck ${deck.title}`}
+                    aria-label={bn ? `${deck.title} ডেক মুছুন` : `Delete deck ${deck.title}`}
                     onClick={async () => {
-                      const proceed = window.confirm(`Delete “${deck.title}” and its review history? This cannot be undone.`);
+                      const proceed = window.confirm(
+                        bn
+                          ? `“${deck.title}” এবং এর রিভিউ ইতিহাস মুছে ফেলবেন? এটি ফেরানো যাবে না।`
+                          : `Delete “${deck.title}” and its review history? This cannot be undone.`,
+                      );
                       if (!proceed) return;
                       try {
                         await api.deleteFlashcardDeck(deck.id);
-                        notify('Deck deleted.', 'success');
+                        notify(bn ? 'ডেক মুছে ফেলা হয়েছে।' : 'Deck deleted.', 'success');
                         loadDecks();
                       } catch (err) {
                         notify(err.message, 'error');
                       }
                     }}
                   >
-                    Delete
+                    {bn ? 'মুছুন' : 'Delete'}
                   </Button>
                 </div>
               </li>
@@ -463,33 +600,33 @@ export default function FlashcardsPage() {
 
       {decks.length > 0 ? (
         <div className="stat-row">
-          <StatTile label="Decks" value={decks.length} icon="cards" />
+          <StatTile label={bn ? 'ডেক' : 'Decks'} value={decks.length} icon="cards" />
           <StatTile
-            label="Cards"
+            label={bn ? 'কার্ড' : 'Cards'}
             value={decks.reduce((sum, d) => sum + d.cardCount, 0)}
-            hint="Across all decks"
+            hint={bn ? 'সব ডেকে' : 'Across all decks'}
             icon="library"
           />
           <StatTile
-            label="Rated again"
+            label={bn ? 'আবার রেট করা' : 'Rated again'}
             value={decks.reduce((sum, d) => sum + (d.gradeTotals?.again ?? 0), 0)}
-            hint="Cards to revisit first"
+            hint={bn ? 'আগে যেগুলো আবার দেখতে হবে' : 'Cards to revisit first'}
             icon="refresh"
           />
           <StatTile
-            label="Rated easy"
+            label={bn ? 'সহজ রেট করা' : 'Rated easy'}
             value={decks.reduce((sum, d) => sum + (d.gradeTotals?.easy ?? 0), 0)}
-            hint="Cards you know well"
+            hint={bn ? 'যেগুলো ভালো জানেন' : 'Cards you know well'}
             icon="check"
           />
         </div>
       ) : null}
 
-      <Alert tone="info" title="How flashcards stay honest">
+      <Alert tone="info" title={bn ? 'ফ্ল্যাশকার্ড কীভাবে সৎ থাকে' : 'How flashcards stay honest'}>
         <p>
-          Every card's answer is a sentence from your own documents, and each card shows the file and page it came
-          from so you can check it. When your material does not contain enough to build a card, the deck is smaller —
-          and the server says so — rather than padded with invented facts. In local mode no AI model is used at all.
+          {bn
+            ? 'প্রতিটি কার্ডের উত্তর আপনার নিজের নথির একটি বাক্য, এবং কার্ডটি কোন ফাইল ও পৃষ্ঠা থেকে এসেছে তা দেখায় যাতে আপনি যাচাই করতে পারেন। উপকরণে যথেষ্ট তথ্য না থাকলে ডেক ছোট হয় — সার্ভার তা জানায় — বানানো তথ্যে ভরা হয় না। স্থানীয় মোডে কোনো এআই মডেল ব্যবহার হয় না।'
+            : "Every card's answer is a sentence from your own documents, and each card shows the file and page it came from so you can check it. When your material does not contain enough to build a card, the deck is smaller — and the server says so — rather than padded with invented facts. In local mode no AI model is used at all."}
         </p>
       </Alert>
     </div>

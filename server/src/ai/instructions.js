@@ -232,7 +232,7 @@ export function isTimeSensitive(question) {
 }
 
 const FOLLOW_UP_RE =
-  /^(?:(?:ok|okay|hmm|tahole|to|then|and)\s+)?(?:aro|aaro|more|beshi|detail|details|continue|carry on|next|again|abar|explain more|explain again|bujhlam na|bujhi ni|bujhte parlam na|bujte parlam na|bujhlam na|eta|eita|eta bujhao|eita bujhao|why|keno|kivabe|kibhabe|how so|example|examples|udahoron|udaharan|udahoron dao|another example|give (?:an? )?example|tarpor|erpor|pore ki|what next)\b/i;
+  /^(?:(?:ok|okay|hmm|tahole|to|then|and)\s+)?(?:(?:aro|aaro|more|beshi|detail|details|continue|carry on|next|again|abar|explain more|explain again|bujhlam na|bujhi ni|bujhte parlam na|bujte parlam na|bujhlam na|eta|eita|eta bujhao|eita bujhao|why|keno|kivabe|kibhabe|how so|example|examples|udahoron|udaharan|udahoron dao|another example|give (?:an? )?example|tarpor|erpor|pore ki|what next)\b|(?:এই|এটা|এটির|এতে|এর|এগুলো|এসব|ওই|ওটা)(?:\s+[\u0980-\u09FF\w]+){1,6}$)/i;
 
 /**
  * @param {string} question

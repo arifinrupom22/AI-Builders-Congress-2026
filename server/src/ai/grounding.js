@@ -11,7 +11,7 @@
  *     retrieved text. Anything that fails is stripped or flagged, never shown
  *     as a source.
  */
-import { normaliseForSearch } from '../retrieval/tokenize.js';
+import { normaliseForSearch, contentTokens, tokenize } from '../retrieval/tokenize.js';
 
 /** Instruction-like text found inside uploaded documents. */
 export const INJECTION_PATTERNS = [
@@ -94,6 +94,21 @@ const CITATION_RE = /\[S(\d+)\]/g;
  */
 export function normaliseCitationMarkers(answerText) {
   return String(answerText ?? '')
+    // A range such as [S1-S4] or [S1\u2011S4] is what a model writes when it
+    // means "all of these passages". It used to match no single id, so the
+    // sentence kept a raw marker and no source chip was created at all.
+    .replace(
+      /[\[\u3010\uFF3B]\s*[Ss]\s*(\d+)\s*[-\u2010\u2011\u2012\u2013\u2014\u2015\u2212~]\s*(?:[Ss]\s*)?(\d+)\s*[\]\u3011\uFF3D]/g,
+      (match, from, to) => {
+        const a = Number(from);
+        const b = Number(to);
+        const lo = Math.min(a, b);
+        const hi = Math.max(a, b);
+        // A wild range must not expand into thousands of markers.
+        if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi - lo > 40) return match;
+        return Array.from({ length: hi - lo + 1 }, (_, index) => `[S${lo + index}]`).join('');
+      },
+    )
     .replace(/[\u3010\uFF3B\u3014\u27E6]\s*[Ss]\s*(\d+)\s*[\u3011\uFF3D\u3015\u27E7]/g, '[S$1]')
     .replace(/\[\s*[Ss]\s*(\d+)\s*\]/g, '[S$1]');
 }
@@ -172,6 +187,219 @@ export function stripInvalidWebCitations(answerText, results) {
   return cleaned.replace(/[ \t]{2,}/g, ' ');
 }
 
+/** Minimum content words before wording overlap is judged at all. */
+export const SUPPORT_MIN_TOKENS = 3;
+/** Share of a cited sentence's content words that must occur in its passage. */
+export const SUPPORT_MIN_COVERAGE = 0.3;
+
+/**
+ * How much of a sentence's content the cited passage actually contains.
+ *
+ * `[S1]` only proves a passage was retrieved. A sentence about mitochondria,
+ * citing a page about chlorophyll, passes every id check and every numeric
+ * check while saying something the page never says. Sharing at least a third of
+ * its content words with the cited passage separates a paraphrase from a claim
+ * about a different thing. Sentences with fewer than six content words are
+ * skipped: a five-word aside gives too little evidence either way.
+ */
+/** Does this text use Bangla script? */
+export function hasBanglaScript(text) {
+  return (String(text ?? '').match(/[\u0980-\u09FF]/g) ?? []).length >= 2;
+}
+
+/**
+ * Is this a cross-language claim?
+ *
+ * A Bangla sentence citing an English passage (or the other way round) has no
+ * surface words in common by definition, so wording overlap cannot judge it.
+ * Saying "unsupported" would reject every correct cross-language citation, and
+ * saying "supported" would accept every wrong one. The honest result is null:
+ * this check cannot decide, so the claim is flagged as needing model-assisted
+ * verification instead of being silently accepted or rejected.
+ */
+export function isCrossLanguage(sentence, passageText) {
+  return hasBanglaScript(sentence) !== hasBanglaScript(passageText);
+}
+
+export function supportCoverage(sentence, passageText) {
+  const tokens = [...new Set(contentTokens(sentence))];
+  if (tokens.length < SUPPORT_MIN_TOKENS) return null;
+  // Cross-language wording is not comparable; only exact figures can be checked.
+  if (isCrossLanguage(sentence, passageText)) return null;
+  const hay = new Set(tokenize(passageText));
+  return tokens.filter((token) => hay.has(token)).length / tokens.length;
+}
+
+/**
+ * Sentences with one or more verified citation markers.
+ *
+ * `[S#]` proves a passage was retrieved, not that the passage says what the
+ * sentence claims. This function checks the part of a claim that can be checked
+ * without a model: numbers and units. A sentence that cites [S1] but states a
+ * wavelength that S1 never mentions is exactly the failure this catches.
+ *
+ * Only cited sentences are checked, because an uncited claim is a different
+ * problem (handled by the caller's citation retry). Numbers with commas are
+ * compared without commas, and only whole numbers are matched so 100 does not
+ * match inside 1000.
+ *
+ * @returns {{text:string, citations:string[], unsupported:string[]}[]}
+ */
+export function findUnsupportedClaims(answerText, passages) {
+  const byId = new Map((passages ?? []).map((p) => [p.id, p]));
+  const source = normaliseCitationMarkers(answerText);
+  const problems = [];
+
+  for (const rawSentence of source.split(/(?<=[.!?।])\s+|\n+/)) {
+    const sentence = rawSentence.trim();
+    if (!sentence) continue;
+    const citations = [...sentence.matchAll(CITATION_RE)].map((match) => `S${match[1]}`);
+    const valid = citations.filter((id) => byId.has(id));
+    if (valid.length === 0) continue;
+
+    const supporting = valid.map((id) => byId.get(id).text).join('\n');
+    const unsupported = numbersIn(sentence).filter((number) => !hasNumber(supporting, number));
+    const coverage = supportCoverage(sentence, supporting);
+    const unsupportedWording = coverage !== null && coverage < SUPPORT_MIN_COVERAGE;
+    if (unsupported.length > 0 || unsupportedWording) {
+      problems.push({
+        text: sentence,
+        citations: valid,
+        unsupported,
+        reason: unsupported.length > 0 ? 'unsupported_number' : 'unsupported_wording',
+        coverage,
+      });
+    }
+  }
+
+  return problems;
+}
+
+/**
+ * Factual sentences that carry no citation at all.
+ *
+ * An id that exists is not proof: a claim with no marker is not attached to
+ * any source. Each sentence is judged on its own, so one cited sentence does
+ * not make the next uncited one sourced. Headings, labels and questions are
+ * skipped because they assert nothing.
+ *
+ * @returns {{text:string}[]}
+ */
+export function findUncitedClaims(answerText, passages) {
+  const byId = new Map((passages ?? []).map((p) => [p.id, p]));
+  const source = normaliseCitationMarkers(answerText);
+  const problems = [];
+
+  for (const rawLine of source.split(/\n+/)) {
+    const line = rawLine.trim();
+    if (!line || /^#{1,6}\s/.test(line)) continue;
+    // A bold-only label such as **Short answer** is structure, not a claim.
+    if (/^\*\*[^*]+\*\*:?$/.test(line)) continue;
+    for (const rawSentence of line.split(/(?<=[.!?।])\s+/)) {
+      const sentence = rawSentence.trim();
+      if (!sentence) continue;
+      if (/[?\u061F]\s*$/.test(sentence)) continue;
+      // Quoted material and short list markers are not standalone claims.
+      const citations = [...sentence.matchAll(CITATION_RE)].map((match) => `S${match[1]}`);
+      if (citations.some((id) => byId.has(id))) continue;
+      if (contentTokens(sentence).length < SUPPORT_MIN_TOKENS) continue;
+      if (!/[\p{L}\p{M}]/u.test(sentence)) continue;
+      problems.push({ text: sentence });
+    }
+  }
+
+  return problems;
+}
+
+/**
+ * Per-sentence evidence verdicts.
+ *
+ * Distinguishing the three cases is the point: a claim that is supported is
+ * `verified`, a claim whose citation does not support it is `unsupported`, and
+ * a claim that cannot be compared at all (cross-language wording, or a sentence
+ * too short to judge) is `cannot_judge`. A claim with no citation is `uncited`.
+ *
+ * `verified` is never claimed for a cross-language comparison, because surface
+ * wording cannot prove it. That is reported honestly instead.
+ *
+ * @returns {{claims:{text:string,status:string,citations:string[],reasons:string[]}[], counts:{verified:number,unsupported:number,cannotJudge:number,uncited:number}}}
+ */
+export function verifyClaimSupport(answerText, passages) {
+  const byId = new Map((passages ?? []).map((p) => [p.id, p]));
+  const source = normaliseCitationMarkers(answerText);
+  const claims = [];
+
+  for (const rawLine of source.split(/\n+/)) {
+    const line = rawLine.trim();
+    if (!line || /^#{1,6}\s/.test(line)) continue;
+    if (/^\*\*[^*]+\*\*:?$/.test(line)) continue;
+    for (const rawSentence of line.split(/(?<=[.!?।])\s+/)) {
+      const sentence = rawSentence.trim();
+      if (!sentence) continue;
+      if (/[?\u061F]\s*$/.test(sentence)) continue;
+      const citations = [...sentence.matchAll(CITATION_RE)].map((match) => `S${match[1]}`);
+      const valid = citations.filter((id) => byId.has(id));
+      const short = contentTokens(sentence).length < SUPPORT_MIN_TOKENS;
+
+      if (valid.length === 0) {
+        if (short) continue;
+        if (!/[\p{L}\p{M}]/u.test(sentence)) continue;
+        claims.push({ text: sentence, status: 'uncited', citations: [], reasons: ['no_citation'] });
+        continue;
+      }
+
+      const supporting = valid.map((id) => byId.get(id).text).join('\n');
+      const reasons = [];
+      const unsupportedNumbers = numbersIn(sentence).filter((number) => !hasNumber(supporting, number));
+      if (unsupportedNumbers.length > 0) reasons.push('unsupported_number');
+      if (isCrossLanguage(sentence, supporting)) reasons.push('cross_language');
+      const coverage = supportCoverage(sentence, supporting);
+
+      let status;
+      if (reasons.includes('unsupported_number')) status = 'unsupported';
+      else if (reasons.includes('cross_language')) status = 'cannot_judge';
+      else if (coverage === null) status = 'cannot_judge';
+      else if (coverage >= SUPPORT_MIN_COVERAGE) status = 'verified';
+      else {
+        status = 'unsupported';
+        reasons.push('unsupported_wording');
+      }
+
+      claims.push({ text: sentence, status, citations: valid, reasons, coverage });
+    }
+  }
+
+  const counts = { verified: 0, unsupported: 0, cannotJudge: 0, uncited: 0 };
+  for (const claim of claims) {
+    if (claim.status === 'verified') counts.verified += 1;
+    else if (claim.status === 'unsupported') counts.unsupported += 1;
+    else if (claim.status === 'cannot_judge') counts.cannotJudge += 1;
+    else counts.uncited += 1;
+  }
+  return { claims, counts };
+}
+
+/** Every checkable number in a sentence, without citation markers. */
+function numbersIn(text) {
+  const withoutCitations = String(text).replace(CITATION_RE, ' ');
+  const found = withoutCitations.match(/\d[\d,]*(?:\.\d+)?/g) ?? [];
+  const unique = new Set();
+  for (const raw of found) {
+    // A single digit is almost always list numbering ("1.", "2)"). Checking it
+    // against a page produces false accusations, so only real quantities count.
+    if (raw.replace(/[^\d]/g, '').length < 2) continue;
+    unique.add(raw.replace(/,/g, ''));
+  }
+  return [...unique];
+}
+
+/** Does the passage state this number, in any thousands-separator style? */
+function hasNumber(text, number) {
+  const flat = String(text).replace(/(\d),(\d{3})/g, '$1$2');
+  const escaped = number.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\d.])${escaped}(?![\\d])`).test(flat);
+}
+
 const QUOTE_RE = /[""]([^""]{40,400})[""]|"([^"]{40,400})"/g;
 
 /**
@@ -200,4 +428,14 @@ export function clampAnswer(text, maxChars = 12000) {
   return clean.length <= maxChars ? clean : `${clean.slice(0, maxChars)}\n\n_(answer truncated)_`;
 }
 
-export default { preparePassages, validateCitations, stripInvalidCitations, stripInvalidWebCitations, findUnsupportedQuotes, screenPassage };
+export default {
+  preparePassages,
+  validateCitations,
+  stripInvalidCitations,
+  stripInvalidWebCitations,
+  findUnsupportedQuotes,
+  findUnsupportedClaims,
+  findUncitedClaims,
+  verifyClaimSupport,
+  screenPassage,
+};

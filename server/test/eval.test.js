@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCore } from './helpers/harness.js';
 import { runEvaluation } from '../../eval/evaluate.js';
-import { SUPPORTED, UNSUPPORTED, BORDERLINE } from '../../eval/dataset.js';
+import { SUPPORTED, UNSUPPORTED, BORDERLINE, CROSS_LANGUAGE } from '../../eval/dataset.js';
 
 const THRESHOLDS = {
   retrievalRecall: 0.85,
@@ -28,7 +28,10 @@ test('evaluation: run the labelled dataset once for the whole file', async () =>
   await core.close();
 
   assert.ok(report, 'the evaluation must produce a report');
-  assert.equal(report.rows.length, SUPPORTED.length + UNSUPPORTED.length + BORDERLINE.length);
+  assert.equal(
+    report.rows.length,
+    SUPPORTED.length + UNSUPPORTED.length + BORDERLINE.length + CROSS_LANGUAGE.length,
+  );
 });
 
 test('evaluation: the corpus ingests cleanly', () => {
@@ -97,7 +100,9 @@ test('evaluation: borderline paraphrases are reported without being gated', () =
 test('evaluation: the report is honest about its own scale', () => {
   // Guard against someone later editing the dataset into a large one and
   // over-claiming: the README cites these numbers, so the size is asserted.
-  assert.ok(report.metrics.questions <= 40, 'this is a small labelled set, not a benchmark');
+  // The set grew from 26 to 42 labelled questions in the verification pass,
+  // still a small hand-written set, not a benchmark.
+  assert.ok(report.metrics.questions <= 60, 'this is a small labelled set, not a benchmark');
   assert.ok(report.metrics.durationMs >= 0);
   assert.match(JSON.stringify(report.metrics.corpus), /thermodynamics-notes\.pdf/);
 });

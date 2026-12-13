@@ -58,7 +58,7 @@ export function lexemeIdf(index, token) {
   return index.idf.get(token) ?? Math.log(1 + (index.N + 1) / 1);
 }
 
-export function searchIndex(index, query, { topK = 4, minScore = 0 } = {}) {
+export function searchIndex(index, query, { topK = 4, minScore = 0, aliasTerms = null } = {}) {
   const queryTokens = contentTokens(query);
   const unique = [...new Set(queryTokens)];
   if (index.N === 0 || unique.length === 0) {
@@ -88,7 +88,7 @@ export function searchIndex(index, query, { topK = 4, minScore = 0 } = {}) {
     const idf = lexemeIdf(index, token);
     queryIdf.set(token, idf);
     if (index.df.has(token)) totalIdf += idf;
-    else unknownTerms.push(token);
+    else if (!aliasTerms?.has(token)) unknownTerms.push(token);
   }
 
   const scored = [];

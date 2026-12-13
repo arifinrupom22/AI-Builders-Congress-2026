@@ -13,6 +13,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
+import { serverText } from '../lib/serverText.js';
 import { useApp } from '../store/AppContext.jsx';
 import { navigate } from '../lib/router.jsx';
 import { Icon } from '../components/Icons.jsx';
@@ -25,72 +26,429 @@ import {
   rememberedVoiceLanguage,
   rememberVoiceLanguage,
   requestMicrophoneAccess,
+  pauseSpeaking,
+  resumeSpeaking,
   speakText,
+  speechLanguageFor,
   speechRecognitionSupported,
   speechSynthesisSupported,
   startDictation,
   stopSpeaking,
 } from '../lib/voice.js';
 import { formatRelative, pluralise, truncate } from '../lib/format.js';
+import { bilingual } from '../lib/i18n.js';
+import { shouldOfferImage } from '../lib/imageRelevance.js';
 
-const NO_BANGLA_VOICE =
-  'No Bangla voice in this browser, so a Bangla answer cannot be read aloud here — an English voice would just read the Bangla letters as nonsense. Microsoft Edge has free Bangla voices built in: open this site in Edge and Listen works. English answers still play here.';
-
-const KIND_LABELS = {
-  grounded: { tone: 'success', label: 'Grounded in your material' },
-  general: { tone: 'neutral', label: 'General knowledge' },
-  chat: { tone: 'neutral', label: 'Conversation' },
-  insufficient_material: { tone: 'warning', label: 'Your material does not cover this' },
-  no_materials: { tone: 'warning', label: 'Library empty' },
-  ai_unavailable: { tone: 'warning', label: 'The AI service did not answer' },
+const NO_BANGLA_VOICE = {
+  en: 'This browser has no Bangla speech voice available. Enable a Bangla voice in your browser or operating-system speech settings to read Bangla answers aloud. English speech may still be available.',
+  bn: 'এই ব্রাউজারে বাংলা পড়ে শোনানোর কণ্ঠ নেই। বাংলায় উত্তর শুনতে ব্রাউজার বা অপারেটিং সিস্টেমের স্পিচ সেটিংসে বাংলা কণ্ঠ চালু করুন। ইংরেজি কণ্ঠ কাজ করতে পারে।',
 };
 
+const KIND_LABELS = {
+  grounded: { tone: 'success', label: 'Grounded in your material', bn: 'আপনার উপকরণ থেকে যাচাই করা' },
+  general: { tone: 'neutral', label: 'General knowledge', bn: 'সাধারণ জ্ঞান' },
+  chat: { tone: 'neutral', label: 'Conversation', bn: 'কথোপকথন' },
+  insufficient_material: {
+    tone: 'warning',
+    label: 'Your material does not cover this',
+    bn: 'আপনার উপকরণে এটি নেই',
+  },
+  no_materials: { tone: 'warning', label: 'Library empty', bn: 'লাইব্রেরি খালি' },
+  ai_unavailable: {
+    tone: 'warning',
+    label: 'The AI service did not answer',
+    bn: 'এআই সেবা উত্তর দিতে পারেনি',
+  },
+  // A misspelled technical word that is equally close to two terms: the server
+  // asked which one the student meant instead of guessing.
+  clarification: {
+    tone: 'warning',
+    label: 'Please confirm the technical term',
+    bn: 'প্রযুক্তিগত শব্দটি নিশ্চিত করুন',
+  },
+  practice: { tone: 'success', label: 'Practice from your material', bn: 'আপনার উপকরণ থেকে অনুশীলন' },
+  practice_unavailable: {
+    tone: 'warning',
+    label: 'Could not build a supported question',
+    bn: 'সমর্থিত প্রশ্ন তৈরি করা যায়নি',
+  },
+};
+
+/**
+ * The citation viewer.
+ *
+ * Before this, a citation opened a text snippet and told the student to go to
+ * My Materials. Now the stored original PDF is fetched with the session's own
+ * headers (an iframe cannot send Authorization) and shown at the cited page,
+ * with page navigation, fit modes and full screen. A non-PDF source shows the
+ * cited passage and a link to the library instead of pretending to be a PDF.
+ */
 function SourceModal({ citation, onClose }) {
+  const { language } = useApp();
+  const bn = language === 'bn';
+  const [file, setFile] = useState(null);
+  const [fileState, setFileState] = useState('idle'); // idle | loading | ready | not_pdf | error
+  const [fileError, setFileError] = useState(null);
+  const [page, setPage] = useState(1);
+  const [zoom, setZoom] = useState('page-width');
+  const [maximised, setMaximised] = useState(false);
+  const urlRef = useRef(null);
+  const panelRef = useRef(null);
+
+  const close = useCallback(() => onClose?.(), [onClose]);
+
+  useEffect(() => {
+    if (!citation) return undefined;
+    setPage(citation.pageNumber || 1);
+    setFile(null);
+    setFileError(null);
+    setFileState('loading');
+    const controller = new AbortController();
+    api
+      .materialFile(citation.materialId, { signal: controller.signal })
+      .then((blob) => {
+        if (blob.type !== 'application/pdf') {
+          setFileState('not_pdf');
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        urlRef.current = url;
+        setFile(url);
+        setFileState('ready');
+      })
+      .catch((err) => {
+        if (err?.name === 'AbortError') return;
+        setFileError(err);
+        setFileState('error');
+      });
+    return () => {
+      controller.abort();
+      if (urlRef.current) {
+        URL.revokeObjectURL(urlRef.current);
+        urlRef.current = null;
+      }
+    };
+  }, [citation]);
+
+  useEffect(() => {
+    if (!citation) return undefined;
+    const onKey = (event) => {
+      if (event.key === 'Escape') close();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [citation, close]);
+
   if (!citation) return null;
+
+  const lastPage = citation.pageCount && citation.pageCount > 0 ? citation.pageCount : null;
+  const viewerUrl = file ? `${file}#page=${page}&zoom=${zoom}` : null;
+  const go = (next) => setPage(Math.max(1, lastPage ? Math.min(lastPage, next) : next));
+
+  /**
+   * Full screen, with a CSS fallback.
+   *
+   * Some embedded browsers refuse `requestFullscreen` even after a real click.
+   * The button must still do something in that case, so the panel expands to
+   * the whole viewport instead of appearing broken.
+   */
+  const toggleFullscreen = async () => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    // The CSS expansion is applied first and is the guaranteed behaviour.
+    // Native full screen is a bonus: some embedded browsers reject it even
+    // after a real click, and the button must still expand the viewer.
+    const next = !maximised;
+    setMaximised(next);
+    try {
+      if (next && !document.fullscreenElement) await panel.requestFullscreen?.();
+      else if (!next && document.fullscreenElement) await document.exitFullscreen?.();
+    } catch {
+      /* the expanded panel is already filling the viewport */
+    }
+  };
+
   return (
-    <div className="modal" role="dialog" aria-modal="true" aria-label={`Source ${citation.id}`}>
-      <button type="button" className="modal__scrim" aria-label="Close source" onClick={onClose} />
-      <div className="modal__panel">
+    <div className="modal modal--viewer" role="dialog" aria-modal="true" aria-label={`Source ${citation.id}`}>
+      <button type="button" className="modal__scrim" aria-label="Close source" onClick={close} />
+      <div
+        className={`modal__panel modal__panel--viewer${maximised ? ' is-maximised' : ''}`}
+        ref={panelRef}
+      >
         <header className="modal__head">
           <div>
-            <span className="modal__eyebrow">Retrieved passage {citation.id}</span>
+            <span className="modal__eyebrow">
+              {bn ? `উদ্ধৃত প্যাসেজ ${citation.id}` : `Retrieved passage ${citation.id}`}
+            </span>
             <h2 className="modal__title">{citation.documentName}</h2>
             <p className="modal__sub">
-              page {citation.pageNumber}
+              {bn ? 'পৃষ্ঠা' : 'page'} {citation.pageNumber}
               {citation.heading ? ` · ${citation.heading}` : ''}
-              {typeof citation.relevance === 'number' ? ` · relevance ${citation.relevance.toFixed(2)}` : ''}
+              {typeof citation.relevance === 'number' ? ` · ${bn ? 'প্রাসঙ্গিকতা' : 'relevance'} ${citation.relevance.toFixed(2)}` : ''}
             </p>
           </div>
-          <Button variant="ghost" size="sm" icon="close" onClick={onClose}>
-            Close
-          </Button>
+          <div className="row-actions">
+            {fileState === 'ready' ? (
+              <>
+                <Button variant="ghost" size="sm" icon="chevronLeft" aria-label={bn ? 'আগের পৃষ্ঠা' : 'Previous page'} onClick={() => go(page - 1)} disabled={page <= 1}>
+                  {bn ? 'আগের' : 'Prev'}
+                </Button>
+                <label className="viewer-page">
+                  <span className="sr-only">{bn ? 'পৃষ্ঠা নম্বর' : 'Page number'}</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max={lastPage ?? undefined}
+                    value={page}
+                    onChange={(event) => go(Number(event.target.value) || 1)}
+                    className="ls-input viewer-page__input"
+                  />
+                </label>
+                <Button variant="ghost" size="sm" icon="chevronRight" iconRight={undefined} aria-label={bn ? 'পরের পৃষ্ঠা' : 'Next page'} onClick={() => go(page + 1)} disabled={Boolean(lastPage && page >= lastPage)}>
+                  {bn ? 'পরের' : 'Next'}
+                </Button>
+                <select
+                  className="ls-input viewer-zoom"
+                  value={zoom}
+                  aria-label={bn ? 'জুম' : 'Zoom'}
+                  onChange={(event) => setZoom(event.target.value)}
+                >
+                  <option value="page-width">{bn ? 'প্রস্থে ফিট' : 'Fit width'}</option>
+                  <option value="page-fit">{bn ? 'পৃষ্ঠায় ফিট' : 'Fit page'}</option>
+                  <option value="page-actual">100%</option>
+                  <option value="150">150%</option>
+                </select>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon="external"
+                  onClick={() => window.open(`${file}#page=${page}`, '_blank', 'noopener')}
+                >
+                  {bn ? 'নতুন ট্যাব' : 'New tab'}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={toggleFullscreen}
+                  aria-pressed={maximised}
+                >
+                  {bn ? 'পূর্ণ পর্দা' : 'Full screen'}
+                </Button>
+              </>
+            ) : null}
+            <Button variant="ghost" size="sm" icon="close" onClick={close} autoFocus>
+              {bn ? 'বন্ধ' : 'Close'}
+            </Button>
+          </div>
         </header>
+
+        {fileState === 'loading' ? (
+          <p className="modal__sub" role="status">
+            {bn ? 'মূল নথি লোড হচ্ছে…' : 'Loading the original document…'}
+          </p>
+        ) : null}
+
+        {fileState === 'error' ? (
+          <Alert tone="warning" title={bn ? 'মূল নথি খোলা যায়নি' : 'The original document could not be opened'}>
+            <p>
+              {fileError?.message ??
+                (bn
+                  ? 'নথিটি খোলা যায়নি। নিচে উদ্ধৃত প্যাসেজটি দেখা যাচ্ছে।'
+                  : 'The document could not be opened. The cited passage is shown below.')}
+            </p>
+          </Alert>
+        ) : null}
+
+        {fileState === 'not_pdf' ? (
+          <p className="modal__sub">
+            {bn
+              ? 'এই উৎসটি PDF নয়, তাই পৃষ্ঠা দেখানো যাচ্ছে না। নিচে উদ্ধৃত প্যাসেজটি দেখা যাচ্ছে।'
+              : 'This source is not a PDF, so there is no page to show. The cited passage is below.'}
+          </p>
+        ) : null}
+
+        {fileState === 'ready' && viewerUrl ? (
+          <iframe title={`${citation.documentName} · page ${page}`} src={viewerUrl} className="source-viewer__frame" />
+        ) : null}
+
         <p className="modal__text">{citation.snippet}</p>
         <p className="muted-xs">
-          This is the exact text the answer was allowed to use. Open My Materials to read the surrounding pages.
+          {bn
+            ? 'উত্তরটি শুধু এই লেখাটুকু ব্যবহারের অনুমতি পেয়েছিল। পৃষ্ঠা নম্বর মূল PDF-এর সঙ্গে মিলে যায়।'
+            : 'The answer was allowed to use exactly this text. The page number matches the original PDF.'}
         </p>
       </div>
     </div>
   );
 }
 
+const SCOPE_LABELS = {
+  selected: { en: 'Selected documents', bn: 'নির্বাচিত নথি' },
+  all: { en: 'All ready material', bn: 'সব প্রস্তুত উপকরণ' },
+  material_ai: { en: 'Material + AI teacher', bn: 'উপকরণ + AI শিক্ষক' },
+  material: { en: 'Material only', bn: 'শুধু উপকরণ থেকে' },
+  general: { en: 'General knowledge', bn: 'সাধারণ জ্ঞান' },
+};
+
+/**
+ * One generated practice question. Multiple-choice sets can be answered before
+ * the key is released; open questions reveal their cited answer on request.
+ * Nothing here is fetched: the answer and its source arrived with the turn.
+ */
+function PracticeCard({ practice, citations, onOpenSource, bn }) {
+  const [chosen, setChosen] = useState({});
+  const [revealed, setRevealed] = useState({});
+  const questions = practice?.questions ?? [];
+  if (questions.length === 0) return null;
+
+  const citationFor = (question) =>
+    citations.find((citation) => citation.id === question.source?.citationId) ?? null;
+
+  return (
+    <section className="practice-card" aria-label={bn ? 'অনুশীলন প্রশ্ন' : 'Practice questions'}>
+      {questions.map((question, index) => {
+        const isOpen = !Array.isArray(question.options) || question.options.length === 0;
+        const show = !practice.hidden || revealed[index];
+        const picked = chosen[index];
+        const citation = citationFor(question);
+        return (
+          <article className="practice-card__item" key={question.id ?? index}>
+            <p className="practice-card__count">
+              {bn ? `প্রশ্ন ${index + 1}` : `Question ${index + 1}`}
+              {practice.topic ? ` · ${practice.topic}` : ''}
+            </p>
+            <h3 className="practice-card__prompt">{question.prompt}</h3>
+            {isOpen ? null : (
+              <ol className="practice-card__options">
+                {question.options.map((option, optionIndex) => {
+                  const stateClass = !show
+                    ? ''
+                    : optionIndex === question.answerIndex
+                      ? ' is-correct'
+                      : optionIndex === picked
+                        ? ' is-wrong'
+                        : '';
+                  return (
+                    <li key={optionIndex}>
+                      <button
+                        type="button"
+                        className={`practice-card__option${stateClass}`}
+                        aria-pressed={picked === optionIndex}
+                        disabled={show}
+                        onClick={() => setChosen((current) => ({ ...current, [index]: optionIndex }))}
+                      >
+                        <span className="practice-card__letter">{String.fromCharCode(65 + optionIndex)}</span>
+                        <span>{option}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+
+            {!show && !isOpen ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon="check"
+                disabled={picked === undefined}
+                onClick={() => setRevealed((current) => ({ ...current, [index]: true }))}
+              >
+                {bn ? 'উত্তর জমা দিন ও দেখুন' : 'Submit and show answer'}
+              </Button>
+            ) : null}
+
+            {!show ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon="eye"
+                onClick={() => setRevealed((current) => ({ ...current, [index]: true }))}
+              >
+                {bn ? 'উত্তর দেখুন' : 'Show answer'}
+              </Button>
+            ) : (
+              <div className="practice-card__answer">
+                <p>
+                  <strong>{bn ? 'সঠিক উত্তর:' : 'Correct answer:'}</strong>{' '}
+                  {isOpen
+                    ? question.answer
+                    : `${String.fromCharCode(65 + question.answerIndex)}. ${question.options[question.answerIndex]}`}
+                </p>
+                <p>
+                  <strong>{bn ? 'ব্যাখ্যা:' : 'Explanation:'}</strong> {question.explanation}
+                </p>
+                {citation ? (
+                  <button
+                    type="button"
+                    className="source-chip"
+                    onClick={() => onOpenSource(citation)}
+                  >
+                    <Icon name="quote" size={13} />
+                    <span>
+                      {citation.documentName}
+                      {citation.pageNumber ? ` · ${bn ? 'পৃষ্ঠা' : 'page'} ${citation.pageNumber}` : ''}
+                    </span>
+                  </button>
+                ) : null}
+              </div>
+            )}
+            {!show ? (
+              <p className="muted-xs">
+                {bn ? 'উত্তর লুকানো আছে। আগে নিজে উত্তর দিন।' : 'The answer is hidden. Try it yourself first.'}
+              </p>
+            ) : null}
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
 function AnswerMeta({ message }) {
+  const { language } = useApp();
+  const bn = language === 'bn';
   const kind = KIND_LABELS[message.kind] ?? null;
+  const scope = SCOPE_LABELS[message.scope] ?? null;
   const webSources = message.live?.results ?? [];
   return (
     <div className="answer__meta">
-      {kind ? <Badge tone={kind.tone}>{kind.label}</Badge> : null}
+      {kind ? <Badge tone={kind.tone}>{bn ? kind.bn : kind.label}</Badge> : null}
+      {scope ? (
+        <Badge tone="neutral" icon="library">
+          {bn ? scope.bn : scope.en}
+        </Badge>
+      ) : null}
       <Badge
         tone={message.generationMode === 'live' ? 'success' : 'neutral'}
         icon={message.generationMode === 'instant' ? 'check' : message.generationMode === 'live' ? 'sparkles' : 'shield'}
       >
         {message.generationMode === 'instant'
-          ? 'Instant reply'
+          ? bn
+            ? 'সঙ্গে সঙ্গে উত্তর'
+            : 'Instant reply'
           : message.generationMode === 'live'
-            ? 'Model answer'
-            : 'Local extractive answer'}
+            ? bn
+              ? 'মডেলের উত্তর'
+              : 'Model answer'
+            : bn
+              ? 'উপকরণ থেকে নেওয়া উত্তর'
+              : 'Local extractive answer'}
       </Badge>
-      {message.mode ? <span className="msg__mode">{String(message.mode).replace(/_/g, ' ')}</span> : null}
+      {message.mode ? (
+        <span className="msg__mode">
+          {bilingual(
+            String(message.mode).replace(/_/g, ' '),
+            {
+              simple: 'সহজ',
+              step_by_step: 'ধাপে ধাপে',
+              exam_prep: 'পরীক্ষার প্রস্তুতি',
+              key_points: 'মূল পয়েন্ট',
+              summary: 'সারাংশ',
+            }[message.mode] ?? String(message.mode).replace(/_/g, ' '),
+          )}
+        </span>
+      ) : null}
       {webSources.length ? (
         <Badge tone="success" icon="globe">
           Live web
@@ -103,6 +461,7 @@ function AnswerMeta({ message }) {
 
 export default function AnswerPage({ route }) {
   const { notify, config, language } = useApp();
+  const bn = language === 'bn';
   const sessionParam = route?.params?.get('session');
   const requestedIndex = Number(route?.params?.get('m'));
   const fresh = route?.params?.get('fresh') === '1';
@@ -113,11 +472,15 @@ export default function AnswerPage({ route }) {
   const [error, setError] = useState(null);
   const [source, setSource] = useState(null);
   const [speakingId, setSpeakingId] = useState(null);
+  const [speechPaused, setSpeechPaused] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState(null);
   const [reveal, setReveal] = useState(null);
   // One picture per answer: a real Commons image where one exists, otherwise a
   // generated diagram. Loaded after the answer, so text never waits for it.
   const [picture, setPicture] = useState(null);
+  // The picture is shown from an object URL: an <img> request cannot carry the
+  // Firebase ID token, so the image is fetched with the API headers instead.
+  const [pictureSrc, setPictureSrc] = useState(null);
   const [followUp, setFollowUp] = useState('');
   const [asking, setAsking] = useState(false);
   // The follow-up answer as it is written, shown while the student waits.
@@ -132,6 +495,9 @@ export default function AnswerPage({ route }) {
   const [requestingMic, setRequestingMic] = useState(false);
   const recognitionRef = useRef(null);
   const stoppedByHandRef = useRef(false);
+  // One click, one request: a second click while a picture is being made is
+  // ignored even if the button is somehow still on screen.
+  const imageRequestRef = useRef(false);
   const canSpeak = useMemo(() => speechSynthesisSupported(), []);
   const canDictate = useMemo(() => speechRecognitionSupported(), []);
   const autoReadIndex = useRef(null);
@@ -217,7 +583,16 @@ export default function AnswerPage({ route }) {
   const stopSpeech = useCallback(() => {
     stopSpeaking();
     setSpeakingId(null);
+    setSpeechPaused(false);
   }, []);
+
+  const toggleSpeechPause = useCallback(() => {
+    if (speechPaused) {
+      if (resumeSpeaking()) setSpeechPaused(false);
+    } else if (pauseSpeaking()) {
+      setSpeechPaused(true);
+    }
+  }, [speechPaused]);
 
   const speak = useCallback(
     (message) => {
@@ -225,20 +600,27 @@ export default function AnswerPage({ route }) {
       const id = message.index;
       stopSpeaking();
       setVoiceNotice(null);
+      setSpeechPaused(false);
       setSpeakingId(id);
       const started = speakText(message.content, {
         lang: speechLang === 'auto' ? 'auto' : speechLang,
-        onEnd: () => setSpeakingId((current) => (current === id ? null : current)),
-        onError: () => setSpeakingId(null),
+        onEnd: () => {
+          setSpeakingId((current) => (current === id ? null : current));
+          setSpeechPaused(false);
+        },
+        onError: () => {
+          setSpeakingId(null);
+          setSpeechPaused(false);
+        },
         onVoiceMissing: (voiceLanguage) => {
           setSpeakingId(null);
-          if (String(voiceLanguage).startsWith('bn')) setVoiceNotice(NO_BANGLA_VOICE);
+          if (String(voiceLanguage).startsWith('bn')) setVoiceNotice(NO_BANGLA_VOICE[language === 'bn' ? 'bn' : 'en']);
           else setVoiceNotice('This browser has no voice installed for this answer, so it cannot be read aloud.');
         },
       });
       if (!started) setSpeakingId(null);
     },
-    [canSpeak, speechLang],
+    [canSpeak, language, speechLang],
   );
 
   // "Read answers aloud" was chosen on the ask page, so the first answer this
@@ -254,40 +636,64 @@ export default function AnswerPage({ route }) {
     primeSpeechSynthesis();
   }, []);
 
-  // A picture explains the answer faster than a paragraph, so every new answer
-  // asks for one. A conversational reply gets none: there is nothing to draw.
+  // Pictures are optional. Opening an answer requests nothing: the answer is
+  // text-only until the student presses "Generate image". This effect only
+  // clears the previous answer's picture when a different answer is shown, so
+  // one answer's picture never appears under another.
   useEffect(() => {
+    setPicture(null);
+    setPictureSrc(null);
+    imageRequestRef.current = false;
+  }, [turn?.index]);
+
+  const generateImage = useCallback(() => {
     const content = String(turn?.answer?.content ?? '');
-    const kind = turn?.answer?.kind;
-    if (!content || kind === 'chat') {
-      setPicture(null);
-      return undefined;
-    }
-    let cancelled = false;
-    const controller = new AbortController();
+    if (!content || imageRequestRef.current) return;
+    // One explicit action, one request. Greetings, refusals and ordinary
+    // explanations are never illustrated unless the student asks for it.
+    imageRequestRef.current = true;
     setPicture({ state: 'loading' });
     api
       .illustrate({
-        question: turn.question?.text ?? '',
+        // A corrected technical term, not the misspelled word, so a picture
+        // search can never return a place for "acurator".
+        question: turn.answer?.spelling?.term ?? turn.question?.text ?? '',
         answer: content.slice(0, 1600),
-        signal: controller.signal,
       })
       .then((data) => {
-        if (cancelled) return;
         setPicture(
           data?.illustration
             ? { state: 'ready', illustration: data.illustration }
             : { state: 'none', note: data?.note ?? null },
         );
       })
-      .catch(() => {
-        if (!cancelled) setPicture({ state: 'none', note: null });
+      .catch(() => setPicture({ state: 'none', note: null }))
+      .finally(() => {
+        imageRequestRef.current = false;
       });
+  }, [turn]);
+
+  // Fetch the illustration with this session's credentials, then show the blob.
+  // Without this the figure is a 401 under Firebase authentication, because the
+  // browser cannot attach an Authorization header to an <img> request.
+  useEffect(() => {
+    const imageUrl = picture?.state === 'ready' ? picture.illustration?.imageUrl : null;
+    setPictureSrc(null);
+    if (!imageUrl) return undefined;
+    let created = null;
+    const controller = new AbortController();
+    api
+      .illustrationImage(imageUrl, { signal: controller.signal })
+      .then((url) => {
+        created = url;
+        setPictureSrc(url);
+      })
+      .catch(() => setPictureSrc(null));
     return () => {
-      cancelled = true;
       controller.abort();
+      if (created) URL.revokeObjectURL(created);
     };
-  }, [turn?.index, turn?.answer?.content, turn?.answer?.kind, turn?.question?.text]);
+  }, [picture]);
 
   // A long answer keeps talking after it scrolls past, so Escape stops it from
   // anywhere on the page, as does the dock that floats while it speaks.
@@ -332,7 +738,11 @@ export default function AnswerPage({ route }) {
             question: value,
             mode: turn?.answer?.mode ?? 'simple',
             length: 'standard',
-            materialIds: null,
+            // A follow-up keeps the source of the answer being read. Before
+            // this it always searched the whole library, so a follow-up to a
+            // one-document answer could quote a different PDF.
+            scope: turn?.answer?.scope ?? 'all',
+            materialIds: turn?.answer?.scope === 'general' ? null : turn?.answer?.materialIds ?? null,
             sessionId: session.id,
           },
           { onDelta: (text) => setLiveFollowUp((current) => current + text) },
@@ -413,9 +823,18 @@ export default function AnswerPage({ route }) {
         recognitionRef.current = null;
         setListening(false);
         setListeningLanguage(null);
-        const text = String(finalText ?? '').trim();
-        if (text.length >= 2) askFollowUp(null, text);
-        else if (!failed && !stoppedByHandRef.current) {
+        const transcript = String(finalText ?? '').trim();
+        if (transcript.length >= 2) {
+          // Read, edit, then send: a misheard word must not become the question.
+          setFollowUp(transcript);
+          setDictationNotice(
+            speechLanguage === 'bn-BD' && speechLanguageFor(transcript) === 'en-US'
+              ? 'Transcript ready, but the browser recognised it as English. Try again in Bangla, or edit the text and press Ask.'
+              : speechLanguage === 'en-US' && speechLanguageFor(transcript) === 'bn-BD'
+                ? 'Transcript ready, but the browser recognised it as Bangla. Try again in English, or edit the text and press Ask.'
+                : 'Transcript ready. Check the text, edit anything the browser misheard, then press Ask.',
+          );
+        } else if (!failed && !stoppedByHandRef.current) {
           setDictationNotice(
             'No speech was heard. Check that a microphone is connected and allowed for this site, then try again.',
           );
@@ -519,7 +938,10 @@ export default function AnswerPage({ route }) {
   return (
     <div className="page answer">
       <aside className="answer__rail">
-        <Card title="In this session" subtitle={`${turns.length} answer${pluralise(turns.length, '', 's')}`}>
+        <Card
+          title={bn ? 'এই সেশনে' : 'In this session'}
+          subtitle={bn ? `${turns.length}টি উত্তর` : `${turns.length} answer${pluralise(turns.length, '', 's')}`}
+        >
           <ol className="answer__turns">
             {turns.map((entry, index) => (
               <li key={entry.index}>
@@ -530,7 +952,7 @@ export default function AnswerPage({ route }) {
                 >
                   <span className="answer__turn-index">{index + 1}</span>
                   <span className="answer__turn-text">
-                    {truncate(entry.question?.text ?? 'Answer', 64)}
+                    {truncate(entry.question?.text ?? bilingual('Answer', 'উত্তর'), 64)}
                   </span>
                 </a>
               </li>
@@ -538,7 +960,7 @@ export default function AnswerPage({ route }) {
           </ol>
           <a className="answer__rail-link" href="#/chat">
             <Icon name="plus" size={14} />
-            <span>Ask a new question</span>
+            <span>{bn ? 'নতুন প্রশ্ন করুন' : 'Ask a new question'}</span>
           </a>
         </Card>
       </aside>
@@ -548,14 +970,60 @@ export default function AnswerPage({ route }) {
           <header className="answer__head">
             <p className="answer__eyebrow">
               <Icon name="teacher" size={14} />
-              <span>You asked</span>
+              <span>{bn ? 'আপনি জিজ্ঞাসা করেছেন' : 'You asked'}</span>
             </p>
             <h2 className="answer__question">{questionText}</h2>
+            {message.spelling?.corrections?.length ? (
+              <p className="muted-xs answer__spelling">
+                {bn ? 'পড়া হয়েছে:' : 'Read as:'}{' '}
+                {message.spelling.corrections.map((item) => item.term).join(', ')}
+                {message.spelling.subject ? ` · ${message.spelling.subject}` : ''}
+              </p>
+            ) : null}
             <AnswerMeta message={message} />
           </header>
 
           <RichText text={visible} citations={citations} onCitation={setSource} className="answer__body" />
           {revealing ? <span className="msg__caret" aria-hidden="true" /> : null}
+
+          {message.practice ? (
+            <PracticeCard
+              practice={message.practice}
+              citations={citations}
+              onOpenSource={setSource}
+              bn={bn}
+            />
+          ) : null}
+
+          {message.kind === 'insufficient_material' || message.kind === 'no_materials' ? (
+            <div className="row-actions" style={{ marginTop: '0.75rem' }}>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="sparkles"
+                onClick={() =>
+                  navigate(`/chat?q=${encodeURIComponent(questionText)}&scope=general`)
+                }
+              >
+                {bn ? 'সাধারণভাবে ব্যাখ্যা করো' : 'Explain generally'}
+              </Button>
+            </div>
+          ) : null}
+
+          {shouldOfferImage({ kind: turn?.answer?.kind, question: turn?.question?.text }) &&
+          picture?.state !== 'ready' &&
+          picture?.state !== 'loading' ? (
+            <div className="row-actions" style={{ marginTop: '0.75rem' }}>
+              <Button variant="secondary" size="sm" icon="sparkles" onClick={generateImage}>
+                {bn ? 'ছবি তৈরি করুন' : 'Generate image'}
+              </Button>
+              {picture?.state === 'none' ? (
+                <span className="muted-xs">
+                  {bn ? 'এই উত্তরের জন্য উপযুক্ত ছবি পাওয়া যায়নি।' : 'No suitable picture was found for this answer.'}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
 
           {picture?.state === 'loading' ? (
             <figure className="answer__figure answer__figure--waiting" aria-live="polite">
@@ -568,11 +1036,13 @@ export default function AnswerPage({ route }) {
 
           {picture?.state === 'ready' ? (
             <figure className={`answer__figure answer__figure--${picture.illustration.kind}`}>
-              <img
-                src={picture.illustration.imageUrl}
-                alt={picture.illustration.title || 'Picture for this answer'}
-                decoding="async"
-              />
+              {pictureSrc ? (
+                <img
+                  src={pictureSrc}
+                  alt={picture.illustration.title || 'Picture for this answer'}
+                  decoding="async"
+                />
+              ) : null}
               <figcaption>
                 <span className="answer__figure-caption">{picture.illustration.caption}</span>
                 {picture.illustration.pageUrl ? (
@@ -602,12 +1072,12 @@ export default function AnswerPage({ route }) {
           <div className="answer__bar" id="answer-follow-up-bar">
             <p className="answer__bar-title">
               <Icon name="send" size={14} />
-              <span>Ask about this answer</span>
+              <span>{bn ? 'এই উত্তরটি নিয়ে জিজ্ঞাসা করুন' : 'Ask about this answer'}</span>
             </p>
-            <div className="answer__bar-voice" role="group" aria-label="Voice">
+            <div className="answer__bar-voice" role="group" aria-label={bn ? 'কণ্ঠ' : 'Voice'}>
               <label className="answer__voice-lang">
                 <Icon name="globe" size={13} />
-                <span>Voice</span>
+                <span>{bn ? 'কণ্ঠ' : 'Voice'}</span>
                 <select
                   className="ls-input answer__voice-select"
                   value={speechLang}
@@ -642,7 +1112,19 @@ export default function AnswerPage({ route }) {
                   aria-pressed={speaking}
                 >
                   <Icon name={speaking ? 'stop' : 'speaker'} size={14} />
-                  <span>{speaking ? 'Stop' : 'Listen'}</span>
+                  <span>{speaking ? (bn ? 'থামুন' : 'Stop') : bn ? 'শুনুন' : 'Listen'}</span>
+                </button>
+              ) : null}
+              {canSpeak && speaking ? (
+                <button
+                  type="button"
+                  className="msg__speak answer__speak"
+                  onClick={toggleSpeechPause}
+                  aria-pressed={speechPaused}
+                  title={speechPaused ? (bn ? 'পড়া চালিয়ে যান' : 'Resume reading') : bn ? 'পড়া বিরতি দিন' : 'Pause reading'}
+                >
+                  <Icon name={speechPaused ? 'play' : 'pause'} size={14} />
+                  <span>{speechPaused ? (bn ? 'চালিয়ে যান' : 'Resume') : bn ? 'বিরতি' : 'Pause'}</span>
                 </button>
               ) : null}
               {canDictate ? (
@@ -662,20 +1144,20 @@ export default function AnswerPage({ route }) {
                         : 'Ask by voice'
                   }
                 >
-                  {listening ? 'Stop' : 'Speak'}
+                  {listening ? (bn ? 'থামুন' : 'Stop') : bn ? 'বলুন' : 'Speak'}
                 </Button>
               ) : null}
             </div>
             <form className="answer__bar-ask" onSubmit={askFollowUp}>
               <label className="sr-only" htmlFor="answer-follow-up">
-                Your follow-up question
+                {bn ? 'আপনার পরের প্রশ্ন' : 'Your follow-up question'}
               </label>
               <input
                 id="answer-follow-up"
                 className="ls-input answer__bar-input"
                 value={followUp}
                 maxLength={config?.limits?.chatQuestionMaxChars ?? 2000}
-                placeholder="Ask a follow-up…"
+                placeholder={bn ? 'পরের প্রশ্ন লিখুন…' : 'Ask a follow-up…'}
                 onChange={(event) => setFollowUp(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey) {
@@ -685,7 +1167,7 @@ export default function AnswerPage({ route }) {
                 }}
               />
               <Button type="submit" icon="send" loading={asking} disabled={followUp.trim().length < 2}>
-                Ask
+                {bn ? 'জিজ্ঞাসা' : 'Ask'}
               </Button>
             </form>
             {listening ? (
@@ -696,7 +1178,7 @@ export default function AnswerPage({ route }) {
                   : (listeningLanguage ?? speechLang) === 'en-US'
                     ? 'English'
                     : 'auto'}
-                ) — speak your follow-up. It is sent when you stop.
+                ) — speak your follow-up. Check the transcript, then press Ask.
               </p>
             ) : null}
             {!listening && dictationNotice ? (
@@ -722,7 +1204,9 @@ export default function AnswerPage({ route }) {
             <details className="sources" open>
               <summary>
                 <Icon name="quote" size={14} />
-                {message.citations.length} source{pluralise(message.citations.length, '', 's')} from your material
+                {bn
+                  ? `আপনার উপকরণ থেকে ${message.citations.length}টি উৎস`
+                  : `${message.citations.length} source${pluralise(message.citations.length, '', 's')} from your material`}
               </summary>
               <div className="sources__grid">
                 {message.citations.map((citation) => (
@@ -757,8 +1241,8 @@ export default function AnswerPage({ route }) {
           ) : null}
 
           <details className="answer__checks">
-            <summary>How this answer was checked</summary>
-            {message.provenance ? <p className="provenance">{message.provenance}</p> : null}
+            <summary>{bn ? 'এই উত্তরটি কীভাবে যাচাই করা হয়েছে' : 'How this answer was checked'}</summary>
+            {message.provenance ? <p className="provenance">{serverText(message.provenance)}</p> : null}
             {message.warnings?.length ? (
               <ul className="warnings">
                 {message.warnings.map((warning, index) => (
@@ -845,10 +1329,21 @@ export default function AnswerPage({ route }) {
             <i />
             <i />
           </span>
-          <span className="voice-dock__label">Reading this answer aloud</span>
+          <span className="voice-dock__label">
+            {speechPaused ? (bn ? 'পড়া বিরতিতে আছে' : 'Reading paused') : bn ? 'এই উত্তরটি পড়ে শোনানো হচ্ছে' : 'Reading this answer aloud'}
+          </span>
+          <button
+            type="button"
+            className="voice-dock__stop"
+            onClick={toggleSpeechPause}
+            aria-pressed={speechPaused}
+          >
+            <Icon name={speechPaused ? 'play' : 'pause'} size={13} />
+            <span>{speechPaused ? (bn ? 'চালিয়ে যান' : 'Resume') : bn ? 'বিরতি' : 'Pause'}</span>
+          </button>
           <button type="button" className="voice-dock__stop" onClick={stopSpeech}>
             <Icon name="stop" size={13} />
-            <span>Stop</span>
+            <span>{bn ? 'থামুন' : 'Stop'}</span>
           </button>
         </div>
       ) : null}

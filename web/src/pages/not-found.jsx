@@ -1,9 +1,12 @@
 /** 404 — an unknown route inside the app. */
 import { Icon } from '../components/Icons.jsx';
-import { NAV } from '../components/AppShell.jsx';
+import { NAV, navBlurb, navTitle } from '../components/AppShell.jsx';
 import { Card } from '../components/ui.jsx';
+import { useApp } from '../store/AppContext.jsx';
 
 export default function NotFoundPage({ route }) {
+  const { language } = useApp();
+  const bn = language === 'bn';
   return (
     <div className="page">
       <Card>
@@ -11,10 +14,21 @@ export default function NotFoundPage({ route }) {
           <span className="ls-empty__icon">
             <Icon name="compass" size={24} />
           </span>
-          <h2 className="ls-empty__title">There is nothing at that address</h2>
+          <h2 className="ls-empty__title">
+            {bn ? 'এই ঠিকানায় কিছু নেই' : 'There is nothing at that address'}
+          </h2>
           <p className="ls-empty__desc">
-            <code className="md-code">#{route?.path ?? '/'}</code> is not a screen in LearnSphere AI. Pick one
-            from the list below.
+            {bn ? (
+              <>
+                <code className="md-code">#{route?.path ?? '/'}</code> LearnSphere AI-এর কোনো পর্দা নয়। নিচের তালিকা
+                থেকে একটি বেছে নিন।
+              </>
+            ) : (
+              <>
+                <code className="md-code">#{route?.path ?? '/'}</code> is not a screen in LearnSphere AI. Pick one
+                from the list below.
+              </>
+            )}
           </p>
         </div>
 
@@ -26,9 +40,9 @@ export default function NotFoundPage({ route }) {
               </span>
               <div className="row-list__main">
                 <a className="row-list__title ls-link" href={`#${entry.to}`}>
-                  {entry.title}
+                  {navTitle(entry, language)}
                 </a>
-                <span className="row-list__meta">{entry.blurb}</span>
+                <span className="row-list__meta">{navBlurb(entry, language)}</span>
               </div>
               <Icon name="chevronRight" size={16} />
             </li>

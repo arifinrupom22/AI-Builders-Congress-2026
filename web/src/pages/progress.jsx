@@ -21,6 +21,8 @@ import {
   StatTile,
 } from '../components/ui.jsx';
 import { dayLabel, formatDueIn, formatNumber, formatPercent, formatRelative, pluralise, truncate } from '../lib/format.js';
+import { bilingual } from '../lib/i18n.js';
+import { serverText } from '../lib/serverText.js';
 
 /**
  * Entry point to the "Due for review" queue: live counts from the server and
@@ -28,7 +30,8 @@ import { dayLabel, formatDueIn, formatNumber, formatPercent, formatRelative, plu
  * empty queue says when the next card is due instead of looking broken.
  */
 function ReviewQueueCard() {
-  const { learnerId } = useApp();
+  const { learnerId, language } = useApp();
+  const bn = language === 'bn';
   const [summary, setSummary] = useState(null);
   const [failed, setFailed] = useState(false);
 
@@ -53,21 +56,23 @@ function ReviewQueueCard() {
 
   return (
     <Card
-      title="Due for review"
-      subtitle="Cards your own ratings have scheduled to come back."
+      title={bn ? 'পুনরাবৃত্তির জন্য প্রস্তুত' : 'Due for review'}
+      subtitle={bn ? 'আপনার নিজের রেটিং অনুযায়ী ফিরে আসার কার্ড।' : 'Cards your own ratings have scheduled to come back.'}
       actions={
         <a className="ls-link" href="#/review">
-          Open the queue <Icon name="chevronRight" size={14} />
+          {bn ? 'কিউ খুলুন' : 'Open the queue'} <Icon name="chevronRight" size={14} />
         </a>
       }
     >
       {failed ? (
-        <p className="muted">The queue could not be counted right now — opening it will try again.</p>
+        <p className="muted">{bn ? 'এই মুহূর্তে কিউ গোনা যায়নি — খুললে আবার চেষ্টা হবে।' : 'The queue could not be counted right now — opening it will try again.'}</p>
       ) : !summary ? (
-        <LoadingPanel label="Checking what is due" rows={1} />
+        <LoadingPanel label={bn ? 'কী প্রস্তুত আছে দেখা হচ্ছে' : 'Checking what is due'} rows={1} />
       ) : (counts?.totalCards ?? 0) === 0 ? (
         <p className="muted">
-          No flashcards yet. Build a deck and rate a card and the schedule starts from your own answer.
+          {bn
+            ? 'এখনো কোনো ফ্ল্যাশকার্ড নেই। ডেক তৈরি করে একটি কার্ড রেট করুন, সময়সূচি আপনার উত্তর থেকেই শুরু হবে।'
+            : 'No flashcards yet. Build a deck and rate a card and the schedule starts from your own answer.'}
         </p>
       ) : counts.actionable > 0 ? (
         <p className="muted">
@@ -77,7 +82,7 @@ function ReviewQueueCard() {
         </p>
       ) : (
         <p className="muted">
-          Nothing due right now
+          {bilingual('Nothing due right now', 'এখন কিছু বাকি নেই')}
           {summary.nextDueAt ? ` — next card ${formatDueIn(summary.nextDueAt)}` : ''}
           {counts.upcoming > 0 ? ` · ${counts.upcoming} scheduled later` : ''}.
         </p>
@@ -86,7 +91,118 @@ function ReviewQueueCard() {
   );
 }
 
+/**
+ * Learning analytics. Verified quiz accuracy and evidence-based mastery are
+ * deliberately separate blocks; neither is converted into a single "progress"
+ * percentage, and the server's rule is shown next to the labels.
+ */
+function MasteryAnalyticsCard() {
+  const { learnerId, language } = useApp();
+  const bn = language === 'bn';
+  const [data, setData] = useState(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setData(null);
+    setFailed(false);
+    api
+      .learningAnalytics()
+      .then((result) => {
+        if (alive) setData(result);
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [learnerId]);
+
+  if (failed) return null;
+  if (!data) {
+    return (
+      <Card title={bn ? 'শেখার বিশ্লেষণ' : 'Learning analytics'}>
+        <LoadingPanel label={bn ? 'আপনার প্রমাণ পড়া হচ্ছে' : 'Reading your evidence'} rows={2} />
+      </Card>
+    );
+  }
+
+  const counts = data.mastery.counts;
+  return (
+    <Card
+      title={bn ? 'শেখার বিশ্লেষণ' : 'Learning analytics'}
+      subtitle={
+        bn
+          ? 'কুইজের নির্ভুলতা জমা দেওয়া উত্তর থেকে যাচাই করা। দক্ষতার অবস্থা রেকর্ড করা অনুশীলনের অনুমান, পরীক্ষার ফল নয়।'
+          : 'Quiz accuracy is verified from submitted answers. Mastery states are an estimate from recorded practice, not an exam result.'
+      }
+    >
+      <div className="split">
+        <div>
+          <h3 className="subhead">{bn ? 'যাচাই করা কুইজ পারফরম্যান্স' : 'Verified quiz performance'}</h3>
+          <p className="muted">
+            {data.verified.questionsAnswered > 0 ? (
+              <>
+                <strong>{formatPercent(data.verified.accuracy)}</strong> —{' '}
+                {bn
+                  ? `${data.verified.questionsAnswered}টি জমা দেওয়া উত্তরের মধ্যে ${data.verified.questionsCorrect}টি সঠিক, ${data.verified.quizzesAttempted}টি কুইজে। এটি সঠিক উত্তরের ফল, গ্রেড নয়।`
+                  : `${data.verified.questionsCorrect} of ${data.verified.questionsAnswered} submitted answers were correct across ${data.verified.quizzesAttempted} quiz${pluralise(data.verified.quizzesAttempted, '', 'zes')}. This is exact-answer performance, not a grade.`}
+              </>
+            ) : bn ? (
+              'এখনও কোনো কুইজের উত্তর জমা দেওয়া হয়নি, তাই যাচাই করা নির্ভুলতা দেখানোর মতো কিছু নেই।'
+            ) : (
+              'No quiz answers submitted yet, so there is no verified accuracy to show.'
+            )}
+          </p>
+        </div>
+        <div>
+          <h3 className="subhead">{bn ? 'প্রমাণভিত্তিক দক্ষতা' : 'Evidence-based mastery'}</h3>
+          <div className="kv-grid">
+            <div className="kv">
+              <span className="kv__k">{bn ? 'শক্তিশালী অনুশীলন রেকর্ড' : 'Strong practice record'}</span>
+              <span className="kv__v">{counts.mastered}</span>
+            </div>
+            <div className="kv">
+              <span className="kv__k">{bn ? 'পুনরাবৃত্তি দরকার' : 'Needs revision'}</span>
+              <span className="kv__v">{counts.needsRevision}</span>
+            </div>
+            <div className="kv">
+              <span className="kv__k">{bn ? 'উন্নতিশীল' : 'Developing'}</span>
+              <span className="kv__v">{counts.developing}</span>
+            </div>
+            <div className="kv">
+              <span className="kv__k">{bn ? 'যথেষ্ট প্রমাণ নেই' : 'Not enough evidence'}</span>
+              <span className="kv__v">{counts.notStarted}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {data.repeatedMistakes?.length ? (
+        <>
+          <h3 className="subhead">{bn ? 'বারবার ভুল' : 'Repeated mistakes'}</h3>
+          <ul className="ls-list">
+            {data.repeatedMistakes.map((mistake, index) => (
+              <li key={`${mistake.topic}-${index}`}>
+                <Badge tone="danger">missed {mistake.wrong}×</Badge>{' '}
+                {truncate(mistake.prompt, 110)}
+                <span className="muted-xs"> · {truncate(mistake.topic, 50)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+
+      <p className="muted-xs">{serverText(data.mastery.definition)}</p>
+      <p className="muted-xs">{serverText(data.disclaimer, bn)}</p>
+    </Card>
+  );
+}
+
 function ActivityChart({ activity, streakDays }) {
+  const { language } = useApp();
+  const bn = language === 'bn';
   const max = Math.max(1, ...activity.map((d) => d.quizzes + d.sessions + d.uploads));
   return (
     <div className="activity">
@@ -108,16 +224,16 @@ function ActivityChart({ activity, streakDays }) {
       </div>
       <div className="activity__legend">
         <span className="legend__item">
-          <i className="legend__dot legend__dot--quiz" /> quiz attempts
+          <i className="legend__dot legend__dot--quiz" /> {bn ? 'কুইজ চেষ্টা' : 'quiz attempts'}
         </span>
         <span className="legend__item">
-          <i className="legend__dot legend__dot--session" /> study sessions
+          <i className="legend__dot legend__dot--session" /> {bn ? 'অধ্যয়ন সেশন' : 'study sessions'}
         </span>
         <span className="legend__item">
-          <i className="legend__dot legend__dot--upload" /> uploads
+          <i className="legend__dot legend__dot--upload" /> {bn ? 'আপলোড' : 'uploads'}
         </span>
         <span className="legend__item legend__item--right">
-          <Icon name="flag" size={14} /> {streakDays} day streak
+          <Icon name="flag" size={14} /> {streakDays} {bn ? 'দিনের ধারা' : 'day streak'}
         </span>
       </div>
     </div>
@@ -125,7 +241,8 @@ function ActivityChart({ activity, streakDays }) {
 }
 
 export default function ProgressPage() {
-  const { learnerId } = useApp();
+  const { learnerId, language } = useApp();
+  const bn = language === 'bn';
   const [overview, setOverview] = useState(null);
   const [revision, setRevision] = useState(null);
   const [state, setState] = useState('loading');
@@ -156,8 +273,8 @@ export default function ProgressPage() {
   if (state === 'loading') {
     return (
       <div className="page">
-        <Card title="Progress">
-          <LoadingPanel label="Reading your practice record" rows={4} />
+        <Card title={bn ? 'অগ্রগতি' : 'Progress'}>
+          <LoadingPanel label={bn ? 'আপনার অনুশীলন রেকর্ড পড়া হচ্ছে' : 'Reading your practice record'} rows={4} />
         </Card>
       </div>
     );
@@ -166,7 +283,7 @@ export default function ProgressPage() {
   if (state === 'error') {
     return (
       <div className="page">
-        <ErrorPanel error={error} onRetry={() => load()} title="Could not load your progress" />
+        <ErrorPanel error={error} onRetry={() => load()} title={bn ? 'আপনার অগ্রগতি লোড করা যায়নি' : 'Could not load your progress'} />
       </div>
     );
   }
@@ -178,18 +295,22 @@ export default function ProgressPage() {
       <div className="page">
         <EmptyState
           icon="chart"
-          title="No practice recorded yet"
-          description="Progress here is built from the quizzes you submit and the sessions you start. Nothing is estimated, so there is nothing to show until you practise."
+          title={bn ? 'এখনো কোনো অনুশীলন রেকর্ড হয়নি' : 'No practice recorded yet'}
+          description={
+            bn
+              ? 'এখানকার অগ্রগতি আপনার জমা দেওয়া কুইজ ও শুরু করা সেশন থেকে তৈরি। কিছু অনুমান করা হয় না, তাই অনুশীলন না করলে দেখানোর কিছু থাকে না।'
+              : 'Progress here is built from the quizzes you submit and the sessions you start. Nothing is estimated, so there is nothing to show until you practise.'
+          }
           action={
             <a className="ls-btn ls-btn--primary ls-btn--md" href="#/quiz">
               <Icon name="quiz" size={17} />
-              <span>Take a practice quiz</span>
+              <span>{bn ? 'একটি অনুশীলন কুইজ দিন' : 'Take a practice quiz'}</span>
             </a>
           }
         />
         <ReviewQueueCard />
-        <Alert tone="info" title="What this page will show">
-          <p>{overview.disclaimer}</p>
+        <Alert tone="info" title={bn ? 'এই পাতায় কী দেখা যাবে' : 'What this page will show'}>
+          <p>{serverText(overview.disclaimer, bn)}</p>
         </Alert>
       </div>
     );
@@ -197,26 +318,27 @@ export default function ProgressPage() {
 
   return (
     <div className="page">
-      <section className="stat-row" aria-label="Totals">
-        <StatTile label="Materials" value={formatNumber(totals.materials)} hint={`${totals.readyMaterials} indexed`} icon="library" />
-        <StatTile label="Study sessions" value={formatNumber(totals.sessions)} hint="Conversations with the teacher" icon="teacher" />
-        <StatTile label="Quizzes attempted" value={formatNumber(totals.quizzesAttempted)} hint={`${totals.quizzesGenerated} generated`} icon="quiz" />
+      <section className="stat-row" aria-label={bn ? 'মোট' : 'Totals'}>
+        <StatTile label={bn ? 'উপকরণ' : 'Materials'} value={formatNumber(totals.materials)} hint={bn ? `${totals.readyMaterials}টি ইনডেক্স করা` : `${totals.readyMaterials} indexed`} icon="library" />
+        <StatTile label={bn ? 'অধ্যয়ন সেশন' : 'Study sessions'} value={formatNumber(totals.sessions)} hint={bn ? 'শিক্ষকের সঙ্গে কথোপকথন' : 'Conversations with the teacher'} icon="teacher" />
+        <StatTile label={bn ? 'কুইজ চেষ্টা' : 'Quizzes attempted'} value={formatNumber(totals.quizzesAttempted)} hint={bn ? `${totals.quizzesGenerated}টি তৈরি` : `${totals.quizzesGenerated} generated`} icon="quiz" />
         <StatTile
-          label="Accuracy"
+          label={bn ? 'নির্ভুলতা' : 'Accuracy'}
           value={formatPercent(totals.overallAccuracy)}
-          hint={`${formatNumber(totals.questionsCorrect)} of ${formatNumber(totals.questionsAnswered)} answered`}
+          hint={bn ? `${formatNumber(totals.questionsAnswered)}টির মধ্যে ${formatNumber(totals.questionsCorrect)}টি উত্তর দেওয়া` : `${formatNumber(totals.questionsCorrect)} of ${formatNumber(totals.questionsAnswered)} answered`}
           icon="target"
         />
       </section>
 
       <ReviewQueueCard />
+      <MasteryAnalyticsCard />
 
-      <Card title="Study activity" subtitle="The last 14 days, built only from recorded events.">
+      <Card title={bn ? 'অধ্যয়ন কার্যক্রম' : 'Study activity'} subtitle={bn ? 'শেষ ১৪ দিন, শুধু রেকর্ড করা ঘটনা থেকে।' : 'The last 14 days, built only from recorded events.'}>
         <ActivityChart activity={overview.activity} streakDays={overview.streakDays} />
       </Card>
 
       <div className="split">
-        <Card title="Revision plan" subtitle="Generated from your own attempts.">
+        <Card title={bn ? 'পুনরাবৃত্তি পরিকল্পনা' : 'Revision plan'} subtitle={bn ? 'আপনার নিজের চেষ্টা থেকে তৈরি।' : 'Generated from your own attempts.'}>
           {revision.weakTopics?.length ? (
             <ul className="revision-list">
               {revision.weakTopics.map((topic) => (
@@ -255,7 +377,7 @@ export default function ProgressPage() {
 
           {revision.topicsWithSingleAttempt?.length ? (
             <>
-              <h3 className="subhead">Seen once only</h3>
+              <h3 className="subhead">{bn ? 'শুধু একবার দেখা হয়েছে' : 'Seen once only'}</h3>
               <ul className="chip-list">
                 {revision.topicsWithSingleAttempt.map((topic) => (
                   <li key={topic} className="chip">
@@ -266,10 +388,10 @@ export default function ProgressPage() {
             </>
           ) : null}
 
-          <p className="muted-xs">{revision.disclaimer}</p>
+          <p className="muted-xs">{serverText(revision.disclaimer, bn)}</p>
         </Card>
 
-        <Card title="Recent attempts" subtitle="Most recent first.">
+        <Card title={bn ? 'সাম্প্রতিক চেষ্টা' : 'Recent attempts'} subtitle={bn ? 'সবচেয়ে নতুন আগে।' : 'Most recent first.'}>
           {overview.recentAttempts?.length ? (
             <ul className="row-list">
               {overview.recentAttempts.map((attempt) => {
@@ -290,25 +412,29 @@ export default function ProgressPage() {
               })}
             </ul>
           ) : (
-            <p className="muted">No quiz attempts recorded yet.</p>
+            <p className="muted">{bn ? 'এখনো কোনো কুইজ চেষ্টা রেকর্ড হয়নি।' : 'No quiz attempts recorded yet.'}</p>
           )}
         </Card>
       </div>
 
       <Card
-        title="Topic breakdown"
-        subtitle={`${overview.topics.length} topic${pluralise(overview.topics.length, '', 's')} derived from the documents you practised.`}
+        title={bn ? 'বিষয়ভিত্তিক বিভাজন' : 'Topic breakdown'}
+        subtitle={
+          bn
+            ? `আপনি যে নথিগুলো অনুশীলন করেছেন সেগুলো থেকে ${overview.topics.length}টি বিষয় পাওয়া গেছে।`
+            : `${overview.topics.length} topic${pluralise(overview.topics.length, '', 's')} derived from the documents you practised.`
+        }
       >
         {overview.topics.length ? (
           <div className="table-wrap">
             <table className="ls-table">
               <thead>
                 <tr>
-                  <th scope="col">Topic</th>
-                  <th scope="col">Answered</th>
-                  <th scope="col">Correct</th>
-                  <th scope="col">Accuracy</th>
-                  <th scope="col">Source documents</th>
+                  <th scope="col">{bn ? 'বিষয়' : 'Topic'}</th>
+                  <th scope="col">{bn ? 'উত্তর দেওয়া' : 'Answered'}</th>
+                  <th scope="col">{bn ? 'সঠিক' : 'Correct'}</th>
+                  <th scope="col">{bn ? 'নির্ভুলতা' : 'Accuracy'}</th>
+                  <th scope="col">{bn ? 'উৎস নথি' : 'Source documents'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -336,20 +462,20 @@ export default function ProgressPage() {
             </table>
           </div>
         ) : (
-          <p className="muted">No topic data yet.</p>
+          <p className="muted">{bn ? 'এখনো কোনো বিষয়ের তথ্য নেই।' : 'No topic data yet.'}</p>
         )}
 
-        <p className="muted-xs">{overview.disclaimer}</p>
+        <p className="muted-xs">{serverText(overview.disclaimer, bn)}</p>
 
         <div className="row-actions">
           <Button variant="secondary" icon="refresh" onClick={() => load()}>
-            Refresh
+            {bn ? 'রিফ্রেশ' : 'Refresh'}
           </Button>
         </div>
       </Card>
 
       {overview.strongestTopics?.length ? (
-        <Card title="Going well" subtitle="Topics where you are answering most questions correctly.">
+        <Card title={bn ? 'ভালো চলছে' : 'Going well'} subtitle={bn ? 'যেসব বিষয়ে আপনি বেশিরভাগ প্রশ্নের সঠিক উত্তর দিচ্ছেন।' : 'Topics where you are answering most questions correctly.'}>
           <ul className="chip-list">
             {overview.strongestTopics.map((topic) => (
               <li key={topic.topic} className="chip">

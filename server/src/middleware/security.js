@@ -60,7 +60,13 @@ export function corsGuard(allowedOrigins) {
     // explicitly allowed origin. It is never combined with a wildcard.
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Learner-Id, X-CSRF-Token, X-Request-Id');
+    // `Authorization` must be listed: the cross-origin development client sends
+    // a Firebase bearer token. Without it the browser's preflight blocks every
+    // signed-in call before the server ever sees the request.
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization, X-Learner-Id, X-CSRF-Token, X-Request-Id',
+    );
     res.setHeader('Access-Control-Max-Age', '600');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     return next();
@@ -82,6 +88,13 @@ export function securityHeaders(req, res, next) {
   // that looked like a dead button. `(self)` allows only this origin; camera and
   // geolocation stay closed.
   res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), microphone=(self)');
+  // Ask browsers to stay on HTTPS for a year once they have seen the site over
+  // HTTPS. It is sent only for a connection that really was HTTPS (directly, or
+  // through a proxy that says so); over plain HTTP the header is ignored by
+  // browsers anyway, and sending it there would make local development noisy.
+  if (req.secure === true || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   // API responses must never be cached by a shared proxy: they can contain a
   // student's own material.
   if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');

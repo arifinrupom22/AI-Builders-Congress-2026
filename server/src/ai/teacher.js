@@ -13,6 +13,7 @@
  * never present a local extractive answer as if a model wrote it.
  */
 import { contentTokens, detectQuestionLanguage } from '../retrieval/tokenize.js';
+import { correctTechnicalQuery } from '../retrieval/technicalTerms.js';
 import {
   ANSWER_MODES,
   ANSWER_LENGTHS,
@@ -26,14 +27,22 @@ import {
   normaliseAnswerFormat,
   BANGLA_RETRY_DIRECTIVE,
   ENGLISH_RETRY_DIRECTIVE,
+  CITATION_RETRY_DIRECTIVE,
+  UNSUPPORTED_CLAIM_RETRY_DIRECTIVE,
 } from './prompts.js';
 import { detectAnswerRequest, detectSmallTalk, isFollowUp, isTimeSensitive } from './instructions.js';
+import { detectTopicIntent, cleanTopic } from './topicIntent.js';
+import { buildDeterministicQuiz, matchDefinition } from '../quiz/generator.js';
+import { splitSentences } from './extractive-utils.js';
 import {
   preparePassages,
   validateCitations,
   stripInvalidCitations,
   stripInvalidWebCitations,
   findUnsupportedQuotes,
+  findUnsupportedClaims,
+  findUncitedClaims,
+  verifyClaimSupport,
   clampAnswer,
 } from './grounding.js';
 import {
@@ -53,6 +62,12 @@ import {
   hasIdentityLeak,
   sanitizeIdentityAnswer,
 } from './identity.js';
+
+/** Does an answer in one script cite passages written in another? */
+function hasCrossScriptAnswer(answer, passages) {
+  const answerBangla = /[\u0980-\u09FF]/.test(String(answer ?? ''));
+  return (passages ?? []).some((p) => /[\u0980-\u09FF]/.test(String(p.text ?? '')) !== answerBangla);
+}
 
 /** Bangla characters in a string - the measure of "is this really Bangla". */
 export function banglaCharCount(text) {
@@ -339,12 +354,248 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     };
   }
 
+  /**
+   * "Amk ei topic ar question deu" - the student wants practice questions, not
+   * a fact lookup. Built from the same indexed passages the quiz page uses, with
+   * the deterministic generator, so every question, option and explanation is
+   * traceable to a real document and page. No model is required for this path,
+   * and no model is claimed: the answer says it was built locally.
+   */
+  async function answerPractice({
+    learnerId,
+    materialIds,
+    question,
+    previousQuestion,
+    history,
+    intent,
+  }) {
+    const detected = detectQuestionLanguage(question);
+    const language = detected === 'en' ? 'en' : 'bn';
+    const topic = intent.topic || cleanTopic(previousQuestion ?? '') || '';
+    const count = Math.max(1, Math.min(intent.count ?? 1, 10));
+    const all = await retrieval.allPassages(learnerId, materialIds);
+
+    const baseRetrieval = {
+      queryTerms: topic ? contentTokens(topic) : [],
+      unknownTerms: [],
+      knownTerms: 0,
+      vocabularyOk: true,
+      reason: null,
+      closestPassages: [],
+      documentsSearched: all.length,
+      hasMaterials: all.length > 0,
+      searchedMaterialIds: materialIds ?? [],
+      minScore: config.retrieval.minScore,
+      topK: config.retrieval.topK,
+      passages: [],
+    };
+
+    if (all.length === 0) {
+      return {
+        answer: buildNoMaterialsAnswer({ language }),
+        kind: 'no_materials',
+        generationMode: 'demo',
+        provider: providerInfo,
+        fallback: null,
+        citations: [],
+        warnings: [],
+        unsupportedQuotes: [],
+        retrieval: baseRetrieval,
+        provenance:
+          'No study material is indexed for this learner, so no question could be built from it.',
+      };
+    }
+
+    let pool = all;
+    if (topic) {
+      const search = await retrieval.search({
+        learnerId,
+        query: topic,
+        materialIds,
+        topK: 12,
+        // A broad topic is allowed to match loosely; every question still comes
+        // only from passages that are actually in the library.
+        minScore: Math.min(config.retrieval.minScore, 0.2),
+      });
+      if (search.results.length > 0) {
+        const ids = new Set(search.results.map((hit) => hit.passageId));
+        pool = all.filter((passage) => ids.has(passage.passageId ?? passage.id));
+        baseRetrieval.queryTerms = search.queryTerms;
+        baseRetrieval.knownTerms = search.knownTerms;
+        baseRetrieval.unknownTerms = search.unknownTerms;
+        baseRetrieval.vocabularyOk = search.vocabularyOk;
+        baseRetrieval.reason = search.reason;
+        baseRetrieval.closestPassages = search.candidates;
+        baseRetrieval.passages = search.results.map((hit) => ({
+          passageId: hit.passageId,
+          materialId: hit.materialId,
+          documentName: hit.documentName,
+          pageNumber: hit.pageNumber,
+          score: hit.score,
+          matchedTerms: hit.matchedTerms,
+        }));
+      }
+    }
+
+    const zipped = pool.map((passage) => ({
+      ...passage,
+      id: passage.passageId ?? passage.id,
+      passageId: passage.passageId ?? passage.id,
+    }));
+    const built = buildDeterministicQuiz({
+      passages: zipped,
+      questionCount: count,
+      seedText: `${topic || 'whole-material'}:${count}:${intent.difficulty ?? 'any'}`,
+      language,
+      style: intent.difficulty === 'easy' ? 'recall' : 'mixed',
+    });
+
+    // A small chapter often has fewer than four definitions, so the four-option
+    // generator has nothing to build distractors from. A short-answer practice
+    // question is still a real, grounded question: open, answered, and cited.
+    let items = built.questions ?? [];
+    if (items.length === 0) {
+      for (const passage of zipped) {
+        if (items.length >= count) break;
+        for (const raw of splitSentences(passage.text ?? '')) {
+          if (items.length >= count) break;
+          const sentence = String(raw).replace(/\s+/g, ' ').trim();
+          const match = matchDefinition(sentence);
+          if (!match) continue;
+          if (items.some((item) => item.prompt.includes(match.term))) continue;
+          items.push({
+            id: `q${items.length + 1}`,
+            prompt: language === 'bn' ? `${match.term} কী?` : `What is ${match.term}?`,
+            answer: match.definition.trim(),
+            explanation:
+              language === 'bn'
+                ? `উপকরণে বলা হয়েছে: “${sentence}”`
+                : `Your material says: "${sentence}"`,
+            source: {
+              materialId: passage.materialId ?? null,
+              documentName: passage.documentName ?? null,
+              pageNumber: passage.pageNumber ?? null,
+              passageId: passage.passageId ?? null,
+            },
+          });
+        }
+      }
+    }
+
+    if (items.length === 0) {
+      const sources = [...new Set(zipped.map((p) => p.documentName))].slice(0, 5);
+      return {
+        answer:
+          language === 'bn'
+            ? `এই উপকরণ থেকে নির্ভরযোগ্য প্রশ্ন তৈরি করা যায়নি। ${sources.length ? `যেসব নথি পাওয়া গেছে: ${sources.join(', ')}। ` : ''}আরেকটি অধ্যায় বা বেশি পূর্ণ বাক্য থাকা নথি বেছে নিয়ে আবার বলুন।`
+            : `I could not build a supported question from this material.${sources.length ? ` Documents found: ${sources.join(', ')}.` : ''} Choose a chapter with more full sentences and ask again.`,
+        kind: 'practice_unavailable',
+        generationMode: 'instant',
+        provider: providerInfo,
+        fallback: null,
+        citations: [],
+        warnings: [],
+        unsupportedQuotes: [],
+        retrieval: baseRetrieval,
+        provenance:
+          'The local deterministic generator found no definition or statement in these passages that could support a four-option question, so it built nothing rather than invent one.',
+      };
+    }
+
+    // One citation per source passage, in the same shape as an answer citation so
+    // the existing source viewer opens the right file and page.
+    const citations = [];
+    const citationIdByPassage = new Map();
+    for (const item of items) {
+      const source = item.source ?? {};
+      const key = source.passageId ?? `${source.documentName}:${source.pageNumber}`;
+      if (citationIdByPassage.has(key)) continue;
+      const passage = zipped.find((p) => (p.passageId ?? p.id) === source.passageId) ?? null;
+      const id = `S${citations.length + 1}`;
+      citationIdByPassage.set(key, id);
+      citations.push({
+        id,
+        materialId: source.materialId ?? passage?.materialId ?? null,
+        documentName: source.documentName ?? passage?.documentName ?? null,
+        pageNumber: source.pageNumber ?? passage?.pageNumber ?? 1,
+        snippet: String(passage?.text ?? '').replace(/\s+/g, ' ').slice(0, 320),
+      });
+    }
+
+    const questions = items.map((item, index) => {
+      const source = item.source ?? {};
+      const key = source.passageId ?? `${source.documentName}:${source.pageNumber}`;
+      return {
+        id: item.id ?? `q${index + 1}`,
+        prompt: item.prompt,
+        options: item.options ?? null,
+        answerIndex: item.answerIndex ?? null,
+        answer: item.answer ?? null,
+        explanation: item.explanation,
+        source: {
+          materialId: source.materialId ?? null,
+          documentName: source.documentName ?? null,
+          pageNumber: source.pageNumber ?? null,
+          citationId: citationIdByPassage.get(key) ?? null,
+        },
+      };
+    });
+
+    const intro =
+      language === 'bn'
+        ? `**অনুশীলন প্রশ্ন**\n\n${questions.length === 1 ? 'একটি' : `${questions.length}টি`} প্রশ্ন আপনার নির্বাচিত উপকরণ থেকে তৈরি করেছি${topic ? ` — বিষয়: ${topic}` : ''}। প্রতিটি প্রশ্নের উৎস নিচে দেওয়া আছে।${
+            intent.showAnswer
+              ? ' সঠিক উত্তর ও সংক্ষিপ্ত ব্যাখ্যাও দেখানো হয়েছে।'
+              : ' উত্তর লুকানো আছে — আগে নিজে উত্তর দিন, তারপর “উত্তর দেখুন” চাপুন।'
+          }`
+        : `**Practice questions**\n\nI built ${questions.length === 1 ? 'one question' : `${questions.length} questions`} from your selected material${topic ? ` — topic: ${topic}` : ''}. Each one shows its source below.${
+            intent.showAnswer ? ' The correct answer and a short explanation are shown too.' : ' The answer is hidden - answer it yourself first, then press "Show answer".'
+          }`;
+
+    const warnings = [];
+    if (built.reason) {
+      warnings.push({ code: 'fewer_questions', message: built.reason });
+    } else if (items.length < count) {
+      warnings.push({
+        code: 'fewer_questions',
+        message: `Built ${items.length} of ${count} requested question(s). The material did not contain more distinct facts to ask about, so nothing was invented to fill the gap.`,
+      });
+    }
+
+    return {
+      answer: intro,
+      kind: 'practice',
+      generationMode: 'instant',
+      provider: providerInfo,
+      fallback: null,
+      citations,
+      warnings,
+      unsupportedQuotes: [],
+      retrieval: { ...baseRetrieval, passages: baseRetrieval.passages.length ? baseRetrieval.passages : zipped.slice(0, 8).map((p) => ({ passageId: p.passageId, materialId: p.materialId, documentName: p.documentName, pageNumber: p.pageNumber, score: 1, matchedTerms: [] })) },
+      practice: {
+        questions,
+        showAnswer: intent.showAnswer,
+        hidden: !intent.showAnswer,
+        difficulty: intent.difficulty,
+        requestedCount: count,
+        generatedCount: questions.length,
+        topic: topic || null,
+        previousQuestionUsed: !intent.topic && Boolean(previousQuestion),
+      },
+      provenance:
+        'Built locally from your own passages by the deterministic question generator. Every prompt, option and explanation is traceable to the cited document and page; no AI model was called for this question.',
+    };
+  }
+
   async function answer({
     learnerId,
     question,
     mode = DEFAULT_MODE,
     length = DEFAULT_LENGTH,
     materialIds = null,
+    // 'material' (default) answers only from the student's own documents.
+    // 'general' answers from general knowledge and says so, with no citations.
+    scope = 'material',
     previousQuestion = null,
     history = [],
     onDelta = null,
@@ -369,14 +620,50 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     if (smallTalk === 'study') return answerStudyIntent({ learnerId, question });
     if (smallTalk) return answerSmallTalk({ learnerId, category: smallTalk, question, onDelta, signal });
 
+    // "amk ei topic ar question deu" is a request for practice questions. It is
+    // not a fact lookup, so it must not be searched as one: that is how the
+    // filler words ended up listed back to the student as "missing terms".
+    const intent = detectTopicIntent(question);
+    if (intent.practice) {
+      return answerPractice({ learnerId, materialIds, question, previousQuestion, history, intent });
+    }
+
+    // A technical term typed with a spelling mistake must reach the right
+    // passages. "acurator ki?" used to fall through to a general answer, where a
+    // model read the unknown word as a place. The correction uses an engineering
+    // dictionary plus the material's own vocabulary, and a tie is never guessed:
+    // the student is asked which term they meant.
+    // A lightweight retrieval stub in a unit test may not expose the index; an
+    // empty vocabulary only lowers the correction's confidence, never breaks it.
+    const vocabulary =
+      typeof retrieval.vocabulary === 'function' ? await retrieval.vocabulary(learnerId) : [];
+    const spelling = correctTechnicalQuery({ query: intent.topic || question, vocabulary });
+    const correctionWarning =
+      spelling.corrections.length > 0
+        ? {
+            code: 'technical_term_corrected',
+            message: `Read “${spelling.corrections[0].written}” as “${spelling.corrections[0].term}” (${spelling.corrections[0].subject}). Your question is unchanged; the search and the answer used the technical term.`,
+          }
+        : null;
+
     // Follow-ups ("aro bolo", "eta bujhlam na", "example dao") inherit the
     // topic of the previous turn. Searching them on their own matched nothing
     // and produced a fresh, unrelated general answer.
     const lastUserTurn = [...history].reverse().find((turn) => turn?.role === 'user')?.content ?? '';
-    const followUp = Boolean(lastUserTurn) && isFollowUp(question);
-    const retrievalQuery = followUp ? `${String(lastUserTurn).slice(0, 300)} ${question}`.trim() : question;
+    // "aro detail dao" and "step by step bolo" are follow-ups too, even when
+    // the phrasing is not in the fixed follow-up list.
+    const followUp =
+      Boolean(lastUserTurn) && (isFollowUp(question) || (intent.style && !intent.topic));
+    // Instruction words ("amk", "deu", "ta", "shohoj kore bujhao") are not
+    // search terms. Only the topic is searched; when the instruction names no
+    // topic, the previous turn supplies it.
+    const cleanedTopic = spelling.corrected;
+    const ownQuery = cleanedTopic.length >= 2 ? cleanedTopic : question;
+    const retrievalQuery = followUp
+      ? `${String(lastUserTurn).slice(0, 300)} ${cleanedTopic || question}`.trim()
+      : ownQuery;
 
-    let askedQuestion = question;
+    let askedQuestion = spelling.corrected || question;
     let instructionLanguage = null;
     let search = await retrieval.search({ learnerId, query: retrievalQuery, materialIds });
 
@@ -430,6 +717,9 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       searchedMaterialIds: search.searchedMaterialIds,
       minScore: search.minScore,
       topK: search.topK,
+      // What the correction decided, so the UI can show it and the transcript
+      // keeps the record after a reload.
+      spelling,
       passages: search.results.map((r) => ({
         passageId: r.passageId,
         materialId: r.materialId,
@@ -439,6 +729,38 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         matchedTerms: r.matchedTerms,
       })),
     };
+
+    // Two technical terms are equally close to the written word. Guessing one
+    // would answer a question the student did not ask, so ask them instead.
+    if (spelling.uncertain.length > 0) {
+      const [first] = spelling.uncertain;
+      const options = first.candidates.map((candidate) => `**${candidate.term}** (${candidate.subject})`);
+      const joined = options.join(language === 'bn' ? ' অথবা ' : ' or ');
+      const answer =
+        language === 'bn'
+          ? `আপনি লিখেছেন “${first.written}”। আপনি কি বোঝাতে চেয়েছেন ${joined}? আমি আপনার প্রশ্ন বদলাইনি। যেটি চান, সেটি লিখুন।`
+          : `You wrote “${first.written}”. Did you mean ${joined}? I did not change your question. Type the term you meant.`;
+      return {
+        answer,
+        kind: 'clarification',
+        scope: scope === 'general' ? 'general' : 'material',
+        generationMode: 'demo',
+        provider: providerInfo,
+        fallback: null,
+        citations: [],
+        warnings: [
+          {
+            code: 'technical_term_uncertain',
+            message: 'The written word is equally close to more than one technical term, so nothing was retrieved and no answer was generated until the student confirms which term they meant.',
+          },
+        ],
+        unsupportedQuotes: [],
+        retrieval: baseRetrieval,
+        spelling,
+        provenance:
+          'The question was not changed and no passage was retrieved: the technical term could be two different things.',
+      };
+    }
 
     /**
      * Answer a question the material does not cover, with the model, and label
@@ -488,6 +810,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         timeSensitive,
         today: new Date().toISOString().slice(0, 10),
         live,
+        spelling,
       });
 
       let response;
@@ -545,6 +868,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
             'Your uploaded material does not cover this question, so this answer is general knowledge. Nothing here is cited from your files.',
         },
       ];
+      if (correctionWarning) generalWarnings.push(correctionWarning);
       if (timeSensitive && !live) {
         generalWarnings.push({
           code: 'time_sensitive_unverified',
@@ -656,14 +980,76 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       };
     }
 
-    // --- nothing uploaded yet -------------------------------------------------
-    if (!search.hasMaterials) {
+    // --- general knowledge requested explicitly -------------------------------
+    // The student chose "General knowledge", so the material is not searched for
+    // this answer and nothing is cited from it. This is a different answer from
+    // "your files do not cover this": here the student asked for it on purpose.
+    if (scope === 'general') {
       const general = await generateGeneral([]);
       if (general === AI_UNAVAILABLE) return unavailableAnswer();
-      if (general) return general;
+      if (general) {
+        return {
+          ...general,
+          scope: 'general',
+          warnings: [
+            {
+              code: 'explicit_general_scope',
+              message:
+                'You chose General knowledge, so this answer comes from the AI model rather than your uploaded material. No citation from your files is shown.',
+            },
+            ...general.warnings,
+          ],
+          retrieval: { ...general.retrieval, searchedMaterialIds: [], generalScope: true },
+        };
+      }
+      const busy = unavailableAnswer();
+      return {
+        ...busy,
+        scope: 'general',
+        warnings: [
+          {
+            code: 'general_scope_unavailable',
+            message:
+              'You chose General knowledge, but no AI provider is configured, so there is nothing to answer from. Upload material and ask from it, or configure a provider key.',
+          },
+          ...busy.warnings,
+        ],
+      };
+    }
+
+    // --- nothing uploaded yet, but the student chose Material + AI teacher ----
+    // An empty library is not a reason to refuse a general educational
+    // question. In material_ai mode the AI teacher answers from its own
+    // knowledge and the answer is labelled as general knowledge, with no
+    // document citation. Strict `material` mode keeps its honest refusal, and
+    // with no provider configured the refusal below is unchanged.
+    if (!search.hasMaterials && scope === 'material_ai') {
+      const general = await generateGeneral([]);
+      if (general && general !== AI_UNAVAILABLE) {
+        return {
+          ...general,
+          scope: 'material_ai',
+          warnings: [
+            {
+              code: 'general_explanation',
+              message:
+                'No study material is uploaded, so this is a general explanation from the AI teacher. Nothing here is cited from your files.',
+            },
+            ...general.warnings,
+          ],
+          retrieval: { ...general.retrieval, outsideMaterial: true, topics: [] },
+        };
+      }
+      // No provider (or it failed): fall through to the honest no-materials
+      // reply. A general answer is never invented locally.
+    }
+
+    // --- nothing uploaded yet -------------------------------------------------
+    if (!search.hasMaterials) {
       return {
         answer: buildNoMaterialsAnswer({ language }),
         kind: 'no_materials',
+        scope: 'material',
         generationMode: 'demo',
         provider: providerInfo,
         fallback: null,
@@ -676,13 +1062,40 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       };
     }
 
+    // --- material + AI teacher: answer from the material first ---------------
+    // The student chose "Material + AI teacher". The passages were searched
+    // first; only when they cannot support an answer does the model supply a
+    // general explanation, and that part is labelled as outside the material.
+    if (!search.supported && scope === 'material_ai') {
+      const owned = await retrieval.allPassages(learnerId, materialIds);
+      const titles = uniqueTopics(owned, 6);
+      const general = await generateGeneral(titles);
+      if (general && general !== AI_UNAVAILABLE) {
+        return {
+          ...general,
+          scope: 'material_ai',
+          warnings: [
+            {
+              code: 'general_explanation',
+              message:
+                'Your uploaded material does not contain an answer, so this is a general explanation from the AI teacher, not from your files. No document citation is shown for it.',
+            },
+            ...general.warnings,
+          ],
+          // `titles` is the variable that exists here; the old `topics` name
+          // was undefined and crashed every live general answer that had a
+          // library beside it (a 500 on "What is the capital of Mongolia?").
+          retrieval: { ...general.retrieval, outsideMaterial: true, topics: titles },
+        };
+      }
+      // No provider (or it failed): fall through to the honest material refusal;
+      // a general answer is never invented locally.
+    }
+
     // --- material exists but does not answer the question --------------------
     if (!search.supported) {
       const owned = await retrieval.allPassages(learnerId, materialIds);
       const availableTopics = uniqueTopics(owned);
-      const general = await generateGeneral(availableTopics);
-      if (general === AI_UNAVAILABLE) return unavailableAnswer();
-      if (general) return general;
       return {
         answer: buildInsufficientAnswer({
           language,
@@ -692,6 +1105,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
           reason: search.reason,
         }),
         kind: 'insufficient_material',
+        scope: 'material',
         generationMode: 'demo',
         provider: providerInfo,
         fallback: null,
@@ -717,7 +1131,9 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     let rawAnswer = null;
     let fallback = null;
     let generationMode = 'demo';
+    let answerMessages = null;
     const warnings = [...notes];
+    if (correctionWarning) warnings.push(correctionWarning);
     if (focus.dropped.length > 0) {
       warnings.push({
         code: 'answered_from_one_document',
@@ -729,7 +1145,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       try {
         const startedAt = Date.now();
         const maxTokens = safeLength === 'detailed' ? 2200 : 1400;
-        const messages = buildAnswerMessages({
+        answerMessages = buildAnswerMessages({
           question: askedQuestion,
           passages,
           mode: safeMode,
@@ -737,9 +1153,16 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
           language,
           banglish,
           history,
+          spelling,
         });
 
-        const response = await chatWithLanguage({ messages, maxTokens, language, onDelta, signal });
+        const response = await chatWithLanguage({
+          messages: answerMessages,
+          maxTokens,
+          language,
+          onDelta,
+          signal,
+        });
         rawAnswer = response.content;
         generationMode = 'live';
         logger.info('answer generated', {
@@ -770,7 +1193,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     }
 
     if (rawAnswer === null) {
-      const demo = buildDemoAnswer({ question, passages, mode: safeMode, length: safeLength, language });
+      const demo = buildDemoAnswer({ question: askedQuestion, passages, mode: safeMode, length: safeLength, language });
       rawAnswer = demo.markdown;
       if (demo.skippedAsInstruction > 0) {
         warnings.push({
@@ -781,6 +1204,90 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     }
 
     // --- verification --------------------------------------------------------
+    // A retrieved id is not evidence. Two separate checks run here:
+    //  1. Does the answer cite at least one retrieved passage at all?
+    //  2. Does each cited sentence state a number its own passage contains?
+    // A model that fails either test gets exactly one constrained retry. If it
+    // still fails, the extractive answer built from the retrieved passages is
+    // shown instead: an unverified live answer never keeps the "grounded" look.
+    let verificationRetried = false;
+    const extraction = () => buildDemoAnswer({ question: askedQuestion, passages, mode: safeMode, length: safeLength, language });
+
+    const retryWith = async (directive) => {
+      if (!answerMessages) return null;
+      try {
+        const retry = await provider.chat({
+          messages: answerMessages.map((message, index) =>
+            index === answerMessages.length - 1
+              ? { ...message, content: `${message.content}\n\n${directive}` }
+              : message,
+          ),
+          temperature: 0.2,
+          maxTokens: safeLength === 'detailed' ? 2200 : 1400,
+          signal,
+        });
+        verificationRetried = true;
+        return retry.content;
+      } catch (err) {
+        logger.warn('grounded answer retry failed', { learnerId, message: err.message });
+        return null;
+      }
+    };
+
+    if (generationMode === 'live') {
+      if (validateCitations(rawAnswer, passages).citedIds.length === 0) {
+        logger.warn('grounded answer cited no retrieved passage, retrying once', { learnerId });
+        const retryText = await retryWith(CITATION_RETRY_DIRECTIVE);
+        if (retryText && validateCitations(retryText, passages).citedIds.length > 0) rawAnswer = retryText;
+      }
+      if (validateCitations(rawAnswer, passages).citedIds.length === 0) {
+        rawAnswer = extraction().markdown;
+        generationMode = 'demo';
+        warnings.push({
+          code: 'answer_not_cited',
+          message:
+            'The AI answer did not cite any passage from your material, so it was not shown as a grounded answer. This answer is extracted directly from the retrieved passages instead.',
+        });
+        logger.warn('answer had no verified citation, using the extractive answer', { learnerId });
+      }
+    }
+
+    let claimsToCheck = findUnsupportedClaims(normaliseAnswerFormat(rawAnswer, language), passages);
+    if (generationMode === 'live' && claimsToCheck.length > 0) {
+      logger.warn('a cited claim stated a figure its passage does not', {
+        learnerId,
+        count: claimsToCheck.length,
+      });
+      const retryText = await retryWith(UNSUPPORTED_CLAIM_RETRY_DIRECTIVE);
+      if (retryText) {
+        const retryProblems = findUnsupportedClaims(normaliseAnswerFormat(retryText, language), passages);
+        if (retryProblems.length < claimsToCheck.length) {
+          rawAnswer = retryText;
+          claimsToCheck = retryProblems;
+        }
+      }
+    }
+    let removedClaims = 0;
+    if (claimsToCheck.length > 0) {
+      let withoutBadClaims = String(rawAnswer);
+      for (const problem of claimsToCheck) withoutBadClaims = withoutBadClaims.replace(problem.text, '');
+      removedClaims = claimsToCheck.length;
+      rawAnswer = withoutBadClaims.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+      warnings.push({
+        code: 'unsupported_claims_removed',
+        message: `${removedClaims} sentence(s) were removed because their cited passage does not support what they state (a figure, or a claim about a different thing).`,
+      });
+      if (banglaCharCount(rawAnswer) + latinCharCount(rawAnswer) < 80) {
+        rawAnswer = extraction().markdown;
+        generationMode = 'demo';
+        warnings.push({
+          code: 'answer_not_grounded',
+          message:
+            'No supported answer survived verification, so this answer is extracted directly from your material instead.',
+        });
+      }
+    }
+
     const { citations, invalidIds, citedIds } = validateCitations(rawAnswer, passages);
     // A Bangla term is shown with the spelling the student's own passage uses,
     // so what they revise from matches what they search for later.
@@ -789,6 +1296,27 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       passages,
     );
     const unsupportedQuotes = findUnsupportedQuotes(cleaned, passages);
+    // A cited sentence and an uncited factual sentence are different failures.
+    // Each sentence is judged on its own: one verified citation must not make
+    // the next unsourced claim look sourced.
+    const uncitedClaims = generationMode === 'live' ? findUncitedClaims(cleaned, passages) : [];
+    const evidence = verifyClaimSupport(cleaned, passages);
+    if (evidence.counts.cannotJudge > 0) {
+      warnings.push({
+        code: 'citation_cannot_judge',
+        message: `${evidence.counts.cannotJudge} sentence${evidence.counts.cannotJudge > 1 ? 's' : ''} could not be verified against the source: the answer and the passage are in different languages, or the sentence is too short to compare. They are shown but are not claimed as verified.`,
+      });
+    }
+    if (uncitedClaims.length > 0) {
+      logger.warn('answer contains factual sentences with no citation', {
+        learnerId,
+        count: uncitedClaims.length,
+      });
+      warnings.push({
+        code: 'unverified_claims',
+        message: `${uncitedClaims.length} factual sentence${uncitedClaims.length > 1 ? 's' : ''} in this answer carr${uncitedClaims.length > 1 ? 'y' : 'ies'} no citation, so ${uncitedClaims.length > 1 ? 'they' : 'it'} cannot be verified against your material. Check ${uncitedClaims.length > 1 ? 'them' : 'it'} against the sources below.`,
+      });
+    }
 
     if (invalidIds.length > 0) {
       logger.warn('model cited passages that were not retrieved', {
@@ -822,10 +1350,25 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     return {
       answer: cleaned,
       kind: 'grounded',
+      scope: 'material',
       generationMode,
       provider: providerInfo,
       fallback,
       citations,
+      spelling,
+      verification: {
+        citationsVerified: citedIds.length > 0,
+        citationCount: citedIds.length,
+        unsupportedClaimsRemoved: removedClaims,
+        uncitedClaims: uncitedClaims.length,
+        // Per-sentence verdicts: verified, unsupported, cannot_judge, uncited.
+        evidence: evidence.counts,
+        // A cited sentence whose wording could not be compared because the
+        // answer and the passage are in different scripts. It is kept, but the
+        // caller is told that deterministic support checking does not cover it.
+        crossLanguageClaims: citedIds.length > 0 && hasCrossScriptAnswer(cleaned, passages),
+        retried: verificationRetried,
+      },
       warnings,
       unsupportedQuotes,
       retrieval: { ...baseRetrieval, contextCharsUsed: usedChars, truncated },

@@ -13,6 +13,8 @@
  */
 
 import { createFirebaseAuthFlow } from './firebaseAuthCore.js';
+import { firebaseErrorMessage, firebaseErrorText } from './firebaseMessages.js';
+import { bilingual } from './i18n.js';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY ?? '',
@@ -28,27 +30,7 @@ export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey && firebaseConfig.authDomain && firebaseConfig.projectId && firebaseConfig.appId,
 );
 
-const MESSAGES = {
-  'auth/email-already-in-use': 'An account with this email already exists. Sign in instead, then resend the verification email if it never arrived.',
-  'auth/invalid-email': 'That email address is not valid.',
-  'auth/invalid-credential': 'Email or password is not correct.',
-  'auth/wrong-password': 'Email or password is not correct.',
-  'auth/user-not-found': 'Email or password is not correct.',
-  'auth/weak-password': 'Choose a stronger password (at least 8 characters).',
-  'auth/too-many-requests': 'Too many attempts. Wait a minute and try again.',
-  'auth/quota-exceeded': 'The daily verification-email limit for this project has been reached. Try again later.',
-  'auth/network-request-failed': 'Cannot reach Firebase. Check the connection and try again.',
-  'auth/operation-not-allowed': 'Email/password sign-in is not enabled in the Firebase project.',
-  'auth/missing-password': 'Enter your password.',
-  'auth/missing-email': 'Enter your email address.',
-  'auth/invalid-api-key': 'This build has an invalid Firebase API key. Rebuild the frontend with the project values.',
-};
-
-/** A human-readable message for a Firebase error code. */
-export function firebaseErrorMessage(err) {
-  const code = typeof err?.code === 'string' ? err.code : '';
-  return MESSAGES[code] ?? err?.message ?? 'Firebase could not complete that request.';
-}
+export { firebaseErrorMessage };
 
 let sdkPromise = null;
 let flow = null;
@@ -82,7 +64,9 @@ async function getFirebaseFlow() {
     flow = createFirebaseAuthFlow({
       sdk: { auth: loaded.auth, ...loaded.sdk },
       origin: typeof window === 'undefined' ? '' : window.location.origin,
-      describeError: firebaseErrorMessage,
+      // The send-failure text is shown inside the verification screen, so it
+      // follows the interface language like every other auth message.
+      describeError: (err) => firebaseErrorText(err, bilingual),
     });
   }
   return flow;

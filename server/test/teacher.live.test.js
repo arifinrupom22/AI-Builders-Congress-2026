@@ -102,7 +102,7 @@ function makeTeacher({ liveWeb = null } = {}) {
 
 test('a current-affairs answer uses live results, cites them and drops the stale caveat', async () => {
   const { teacher, calls } = makeTeacher({ liveWeb: { search: async () => liveResult } });
-  const result = await teacher.answer({ learnerId: 'local', question: 'Ajk ki chuti ache?' });
+  const result = await teacher.answer({ learnerId: 'local', question: 'Ajk ki chuti ache?', scope: 'general' });
 
   assert.equal(result.kind, 'general');
   assert.equal(result.live?.used, true);
@@ -124,7 +124,7 @@ test('a current-affairs answer uses live results, cites them and drops the stale
 
 test('when the live lookup finds nothing the honest caveat is kept', async () => {
   const { teacher } = makeTeacher({ liveWeb: { search: async () => ({ used: false, results: [] }) } });
-  const result = await teacher.answer({ learnerId: 'local', question: 'Ajk ki chuti ache?' });
+  const result = await teacher.answer({ learnerId: 'local', question: 'Ajk ki chuti ache?', scope: 'general' });
 
   assert.equal(result.kind, 'general');
   assert.equal(result.live, null);
@@ -139,7 +139,7 @@ test('a live lookup that throws never fails the answer', async () => {
       },
     },
   });
-  const result = await teacher.answer({ learnerId: 'local', question: 'Ajk ki chuti ache?' });
+  const result = await teacher.answer({ learnerId: 'local', question: 'Ajk ki chuti ache?', scope: 'general' });
   assert.equal(result.kind, 'general');
   assert.equal(result.live, null);
 });
@@ -322,7 +322,7 @@ test('a model that ignores the live results is replaced by a sourced digest', as
     liveWeb: { search: async () => liveResult },
   });
 
-  const result = await teacher.answer({ learnerId: 'local', question: 'Who is the new PM of Bangladesh?' });
+  const result = await teacher.answer({ learnerId: 'local', question: 'Who is the new PM of Bangladesh?', scope: 'general' });
   assert.equal(result.kind, 'general');
   assert.match(result.answer, /Bangladesh announces a new public holiday/);
   assert.match(result.answer, /\[W1\]/);
@@ -347,7 +347,7 @@ test('a provider failure still returns the live fact instead of a busy notice', 
     liveWeb: { search: async () => liveResult },
   });
 
-  const result = await teacher.answer({ learnerId: 'local', question: 'Who is the new PM of Bangladesh?' });
+  const result = await teacher.answer({ learnerId: 'local', question: 'Who is the new PM of Bangladesh?', scope: 'general' });
   assert.equal(result.kind, 'general');
   assert.match(result.answer, /Bangladesh announces a new public holiday/);
   assert.ok(result.warnings.some((warning) => warning.code === 'live_digest_used'));

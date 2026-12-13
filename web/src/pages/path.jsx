@@ -31,17 +31,18 @@ import {
 } from '../components/ui.jsx';
 import { VisualCanvas, DetailPanel, resolvePart } from './studio.jsx';
 import { formatDate, pluralise } from '../lib/format.js';
+import { bilingual } from '../lib/i18n.js';
 
 /** The exact phrase the server uses for a gap, so the UI can mirror it. */
 const NOT_COVERED = 'not covered in your material';
 
 const SIGNAL_LABELS = [
-  ['recurringTerms', 'recurring terms'],
-  ['sentencesScanned', 'usable sentences'],
-  ['relationsBetweenTerms', 'stated connections between terms'],
-  ['sequenceSentences', 'ordered-step sentences'],
-  ['datedSentences', 'dated sentences'],
-  ['comparisonSentences', 'contrast sentences'],
+  ['recurringTerms', 'recurring terms', 'বারবার আসা শব্দ'],
+  ['sentencesScanned', 'usable sentences', 'ব্যবহারযোগ্য বাক্য'],
+  ['relationsBetweenTerms', 'stated connections between terms', 'শব্দগুলোর মধ্যে বলা সম্পর্ক'],
+  ['sequenceSentences', 'ordered-step sentences', 'ধাপে ধাপে সাজানো বাক্য'],
+  ['datedSentences', 'dated sentences', 'তারিখসহ বাক্য'],
+  ['comparisonSentences', 'contrast sentences', 'তুলনামূলক বাক্য'],
 ];
 
 /**
@@ -71,7 +72,7 @@ function PartSources({ ids, citations }) {
           >
             <Icon name="quote" size={12} />
             <span>
-              [{citation.id}] {citation.documentName} · p. {citation.pageNumber}
+              [{citation.id}] {citation.documentName} · {bilingual('p.', 'পৃ.')} {citation.pageNumber}
             </span>
           </a>
         </li>
@@ -93,7 +94,7 @@ function PartBlock({ label, icon, part, citations, children }) {
         <>
           {part.concept ? (
             <p className="path-part__concept">
-              Builds on <strong>{part.concept}</strong>
+              {bilingual('Builds on', 'এর ভিত্তি')} <strong>{part.concept}</strong>
             </p>
           ) : null}
           <p className="path-part__text">{part.text}</p>
@@ -101,7 +102,7 @@ function PartBlock({ label, icon, part, citations, children }) {
         </>
       ) : (
         <p className="path-part__gap">
-          <span className="path-gap">{NOT_COVERED}</span>
+          <span className="path-gap">{bilingual(NOT_COVERED, 'আপনার উপকরণে নেই')}</span>
           {gapDetail(part.note) ? <span className="path-part__note">{gapDetail(part.note)}</span> : null}
         </p>
       )}
@@ -118,10 +119,10 @@ function RecallBlock({ question, citations, revealed, onReveal }) {
       <div className="path-part path-part--gap">
         <p className="path-part__label">
           <Icon name="lightbulb" size={14} />
-          <span>Recall question</span>
+          <span>{bilingual('Recall question', 'স্মরণ প্রশ্ন')}</span>
         </p>
         <p className="path-part__gap">
-          <span className="path-gap">{NOT_COVERED}</span>
+          <span className="path-gap">{bilingual(NOT_COVERED, 'আপনার উপকরণে নেই')}</span>
           {gapDetail(question.note) ? <span className="path-part__note">{gapDetail(question.note)}</span> : null}
         </p>
       </div>
@@ -131,21 +132,26 @@ function RecallBlock({ question, citations, revealed, onReveal }) {
     <div className="path-part">
       <p className="path-part__label">
         <Icon name="lightbulb" size={14} />
-        <span>Recall question</span>
+        <span>{bilingual('Recall question', 'স্মরণ প্রশ্ন')}</span>
       </p>
       <p className="path-part__question">{question.prompt}</p>
       {revealed ? (
         <div className="path-answer">
-          <p className="path-part__eyebrow">Answer</p>
+          <p className="path-part__eyebrow">{bilingual('Answer', 'উত্তর')}</p>
           <p className="path-part__text">{question.answer}</p>
           <PartSources ids={question.sourceIds} citations={citations} />
         </div>
       ) : (
         <div className="row-actions">
           <Button variant="secondary" size="sm" icon="eye" onClick={onReveal}>
-            Show the answer
+            {bilingual('Show the answer', 'উত্তর দেখান')}
           </Button>
-          <span className="muted-xs">Say it out loud first — the answer comes straight from your material.</span>
+          <span className="muted-xs">
+            {bilingual(
+              'Say it out loud first — the answer comes straight from your material.',
+              'আগে মুখে বলে নিন — উত্তর সোজা আপনার উপকরণ থেকেই আসে।',
+            )}
+          </span>
         </div>
       )}
     </div>
@@ -162,10 +168,10 @@ function VisualBlock({ step, busy, onBuild, partKey, onSelect }) {
       <div className="path-part path-part--gap">
         <p className="path-part__label">
           <Icon name="sitemap" size={14} />
-          <span>Visual</span>
+          <span>{bilingual('Visual', 'ছবি')}</span>
         </p>
         <p className="path-part__gap">
-          <span className="path-gap">no visual built</span>
+          <span className="path-gap">{bilingual('no visual built', 'কোনো ছবি তৈরি হয়নি')}</span>
           <span className="path-part__note">{support.reason}</span>
         </p>
       </div>
@@ -177,15 +183,17 @@ function VisualBlock({ step, busy, onBuild, partKey, onSelect }) {
       <div className="path-part">
         <p className="path-part__label">
           <Icon name="sitemap" size={14} />
-          <span>Visual · {support.label}</span>
+          <span>{bilingual('Visual', 'ছবি')} · {support.label}</span>
         </p>
         <p className="path-part__text">
-          The passages for this step carry enough structure for a {String(support.label ?? '').toLowerCase()}. Build it
-          here — it comes from the Visual Study Studio, with the same citations and the same honesty rules.
+          {bilingual(
+            `The passages for this step carry enough structure for a ${String(support.label ?? '').toLowerCase()}. Build it here — it comes from the Visual Study Studio, with the same citations and the same honesty rules.`,
+            'এই ধাপের অংশগুলোতে যথেষ্ট কাঠামো আছে। এখানে ছবিটি তৈরি করুন — এটি ভিজ্যুয়াল স্টুডিও থেকেই আসে, একই উৎস ও একই সততার নিয়মে।',
+          )}
         </p>
         <div className="row-actions">
           <Button variant="secondary" size="sm" icon="eye" loading={busy} disabled={busy} onClick={onBuild}>
-            Build this visual
+            {bilingual('Build this visual', 'এই ছবিটি তৈরি করুন')}
           </Button>
         </div>
       </div>
@@ -197,7 +205,7 @@ function VisualBlock({ step, busy, onBuild, partKey, onSelect }) {
     <div className="path-part">
       <p className="path-part__label">
         <Icon name="sitemap" size={14} />
-        <span>Visual · {support.label}</span>
+        <span>{bilingual('Visual', 'ছবি')} · {support.label}</span>
       </p>
       <div className="viz-layout path-viz">
         <div className="viz-layout__canvas">
@@ -214,7 +222,7 @@ function VisualBlock({ step, busy, onBuild, partKey, onSelect }) {
       </div>
       <details className="viz-text">
         <summary>
-          <Icon name="file" size={14} /> Accessible text version of this visual
+          <Icon name="file" size={14} /> {bilingual('Accessible text version of this visual', 'এই ছবির পাঠযোগ্য লেখা')}
         </summary>
         <pre className="viz-text__body">{support.visual.textVersion}</pre>
       </details>
@@ -248,14 +256,16 @@ function PathStep({
         <span className="path-step__heading">
           <span className="path-step__title">{step.title}</span>
           <span className="path-step__meta">
-            Step {index + 1} of {total} · {step.sourceIds.length} source
-            {pluralise(step.sourceIds.length, '', 's')}
+            {bilingual(
+              `Step ${index + 1} of ${total} · ${step.sourceIds.length} source${pluralise(step.sourceIds.length, '', 's')}`,
+              `ধাপ ${index + 1}/${total} · ${step.sourceIds.length}টি উৎস`,
+            )}
           </span>
         </span>
         <span className="path-step__state">
           {step.completed ? (
             <Badge tone="success" icon="check">
-              Completed
+              {bilingual('Completed', 'সম্পন্ন')}
             </Badge>
           ) : null}
         </span>
@@ -264,8 +274,18 @@ function PathStep({
 
       {expanded ? (
         <div className="path-step__body">
-          <PartBlock label="Prerequisite" icon="flag" part={step.prerequisite} citations={citations} />
-          <PartBlock label="Explanation" icon="lightbulb" part={step.explanation} citations={citations} />
+          <PartBlock
+            label={bilingual('Prerequisite', 'পূর্বজ্ঞান')}
+            icon="flag"
+            part={step.prerequisite}
+            citations={citations}
+          />
+          <PartBlock
+            label={bilingual('Explanation', 'ব্যাখ্যা')}
+            icon="lightbulb"
+            part={step.explanation}
+            citations={citations}
+          />
           <VisualBlock
             step={step}
             busy={visualBusy}
@@ -273,7 +293,12 @@ function PathStep({
             partKey={partKey}
             onSelect={onSelectPart}
           />
-          <PartBlock label="Worked example" icon="quote" part={step.example} citations={citations} />
+          <PartBlock
+            label={bilingual('Worked example', 'সমাধান করা উদাহরণ')}
+            icon="quote"
+            part={step.example}
+            citations={citations}
+          />
           <RecallBlock
             question={step.question}
             citations={citations}
@@ -289,14 +314,16 @@ function PathStep({
               loading={completing}
               onClick={() => onToggleComplete(!step.completed)}
             >
-              {step.completed ? 'Mark as not done' : 'Mark this step complete'}
+              {step.completed
+                ? bilingual('Mark as not done', 'অসম্পন্ন হিসেবে চিহ্নিত করুন')
+                : bilingual('Mark this step complete', 'এই ধাপ সম্পন্ন করুন')}
             </Button>
             {index < total - 1 ? (
               <Button variant="secondary" size="sm" iconRight="chevronRight" onClick={onContinue}>
-                Continue to step {index + 2}
+                {bilingual(`Continue to step ${index + 2}`, `ধাপ ${index + 2}-এ যান`)}
               </Button>
             ) : step.completed ? (
-              <span className="muted-xs">That was the last step of this path.</span>
+              <span className="muted-xs">{bilingual('That was the last step of this path.', 'এটিই এই পথের শেষ ধাপ।')}</span>
             ) : null}
           </div>
         </div>
@@ -416,7 +443,7 @@ export default function LearningPathPage() {
           setRecord(null);
           setOpenStepId(null);
         }
-        notify('Learning path deleted', 'success');
+        notify(bilingual('Learning path deleted', 'শেখার পথ মুছে ফেলা হয়েছে'), 'success');
       } catch (err) {
         notify(err.message, 'error');
       }
@@ -470,9 +497,9 @@ export default function LearningPathPage() {
     if (!record?.textVersion) return;
     try {
       await navigator.clipboard.writeText(record.textVersion);
-      notify('Text version copied to the clipboard', 'success');
+      notify(bilingual('Text version copied to the clipboard', 'লেখাটি ক্লিপবোর্ডে কপি হয়েছে'), 'success');
     } catch {
-      notify('Your browser blocked clipboard access.', 'error');
+      notify(bilingual('Your browser blocked clipboard access.', 'আপনার ব্রাউজার ক্লিপবোর্ড ব্যবহার করতে দেয়নি।'), 'error');
     }
   }, [record, notify]);
 
@@ -484,18 +511,22 @@ export default function LearningPathPage() {
     };
   }, [record]);
 
-  const kindLabelOf = (item) => (item === 'live' ? 'Live model' : 'Local extractive');
+  const kindLabelOf = (item) =>
+    item === 'live' ? bilingual('Live model', 'লাইভ মডেল') : bilingual('Local extractive', 'লোকাল এক্সট্রাকটিভ');
 
   if (materialsState !== 'loading' && ready.length === 0) {
     return (
       <div className="page">
         <EmptyState
           icon="route"
-          title="Nothing to learn a path from yet"
-          description="A learning path is built only from your own indexed material — every step quotes the passage it came from. Upload a chapter, notes or a lecture PDF first."
+          title={bilingual('Nothing to learn a path from yet', 'শেখার পথ বানানোর উপকরণ এখনও নেই')}
+          description={bilingual(
+            'A learning path is built only from your own indexed material — every step quotes the passage it came from. Upload a chapter, notes or a lecture PDF first.',
+            'শেখার পথ শুধু আপনার ইনডেক্স করা উপকরণ থেকেই তৈরি হয় — প্রতিটি ধাপ তার অংশের উদ্ধৃতি দেয়। আগে একটি অধ্যায়, নোট বা লেকচার পিডিএফ আপলোড করুন।',
+          )}
           action={
             <Button icon="upload" onClick={() => navigate('/materials')}>
-              Go to My Materials
+              {bilingual('Go to My Materials', 'আমার উপকরণে যান')}
             </Button>
           }
         />
@@ -506,13 +537,28 @@ export default function LearningPathPage() {
   return (
     <div className="page">
       <Card
-        title="What do you want to learn?"
-        subtitle="Pick one narrow topic. The path is built from your indexed material and breaks it into short, ordered steps — and where the material is silent, the step says so instead of guessing."
+        title={bilingual('What do you want to learn?', 'আপনি কী শিখতে চান?')}
+        subtitle={bilingual(
+          'Pick one narrow topic. The path is built from your indexed material and breaks it into short, ordered steps — and where the material is silent, the step says so instead of guessing.',
+          'একটি নির্দিষ্ট বিষয় বেছে নিন। আপনার ইনডেক্স করা উপকরণ থেকে পথ তৈরি হয় এবং তা ছোট, সাজানো ধাপে ভাগ হয় — উপকরণে যা নেই, ধাপটি অনুমান না করে তা-ই বলে।',
+        )}
       >
         <div className="stack-sm">
-          <ScopePicker materials={materials} selected={scope} onChange={setScope} noun="documents" verb="Building from" />
+          <ScopePicker
+            materials={materials}
+            selected={scope}
+            onChange={setScope}
+            noun={bilingual('documents', 'নথি')}
+            verb={bilingual('Building from', 'তৈরি হচ্ছে')}
+          />
 
-          <Field label="Topic" hint="One concept works best — e.g. photosynthesis, recursion, the Calvin cycle. Leave it blank to work through the whole selection in source order.">
+          <Field
+            label={bilingual('Topic', 'বিষয়')}
+            hint={bilingual(
+              'One concept works best — e.g. photosynthesis, recursion, the Calvin cycle. Leave it blank to work through the whole selection in source order.',
+              'একটি ধারণাই ভালো কাজ করে — যেমন সালোকসংশ্লেষণ, রিকার্শন, ক্যালভিন চক্র। ফাঁকা রাখলে পুরো নির্বাচন উৎসের ক্রমে দেখা হবে।',
+            )}
+          >
             {({ id, ...aria }) => (
               <input
                 id={id}
@@ -521,7 +567,7 @@ export default function LearningPathPage() {
                 type="text"
                 maxLength={300}
                 value={topic}
-                placeholder="e.g. photosynthesis, recursion, chapter 4"
+                placeholder={bilingual('e.g. photosynthesis, recursion, chapter 4', 'যেমন: সালোকসংশ্লেষণ, রিকার্শন, অধ্যায় ৪')}
                 onChange={(e) => setTopic(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
@@ -535,40 +581,64 @@ export default function LearningPathPage() {
 
           <div className="row-actions">
             <Button icon="route" loading={state === 'loading'} disabled={state === 'loading'} onClick={generate}>
-              {record ? 'Build another path' : 'Build my learning path'}
+              {record
+                ? bilingual('Build another path', 'আরেকটি পথ তৈরি করুন')
+                : bilingual('Build my learning path', 'আমার শেখার পথ তৈরি করুন')}
             </Button>
             <span className="muted-xs">
               {scope.length > 0
-                ? `${scope.length} document${pluralise(scope.length, '', 's')} selected`
-                : `Using all ${ready.length} ready document${pluralise(ready.length, '', 's')}`}
+                ? bilingual(
+                    `${scope.length} document${pluralise(scope.length, '', 's')} selected`,
+                    `${scope.length}টি নথি বেছে নেওয়া হয়েছে`,
+                  )
+                : bilingual(
+                    `Using all ${ready.length} ready document${pluralise(ready.length, '', 's')}`,
+                    `সব ${ready.length}টি প্রস্তুত নথি ব্যবহার হচ্ছে`,
+                  )}
             </span>
           </div>
         </div>
 
-        {state === 'loading' ? <LoadingPanel label="Reading your material and ordering the steps" rows={4} /> : null}
+        {state === 'loading' ? (
+          <LoadingPanel
+            label={bilingual('Reading your material and ordering the steps', 'আপনার উপকরণ পড়ে ধাপগুলো সাজানো হচ্ছে')}
+            rows={4}
+          />
+        ) : null}
 
-        {error ? <ErrorPanel error={error} title="Could not build the learning path" onRetry={generate} /> : null}
+        {error ? (
+          <ErrorPanel
+            error={error}
+            title={bilingual('Could not build the learning path', 'শেখার পথ তৈরি করা যায়নি')}
+            onRetry={generate}
+          />
+        ) : null}
 
         {refusal ? (
-          <Alert tone="warning" title="Your material cannot support that path yet">
+          <Alert tone="warning" title={bilingual('Your material cannot support that path yet', 'আপনার উপকরণ এখনও এই পথ সমর্থন করতে পারে না')}>
             <p>{refusal.message}</p>
             {refusal.details?.found ? (
               <details className="viz-signals">
-                <summary>What was actually found in your text</summary>
+                <summary>{bilingual('What was actually found in your text', 'আপনার লেখায় আসলে যা পাওয়া গেছে')}</summary>
                 <ul className="viz-signals__list">
-                  {SIGNAL_LABELS.map(([key, label]) => (
+                  {SIGNAL_LABELS.map(([key, label, bnLabel]) => (
                     <li key={key}>
-                      <strong>{refusal.details.found[key] ?? 0}</strong> {label}
+                      <strong>{refusal.details.found[key] ?? 0}</strong> {bilingual(label, bnLabel)}
                     </li>
                   ))}
                 </ul>
               </details>
             ) : null}
             <p>
-              Nothing was invented to fill the gap. Try a broader topic, select more documents, or ask the{' '}
-              <a href="#/chat">AI Teacher</a> about it instead.
+              {bilingual('Nothing was invented to fill the gap. Try a broader topic, select more documents, or ask the', 'ঘাটতি ভরাতে কিছু বানানো হয়নি। আরও বিস্তৃত বিষয় নিন, বেশি নথি বেছে নিন, অথবা')}{' '}
+              <a href="#/chat">{bilingual('AI Teacher', 'এআই শিক্ষক')}</a>{' '}
+              {bilingual('about it instead.', 'কে এটি জিজ্ঞাসা করুন।')}
             </p>
-            {refusal.requestId ? <p className="muted-xs">Request id: {refusal.requestId}</p> : null}
+            {refusal.requestId ? (
+              <p className="muted-xs">
+                {bilingual('Request id', 'রিকোয়েস্ট আইডি')}: {refusal.requestId}
+              </p>
+            ) : null}
           </Alert>
         ) : null}
       </Card>
@@ -577,11 +647,12 @@ export default function LearningPathPage() {
         <Card
           className="path-record"
           title={record.topic}
-          subtitle={`${counters.completed} of ${counters.total} step${pluralise(counters.total, '', 's')} completed · ${
-            record.citations?.length ?? 0
-          } citation${pluralise(record.citations?.length ?? 0, '', 's')} · ${
-            record.stats?.documents?.length ?? 0
-          } document${pluralise(record.stats?.documents?.length ?? 0, '', 's')}`}
+          subtitle={
+            bilingual(
+              `${counters.completed} of ${counters.total} step${pluralise(counters.total, '', 's')} completed · ${record.citations?.length ?? 0} citation${pluralise(record.citations?.length ?? 0, '', 's')} · ${record.stats?.documents?.length ?? 0} document${pluralise(record.stats?.documents?.length ?? 0, '', 's')}`,
+              `${counters.total}টি ধাপের ${counters.completed}টি সম্পন্ন · ${record.citations?.length ?? 0}টি উৎস · ${record.stats?.documents?.length ?? 0}টি নথি`,
+            )
+          }
           actions={
             <div className="row-actions">
               <Badge
@@ -595,22 +666,25 @@ export default function LearningPathPage() {
                 size="sm"
                 icon="trash"
                 onClick={() => removeSaved(record.id)}
-                title={`Delete “${record.topic}”`}
+                title={bilingual(`Delete “${record.topic}”`, `“${record.topic}” মুছে ফেলুন`)}
               >
-                Delete
+                {bilingual('Delete', 'মুছুন')}
               </Button>
             </div>
           }
         >
           <div className="stack-sm">
             {record.warnings?.map((warning, index) => (
-              <Alert key={index} tone="warning" title="Worth knowing">
+              <Alert key={index} tone="warning" title={bilingual('Worth knowing', 'জেনে রাখা ভালো')}>
                 <p>{typeof warning === 'string' ? warning : warning.message}</p>
               </Alert>
             ))}
 
             <ProgressBar
-              label={`${counters.completed} of ${counters.total} steps completed`}
+              label={bilingual(
+                `${counters.completed} of ${counters.total} steps completed`,
+                `${counters.total}টি ধাপের ${counters.completed}টি সম্পন্ন`,
+              )}
               value={counters.completed}
               max={counters.total}
             />
@@ -642,23 +716,25 @@ export default function LearningPathPage() {
 
             <details className="viz-text">
               <summary>
-                <Icon name="file" size={14} /> Accessible text version of this path
+                <Icon name="file" size={14} /> {bilingual('Accessible text version of this path', 'এই পথের পাঠযোগ্য লেখা')}
               </summary>
               <p className="muted-xs">
-                The whole path as plain text — for screen readers, notes, or a small screen. Gaps are written out in
-                words.
+                {bilingual(
+                  'The whole path as plain text — for screen readers, notes, or a small screen. Gaps are written out in words.',
+                  'পুরো পথ সাধারণ লেখা হিসেবে — স্ক্রিন রিডার, নোট বা ছোট পর্দার জন্য। ঘাটতিগুলো কথায় লেখা।',
+                )}
               </p>
               <pre className="viz-text__body">{record.textVersion}</pre>
               <div className="row-actions">
                 <Button variant="secondary" size="sm" icon="quote" onClick={copyText}>
-                  Copy text version
+                  {bilingual('Copy text version', 'লেখাটি কপি করুন')}
                 </Button>
               </div>
             </details>
 
             {record.citations?.length ? (
               <>
-                <h3 className="subhead">Every source this path cites</h3>
+                <h3 className="subhead">{bilingual('Every source this path cites', 'এই পথে উদ্ধৃত সব উৎস')}</h3>
                 <div className="source-list">
                   {record.citations.map((citation) => (
                     <SourceCard
@@ -677,19 +753,33 @@ export default function LearningPathPage() {
       ) : null}
 
       {!record && state === 'idle' && !refusal && !error ? (
-        <Alert tone="info" title="How a path stays honest">
+        <Alert tone="info" title={bilingual('How a path stays honest', 'কীভাবে পথটি সৎ থাকে')}>
           <p>
-            Steps are earned from your text, not filled in around it. Each one quotes the passage behind its
-            prerequisite, explanation and example, and a part your material does not cover says{' '}
-            <strong>{NOT_COVERED}</strong> — a path with a named gap is more useful than one with an invented fact.
+            {bilingual(
+              'Steps are earned from your text, not filled in around it. Each one quotes the passage behind its prerequisite, explanation and example, and a part your material does not cover says',
+              'ধাপগুলো আপনার লেখা থেকেই আসে, তার চারপাশ ভরাট করা হয় না। প্রতিটি ধাপ পূর্বজ্ঞান, ব্যাখ্যা ও উদাহরণের অংশ উদ্ধৃত করে, আর আপনার উপকরণে না থাকা অংশ বলে',
+            )}{' '}
+            <strong>{bilingual(NOT_COVERED, 'আপনার উপকরণে নেই')}</strong>{' '}
+            {bilingual(
+              '— a path with a named gap is more useful than one with an invented fact.',
+              '— নাম দেওয়া ঘাটতিসহ পথ বানানো তথ্যের চেয়ে বেশি কাজে লাগে।',
+            )}
           </p>
         </Alert>
       ) : null}
 
-      {savedState === 'loading' ? <LoadingPanel label="Loading your saved paths" rows={2} /> : null}
+      {savedState === 'loading' ? (
+        <LoadingPanel label={bilingual('Loading your saved paths', 'আপনার সংরক্ষিত পথ লোড হচ্ছে')} rows={2} />
+      ) : null}
 
       {savedState === 'ready' && saved.length > 0 ? (
-        <Card title="Saved paths" subtitle="Stored with their citations and your progress — reopen one any time.">
+        <Card
+          title={bilingual('Saved paths', 'সংরক্ষিত পথ')}
+          subtitle={bilingual(
+            'Stored with their citations and your progress — reopen one any time.',
+            'উৎস ও আপনার অগ্রগতিসহ সংরক্ষিত — যেকোনো সময় আবার খুলুন।',
+          )}
+        >
           <ul className="material-list material-list--compact">
             {saved.map((item) => (
               <li key={item.id} className="material-row">
@@ -702,29 +792,31 @@ export default function LearningPathPage() {
                       {item.topic}
                     </span>
                     <Badge tone={item.completed >= item.steps ? 'success' : 'neutral'}>
-                      {item.completed}/{item.steps} done
+                      {item.completed}/{item.steps} {bilingual('done', 'সম্পন্ন')}
                     </Badge>
                   </div>
                   <div className="material-row__meta">
                     <span>
-                      {item.steps} step{pluralise(item.steps, '', 's')} · {item.citations} citation
-                      {pluralise(item.citations, '', 's')}
+                      {bilingual(
+                        `${item.steps} step${pluralise(item.steps, '', 's')} · ${item.citations} citation${pluralise(item.citations, '', 's')}`,
+                        `${item.steps}টি ধাপ · ${item.citations}টি উৎস`,
+                      )}
                     </span>
                     <span>{formatDate(item.updatedAt ?? item.createdAt, { withTime: false })}</span>
                   </div>
                 </div>
                 <div className="material-row__actions">
                   <Button variant="secondary" size="sm" icon="eye" onClick={() => openSaved(item.id)}>
-                    Open
+                    {bilingual('Open', 'খুলুন')}
                   </Button>
                   <Button
                     variant="danger"
                     size="sm"
                     icon="trash"
                     onClick={() => removeSaved(item.id)}
-                    title={`Delete “${item.topic}”`}
+                    title={bilingual(`Delete “${item.topic}”`, `“${item.topic}” মুছে ফেলুন`)}
                   >
-                    Delete
+                    {bilingual('Delete', 'মুছুন')}
                   </Button>
                 </div>
               </li>

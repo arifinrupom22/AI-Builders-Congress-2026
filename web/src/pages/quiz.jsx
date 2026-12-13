@@ -24,12 +24,14 @@ import {
   StatTile,
 } from '../components/ui.jsx';
 import { formatPercent, formatRelative, pluralise, truncate } from '../lib/format.js';
+import { bilingual } from '../lib/i18n.js';
+import { serverText } from '../lib/serverText.js';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
 const STYLE_OPTIONS = [
-  { id: 'mixed', label: 'Mixed — definitions plus source recognition' },
-  { id: 'recall', label: 'Basic recall — definitions only' },
+  { id: 'mixed', label: 'Mixed — definitions plus source recognition', bnLabel: 'মিশ্র — সংজ্ঞা ও উৎস চেনা' },
+  { id: 'recall', label: 'Basic recall — definitions only', bnLabel: 'মৌলিক স্মরণ — শুধু সংজ্ঞা' },
 ];
 
 function GeneratorForm({
@@ -46,6 +48,7 @@ function GeneratorForm({
   const [topic, setTopic] = useState(initialTopic);
   const [count, setCount] = useState(5);
   const [style, setStyle] = useState(initialStyle === 'recall' ? 'recall' : 'mixed');
+  const [difficulty, setDifficulty] = useState('auto');
   const [language, setLanguage] = useState('auto');
   const [timeLimit, setTimeLimit] = useState('0');
   const [scope, setScope] = useState(() =>
@@ -65,6 +68,7 @@ function GeneratorForm({
         materialIds: scope.length ? scope : null,
         language: language === 'auto' ? null : language,
         style,
+        difficulty,
         timeLimitMinutes: Number(timeLimit) > 0 ? Number(timeLimit) : null,
       });
       onGenerated(result);
@@ -76,84 +80,145 @@ function GeneratorForm({
   };
 
   return (
-    <Card title="Generate a quiz" subtitle="Questions are written from your indexed passages only.">
+    <Card
+      title={bilingual('Generate a quiz', 'কুইজ তৈরি করুন')}
+      subtitle={bilingual(
+        'Questions are written from your indexed passages only.',
+        'প্রশ্ন শুধু আপনার ইনডেক্স করা অংশ থেকে লেখা হয়।',
+      )}
+    >
       <form className="quiz-form" onSubmit={submit}>
         <div className="quiz-form__row">
-          <Field label="Topic focus" hint="Leave blank to cover the whole selection.">
+          <Field
+            label={bilingual('Topic focus', 'বিষয়ের কেন্দ্র')}
+            hint={bilingual('Leave blank to cover the whole selection.', 'পুরো নির্বাচন জুড়তে ফাঁকা রাখুন।')}
+          >
             {({ id }) => (
               <input
                 id={id}
                 className="ls-input"
                 type="text"
                 value={topic}
-                placeholder="e.g. cell respiration, chapter 4, Ohm's law"
+                placeholder={bilingual(
+                  "e.g. cell respiration, chapter 4, Ohm's law",
+                  'যেমন: কোষ শ্বসন, অধ্যায় ৪, ওহমের সূত্র',
+                )}
                 onChange={(e) => setTopic(e.target.value)}
               />
             )}
           </Field>
-          <Field label="Questions">
+          <Field label={bilingual('Questions', 'প্রশ্ন')}>
             {({ id }) => (
               <select id={id} className="ls-input" value={count} onChange={(e) => setCount(e.target.value)}>
                 {Array.from({ length: maxQuestions }, (_, i) => i + 1).map((n) => (
                   <option key={n} value={n}>
-                    {n} question{n === 1 ? '' : 's'}
+                    {n} {bilingual('question', 'প্রশ্ন')}
+                    {bilingual(n === 1 ? '' : 's', '')}
                   </option>
                 ))}
               </select>
             )}
           </Field>
           <Field
-              label="Question style"
+              label={bilingual('Question style', 'প্রশ্নের ধরন')}
               hint={
                 style === 'recall'
-                  ? 'Every question asks what a concept in your material means. Built locally from definitions — no AI model is used for a recall drill.'
-                  : 'Definitions plus recognising statements from your material.'
+                  ? bilingual(
+                      'Every question asks what a concept in your material means. Built locally from definitions — no AI model is used for a recall drill.',
+                      'প্রতিটি প্রশ্ন জিজ্ঞেস করে আপনার উপকরণের কোন ধারণার অর্থ কী। সংজ্ঞা থেকে স্থানীয়ভাবে তৈরি — স্মরণ অনুশীলনে কোনো এআই মডেল ব্যবহার হয় না।',
+                    )
+                  : bilingual(
+                      'Definitions plus recognising statements from your material.',
+                      'সংজ্ঞা এবং আপনার উপকরণের বাক্য চেনা।',
+                    )
               }
             >
               {({ id }) => (
                 <select id={id} className="ls-input" value={style} onChange={(e) => setStyle(e.target.value)}>
                   {STYLE_OPTIONS.map((option) => (
                     <option key={option.id} value={option.id}>
-                      {option.label}
+                      {bilingual(option.label, option.bnLabel)}
                     </option>
                   ))}
                 </select>
               )}
             </Field>
-            <Field label="Language" hint="By default the quiz is written in the language your material is written in.">
+            <Field
+              label={bilingual('Difficulty', 'কাঠিন্য')}
+              hint={
+                difficulty === 'auto'
+                  ? bilingual(
+                      'Auto uses your recorded quiz answers for this topic. No evidence starts at foundation; a strong record across several quizzes unlocks challenge.',
+                      'অটো এই বিষয়ে আপনার আগের কুইজের উত্তর ব্যবহার করে। প্রমাণ না থাকলে ফাউন্ডেশন থেকে শুরু; কয়েকটি কুইজে ভালো ফল হলে চ্যালেঞ্জ খোলে।',
+                    )
+                  : difficulty === 'challenge'
+                    ? bilingual(
+                        'Challenge mixes multiple choice, true/false and short answer. Every question still cites your own material.',
+                        'চ্যালেঞ্জে বহুনির্বাচন, সত্য/মিথ্যা ও সংক্ষিপ্ত উত্তর মেশানো থাকে। প্রতিটি প্রশ্ন তখনও আপনার উপকরণ উদ্ধৃত করে।',
+                      )
+                    : difficulty === 'foundation'
+                      ? bilingual(
+                          'Foundation stays with multiple-choice definition questions.',
+                          'ফাউন্ডেশনে শুধু বহুনির্বাচনী সংজ্ঞার প্রশ্ন থাকে।',
+                        )
+                      : bilingual('Standard multiple-choice practice.', 'সাধারণ বহুনির্বাচনী অনুশীলন।')
+              }
+            >
+              {({ id }) => (
+                <select id={id} className="ls-input" value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
+                  <option value="auto">{bilingual('Auto — adapt to my results', 'অটো — আমার ফল অনুযায়ী')}</option>
+                  <option value="foundation">{bilingual('Foundation', 'ফাউন্ডেশন')}</option>
+                  <option value="standard">{bilingual('Standard', 'সাধারণ')}</option>
+                  <option value="challenge">{bilingual('Challenge — all question types', 'চ্যালেঞ্জ — সব ধরনের প্রশ্ন')}</option>
+                </select>
+              )}
+            </Field>
+          <Field
+            label={bilingual('Language', 'ভাষা')}
+            hint={bilingual(
+              'By default the quiz is written in the language your material is written in.',
+              'ডিফল্টভাবে কুইজ আপনার উপকরণ যে ভাষায় লেখা সেই ভাষায় লেখা হয়।',
+            )}
+          >
             {({ id }) => (
               <select id={id} className="ls-input" value={language} onChange={(e) => setLanguage(e.target.value)}>
-                <option value="auto">Follow the material</option>
+                <option value="auto">{bilingual('Follow the material', 'উপকরণ অনুসরণ')}</option>
                 <option value="en">English</option>
                 <option value="bn">বাংলা (Bangla)</option>
               </select>
             )}
           </Field>
           <Field
-            label="Study timer"
-            hint="Optional. A timer in this tab, not invigilation: the answers stay hidden until you submit, and a late submission is still scored normally."
+            label={bilingual('Study timer', 'পড়ার টাইমার')}
+            hint={bilingual(
+              'Optional. A timer in this tab, not invigilation: the answers stay hidden until you submit, and a late submission is still scored normally.',
+              'ঐচ্ছিক। শুধু এই ট্যাবে টাইমার, নজরদারি নয়: জমা না দেওয়া পর্যন্ত উত্তর লুকানো থাকে, দেরিতে জমা দিলেও স্বাভাবিকভাবে নম্বর হয়।',
+            )}
           >
             {({ id }) => (
               <select id={id} className="ls-input" value={timeLimit} onChange={(e) => setTimeLimit(e.target.value)}>
-                <option value="0">Untimed practice</option>
-                <option value="5">5 minutes</option>
-                <option value="10">10 minutes</option>
-                <option value="15">15 minutes</option>
-                <option value="20">20 minutes</option>
-                <option value="30">30 minutes</option>
+                <option value="0">{bilingual('Untimed practice', 'সময়হীন অনুশীলন')}</option>
+                <option value="5">{bilingual('5 minutes', '৫ মিনিট')}</option>
+                <option value="10">{bilingual('10 minutes', '১০ মিনিট')}</option>
+                <option value="15">{bilingual('15 minutes', '১৫ মিনিট')}</option>
+                <option value="20">{bilingual('20 minutes', '২০ মিনিট')}</option>
+                <option value="30">{bilingual('30 minutes', '৩০ মিনিট')}</option>
               </select>
             )}
           </Field>
         </div>
 
-        <ScopePicker materials={materials} selected={scope} onChange={setScope} noun="documents" />
+        <ScopePicker materials={materials} selected={scope} onChange={setScope} noun={bilingual('documents', 'নথি')} />
 
         <div className="quiz-form__actions">
           <Button type="submit" icon="sparkles" loading={busy}>
-            Generate quiz
+            {bilingual('Generate quiz', 'কুইজ তৈরি করুন')}
           </Button>
           <span className="muted-xs">
-            If your material cannot support {count} questions, the server generates fewer rather than inventing facts.
+            {bilingual(
+              `If your material cannot support ${count} questions, the server generates fewer rather than inventing facts.`,
+              `আপনার উপকরণে ${count}টি প্রশ্নের সমর্থন না থাকলে সার্ভার তথ্য বানিয়ে না করে কম প্রশ্ন তৈরি করে।`,
+            )}
           </span>
         </div>
       </form>
@@ -171,40 +236,58 @@ function GenerationNotices({ meta, mode }) {
   return (
     <>
       {meta?.warnings?.length ? (
-        <Alert tone="warning" title="Fewer questions than you asked for">
+        <Alert tone="warning" title={bilingual('Fewer questions than you asked for', 'আপনি যত চেয়েছিলেন তার চেয়ে কম প্রশ্ন')}>
           <ul className="ls-list ls-list--compact">
             {meta.warnings.map((warning, i) => (
               <li key={warning.code ?? i}>{warning.message}</li>
             ))}
           </ul>
-          <p className="muted-xs">Nothing is invented to make up the shortfall - that is deliberate.</p>
+          <p className="muted-xs">
+            {bilingual(
+              'Nothing is invented to make up the shortfall - that is deliberate.',
+              'ঘাটতি পূরণে কিছু বানানো হয় না — এটি ইচ্ছাকৃত।',
+            )}
+          </p>
         </Alert>
       ) : null}
 
       {meta?.fallback ? (
-        <Alert tone="warning" title="The AI provider could not be used">
+        <Alert tone="warning" title={bilingual('The AI provider could not be used', 'এআই প্রদানকারী ব্যবহার করা যায়নি')}>
           <p>
-            {meta.fallback.message} These questions were written locally from your material instead, so the quiz
-            still works.
+            {meta.fallback.message}{' '}
+            {bilingual(
+              'These questions were written locally from your material instead, so the quiz still works.',
+              'এর বদলে আপনার উপকরণ থেকেই স্থানীয়ভাবে প্রশ্ন লেখা হয়েছে, তাই কুইজ কাজ করছে।',
+            )}
           </p>
+        </Alert>
+      ) : null}
+
+      {meta?.difficultyReason ? (
+        <Alert tone="info" title={bilingual(`Difficulty: ${meta.difficulty ?? 'standard'}`, `কাঠিন্য: ${meta.difficulty ?? 'সাধারণ'}`)}>
+          <p>{meta.difficultyReason}</p>
         </Alert>
       ) : null}
 
       {meta?.style === 'recall' ? (
-        <Alert tone="info" title="Basic recall drill">
+        <Alert tone="info" title={bilingual('Basic recall drill', 'মৌলিক স্মরণ অনুশীলন')}>
           <p>
-            Every question asks what a concept in your material means. This drill is built locally from definitions in
-            your documents; no AI model is used for it.
+            {bilingual(
+              'Every question asks what a concept in your material means. This drill is built locally from definitions in your documents; no AI model is used for it.',
+              'প্রতিটি প্রশ্ন জিজ্ঞেস করে আপনার উপকরণের কোন ধারণার অর্থ কী। এই অনুশীলন আপনার নথির সংজ্ঞা থেকে স্থানীয়ভাবে তৈরি; এতে কোনো এআই মডেল ব্যবহার হয় না।',
+            )}
           </p>
         </Alert>
       ) : null}
 
-      {meta?.provenance ? <p className="muted-xs">{meta.provenance}</p> : null}
+      {meta?.provenance ? <p className="muted-xs">{serverText(meta.provenance)}</p> : null}
 
       {generationMode ? (
         <p className="muted-xs">
           <Badge tone={generationMode === 'live' ? 'success' : 'neutral'} icon={generationMode === 'live' ? 'sparkles' : 'shield'}>
-            {generationMode === 'live' ? 'Model-written questions' : 'Locally generated questions'}
+            {generationMode === 'live'
+              ? bilingual('Model-written questions', 'মডেল-লেখা প্রশ্ন')
+              : bilingual('Locally generated questions', 'স্থানীয়ভাবে তৈরি প্রশ্ন')}
           </Badge>
         </p>
       ) : null}
@@ -216,7 +299,8 @@ const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).p
 
 function QuizRunner({ quiz, onSubmit, submitting }) {
   const [answers, setAnswers] = useState(() => Array(quiz.questions.length).fill(null));
-  const answeredCount = answers.filter((a) => a !== null).length;
+  const isAnswered = (value) => (typeof value === 'string' ? value.trim().length > 0 : value !== null);
+  const answeredCount = answers.filter(isAnswered).length;
   const limit = quiz.timeLimitSeconds ?? null;
   const [elapsed, setElapsed] = useState(0);
   const [announcement, setAnnouncement] = useState('');
@@ -226,6 +310,9 @@ function QuizRunner({ quiz, onSubmit, submitting }) {
 
   const select = (index, optionIndex) => {
     setAnswers((list) => list.map((value, i) => (i === index ? optionIndex : value)));
+  };
+  const typeAnswer = (index, text) => {
+    setAnswers((list) => list.map((value, i) => (i === index ? text : value)));
   };
 
   // A tab-local timer. It pauses when this tab is closed; that is stated in the
@@ -240,11 +327,11 @@ function QuizRunner({ quiz, onSubmit, submitting }) {
 
   useEffect(() => {
     if (!limit) return;
-    if (remaining === 60) setAnnouncement('One minute left on your study timer.');
-    if (remaining === 10) setAnnouncement('Ten seconds left on your study timer.');
+    if (remaining === 60) setAnnouncement(bilingual('One minute left on your study timer.', 'পড়ার টাইমারে এক মিনিট বাকি।'));
+    if (remaining === 10) setAnnouncement(bilingual('Ten seconds left on your study timer.', 'পড়ার টাইমারে দশ সেকেন্ড বাকি।'));
     if (remaining === 0 && !sent.current) {
       sent.current = true;
-      setAnnouncement('Time is up. Your answers were submitted.');
+      setAnnouncement(bilingual('Time is up. Your answers were submitted.', 'সময় শেষ। আপনার উত্তর জমা হয়েছে।'));
       onSubmit(answersRef.current, elapsed, { auto: true });
     }
   }, [remaining, limit, elapsed, onSubmit]);
@@ -259,23 +346,39 @@ function QuizRunner({ quiz, onSubmit, submitting }) {
     <>
       <Card
         title={quiz.title}
-        subtitle={`${quiz.questions.length} question${pluralise(quiz.questions.length, '', 's')} · generated ${formatRelative(quiz.createdAt)}`}
+        subtitle={bilingual(
+          `${quiz.questions.length} question${pluralise(quiz.questions.length, '', 's')} · generated ${formatRelative(quiz.createdAt)}`,
+          `${quiz.questions.length}টি প্রশ্ন · তৈরি ${formatRelative(quiz.createdAt)}`,
+        )}
       >
         <div className="quiz-progress">
-          <ProgressBar value={answeredCount} max={quiz.questions.length} label="Questions answered" />
+          <ProgressBar
+            value={answeredCount}
+            max={quiz.questions.length}
+            label={bilingual('Questions answered', 'উত্তর দেওয়া প্রশ্ন')}
+          />
           <span className="muted-xs">
-            {answeredCount} of {quiz.questions.length} answered
+            {bilingual(
+              `${answeredCount} of ${quiz.questions.length} answered`,
+              `${quiz.questions.length}টির মধ্যে ${answeredCount}টির উত্তর দেওয়া হয়েছে`,
+            )}
           </span>
           {limit ? (
             <span className={`quiz-timer${remaining <= 60 ? ' quiz-timer--low' : ''}`} role="timer" aria-live="off">
-              <Icon name="clock" size={14} /> {clock(remaining)} left of {clock(limit)}
+              <Icon name="clock" size={14} />{' '}
+              {bilingual(
+                `${clock(remaining)} left of ${clock(limit)}`,
+                `${clock(limit)}-এর মধ্যে ${clock(remaining)} বাকি`,
+              )}
             </span>
           ) : null}
         </div>
         {limit ? (
           <p className="muted-xs quiz-timer__note">
-            The timer runs in this tab only and is a study aid, not invigilation. Answers stay hidden until you submit;
-            submitting after the timer still scores normally and is labelled as over time.
+            {bilingual(
+              'The timer runs in this tab only and is a study aid, not invigilation. Answers stay hidden until you submit; submitting after the timer still scores normally and is labelled as over time.',
+              'টাইমার শুধু এই ট্যাবে চলে এবং এটি পড়ার সহায়ক, নজরদারি নয়। জমা না দেওয়া পর্যন্ত উত্তর লুকানো থাকে; সময় শেষের পরে জমা দিলেও স্বাভাবিকভাবে নম্বর হয় এবং অতিরিক্ত সময় হিসেবে চিহ্নিত হয়।',
+            )}
           </p>
         ) : null}
         <span className="sr-only" role="status" aria-live="polite">
@@ -291,10 +394,28 @@ function QuizRunner({ quiz, onSubmit, submitting }) {
               </p>
               {question.sourceDocument ? (
                 <p className="quiz-question__source">
-                  from {question.sourceDocument}
-                  {question.sourcePage ? ` · page ${question.sourcePage}` : ''}
+                  {bilingual('from', 'থেকে')} {question.sourceDocument}
+                  {question.sourcePage ? ` · ${bilingual('page', 'পৃষ্ঠা')} ${question.sourcePage}` : ''}
                 </p>
               ) : null}
+              {question.type === 'short_answer' ? (
+                <label className="quiz-option quiz-option--text">
+                  <span className="quiz-option__letter">{index + 1}</span>
+                  <span className="quiz-option__text">
+                    <span className="muted-xs">
+                      {bilingual('Type the term from your material', 'আপনার উপকরণ থেকে শব্দটি লিখুন')}
+                    </span>
+                    <input
+                      className="ls-input"
+                      type="text"
+                      value={answers[index] ?? ''}
+                      onChange={(event) => typeAnswer(index, event.target.value)}
+                      placeholder={bilingual('Your answer', 'আপনার উত্তর')}
+                      aria-label={bilingual(`Answer for question ${index + 1}`, `প্রশ্ন ${index + 1}-এর উত্তর`)}
+                    />
+                  </span>
+                </label>
+              ) : (
               <div className="quiz-options">
                 {question.options.map((option, optionIndex) => {
                   const checked = answers[index] === optionIndex;
@@ -312,6 +433,7 @@ function QuizRunner({ quiz, onSubmit, submitting }) {
                   );
                 })}
               </div>
+              )}
             </li>
           ))}
         </ol>
@@ -321,19 +443,27 @@ function QuizRunner({ quiz, onSubmit, submitting }) {
             icon="check"
             loading={submitting}
             onClick={() => {
-              const unanswered = answers.filter((a) => a === null).length;
+              const unanswered = answers.filter((value) => !isAnswered(value)).length;
               if (unanswered > 0) {
                 const proceed = window.confirm(
-                  `${unanswered} question${unanswered === 1 ? ' is' : 's are'} unanswered. They will be scored as incorrect. Submit anyway?`,
+                  bilingual(
+                    `${unanswered} question${unanswered === 1 ? ' is' : 's are'} unanswered. They will be scored as incorrect. Submit anyway?`,
+                    `${unanswered}টি প্রশ্নের উত্তর দেওয়া হয়নি। সেগুলো ভুল হিসেবে নম্বর পাবে। তবুও জমা দেবেন?`,
+                  ),
                 );
                 if (!proceed) return;
               }
               submitNow();
             }}
           >
-            Submit answers
+            {bilingual('Submit answers', 'উত্তর জমা দিন')}
           </Button>
-          <span className="muted-xs">Skipped questions count as incorrect, the usual exam convention.</span>
+          <span className="muted-xs">
+            {bilingual(
+              'Skipped questions count as incorrect, the usual exam convention.',
+              'বাদ দেওয়া প্রশ্ন ভুল হিসেবে গণ্য হয়, পরীক্ষার স্বাভাবিক নিয়ম অনুযায়ী।',
+            )}
+          </span>
         </div>
       </Card>
     </>
@@ -341,9 +471,9 @@ function QuizRunner({ quiz, onSubmit, submitting }) {
 }
 
 const CONFIDENCE_CHOICES = [
-  { id: 'guessed', label: 'I guessed' },
-  { id: 'unsure', label: 'Unsure' },
-  { id: 'confident', label: 'Confident' },
+  { id: 'guessed', label: 'I guessed', bn: 'আমি অনুমান করেছিলাম' },
+  { id: 'unsure', label: 'Unsure', bn: 'নিশ্চিত নই' },
+  { id: 'confident', label: 'Confident', bn: 'নিশ্চিত ছিলাম' },
 ];
 
 function GapSource({ source }) {
@@ -353,7 +483,7 @@ function GapSource({ source }) {
       <Icon name="quote" size={13} />
       <a href={`#/materials?id=${encodeURIComponent(source.materialId ?? '')}`}>
         {source.documentName}
-        {source.pageNumber ? ` · page ${source.pageNumber}` : ''}
+        {source.pageNumber ? ` · ${bilingual('page', 'পৃষ্ঠা')} ${source.pageNumber}` : ''}
       </a>
     </p>
   );
@@ -369,6 +499,8 @@ function GapSource({ source }) {
  * is optional and shown as context — it never changes the feedback.
  */
 function KnowledgeGap({ quizId, item }) {
+  const { language } = useApp();
+  const bn = language === 'bn';
   const [open, setOpen] = useState(false);
   const [gap, setGap] = useState(null);
   const [state, setState] = useState('idle'); // idle | loading | ready | error
@@ -413,22 +545,29 @@ function KnowledgeGap({ quizId, item }) {
         aria-controls={`gap-${item.questionId}`}
       >
         <Icon name="target" size={15} />
-        <span>Why did I miss this?</span>
+        <span>{bn ? 'কেন এটি ভুল হয়েছে?' : 'Why did I miss this?'}</span>
         <Icon name={open ? 'chevronDown' : 'chevronRight'} size={15} />
       </button>
 
       {open ? (
-        <div className="gap-panel" id={`gap-${item.questionId}`} role="region" aria-label="Knowledge gap feedback">
+        <div
+          className="gap-panel"
+          id={`gap-${item.questionId}`}
+          role="region"
+          aria-label={bn ? 'জ্ঞানের ঘাটতির প্রতিক্রিয়া' : 'Knowledge gap feedback'}
+        >
           {state === 'loading' && !gap ? (
-            <p className="gap-note">Checking your material for this concept…</p>
+            <p className="gap-note">
+              {bn ? 'এই ধারণাটির জন্য আপনার উপকরণ দেখছি…' : 'Checking your material for this concept…'}
+            </p>
           ) : null}
 
           {state === 'error' ? (
-            <Alert tone="warning" title="Could not build gap feedback">
-              <p>{error?.message ?? 'Try again in a moment.'}</p>
+            <Alert tone="warning" title={bn ? 'ঘাটতির প্রতিক্রিয়া তৈরি করা যায়নি' : 'Could not build gap feedback'}>
+              <p>{error?.message ?? (bn ? 'একটু পরে আবার চেষ্টা করুন।' : 'Try again in a moment.')}</p>
               <div className="row-actions">
                 <Button variant="secondary" size="sm" icon="refresh" onClick={() => load(confidence)}>
-                  Try again
+                  {bn ? 'আবার চেষ্টা' : 'Try again'}
                 </Button>
               </div>
             </Alert>
@@ -437,12 +576,14 @@ function KnowledgeGap({ quizId, item }) {
           {gap ? (
             <>
               <div className="gap-head">
-                <span className="gap-eyebrow">Concept connected to this miss</span>
+                <span className="gap-eyebrow">
+                  {bn ? 'এই ভুলের সঙ্গে যুক্ত ধারণা' : 'Concept connected to this miss'}
+                </span>
                 <span className="gap-concept">{gap.concept}</span>
               </div>
 
               {gap.status === 'insufficient' ? (
-                <Alert tone="warning" title="Not enough evidence to identify a cause">
+                <Alert tone="warning" title={bn ? 'কারণ চিহ্নিত করার মতো প্রমাণ নেই' : 'Not enough evidence to identify a cause'}>
                   <p>{gap.reason}</p>
                   {gap.review?.documentName ? (
                     <p>
@@ -450,8 +591,8 @@ function KnowledgeGap({ quizId, item }) {
                         className="gap-link"
                         href={`#/materials?id=${encodeURIComponent(gap.review.materialId ?? '')}`}
                       >
-                        <Icon name="file" size={14} /> Review {gap.review.documentName}
-                        {gap.review.pageNumber ? ` · page ${gap.review.pageNumber}` : ''}
+                        <Icon name="file" size={14} /> {bn ? 'দেখুন' : 'Review'} {gap.review.documentName}
+                        {gap.review.pageNumber ? ` · ${bn ? 'পৃষ্ঠা' : 'page'} ${gap.review.pageNumber}` : ''}
                       </a>
                     </p>
                   ) : null}
@@ -459,12 +600,14 @@ function KnowledgeGap({ quizId, item }) {
               ) : (
                 <>
                   <p className="gap-explanation">
-                    <strong>From your material:</strong> {gap.explanation.text}
+                    <strong>{bn ? 'আপনার উপকরণ থেকে:' : 'From your material:'}</strong> {gap.explanation.text}
                   </p>
                   <GapSource source={gap.explanation.source} />
 
                   <div className="gap-diagnostic">
-                    <span className="gap-eyebrow">One follow-up diagnostic question</span>
+                    <span className="gap-eyebrow">
+                      {bn ? 'একটি পরবর্তী যাচাই প্রশ্ন' : 'One follow-up diagnostic question'}
+                    </span>
                     <p className="gap-prompt">{gap.diagnostic.prompt}</p>
                     <ul className="gap-options">
                       {gap.diagnostic.options.map((option, index) => {
@@ -496,12 +639,22 @@ function KnowledgeGap({ quizId, item }) {
                     </ul>
                     {selected !== null ? (
                       <p className="gap-answer-note">
-                        <strong>{selected === gap.diagnostic.answerIndex ? 'Correct.' : 'Not quite.'}</strong>{' '}
+                        <strong>
+                          {selected === gap.diagnostic.answerIndex
+                            ? bn
+                              ? 'সঠিক।'
+                              : 'Correct.'
+                            : bn
+                              ? 'ঠিক নয়।'
+                              : 'Not quite.'}
+                        </strong>{' '}
                         {gap.diagnostic.explanation}
                       </p>
                     ) : (
                       <p className="gap-note">
-                        Answer it to check yourself. This diagnostic is not scored and does not change your quiz result.
+                        {bn
+                          ? 'নিজে যাচাই করতে এর উত্তর দিন। এই প্রশ্নটি স্কোর হয় না এবং কুইজের ফলাফল বদলায় না।'
+                          : 'Answer it to check yourself. This diagnostic is not scored and does not change your quiz result.'}
                       </p>
                     )}
                     <GapSource source={gap.diagnostic.source} />
@@ -515,7 +668,11 @@ function KnowledgeGap({ quizId, item }) {
               </div>
 
               <div className="gap-confidence">
-                <span className="gap-eyebrow">How confident were you in your answer? (optional)</span>
+                <span className="gap-eyebrow">
+                  {bn
+                    ? 'আপনার উত্তরে কতটা নিশ্চিত ছিলেন? (ঐচ্ছিক)'
+                    : 'How confident were you in your answer? (optional)'}
+                </span>
                 <div className="row-actions">
                   {CONFIDENCE_CHOICES.map((choice) => (
                     <button
@@ -525,7 +682,7 @@ function KnowledgeGap({ quizId, item }) {
                       aria-pressed={confidence === choice.id}
                       onClick={() => reportConfidence(choice.id)}
                     >
-                      {choice.label}
+                      {bn ? choice.bn : choice.label}
                     </button>
                   ))}
                   {confidence ? (
@@ -534,12 +691,14 @@ function KnowledgeGap({ quizId, item }) {
                       className="gap-confidence__choice"
                       onClick={() => reportConfidence(null)}
                     >
-                      Prefer not to say
+                      {bn ? 'বলতে চাই না' : 'Prefer not to say'}
                     </button>
                   ) : null}
                 </div>
                 <p className="gap-note">
-                  Confidence is kept as context only. It is never treated as proof of a misconception.
+                  {bn
+                    ? 'আস্থা শুধু প্রসঙ্গ হিসেবে রাখা হয়। এটিকে কখনো ভুল ধারণার প্রমাণ ধরা হয় না।'
+                    : 'Confidence is kept as context only. It is never treated as proof of a misconception.'}
                 </p>
               </div>
 
@@ -553,49 +712,61 @@ function KnowledgeGap({ quizId, item }) {
 }
 
 function Results({ quiz, result, onRetake, onNew, onRepeat, repeating }) {
+  const { language } = useApp();
+  const bn = language === 'bn';
   const { score, results, topics, retryAdvice, scoringNote, timing } = result;
   const minutes = timing?.elapsedSeconds != null ? clock(timing.elapsedSeconds) : null;
   const tone = score.percent >= 80 ? 'success' : score.percent >= 50 ? 'warning' : 'danger';
 
   return (
     <>
-      <Card title="Your result" className="quiz-result">
+      <Card title={bn ? 'আপনার ফলাফল' : 'Your result'} className="quiz-result">
         <div className="quiz-score">
           <div className={`quiz-score__ring quiz-score__ring--${tone}`}>
             <span className="quiz-score__value">{score.percent}%</span>
             <span className="quiz-score__label">
-              {score.correctCount} of {score.total}
+              {score.correctCount}/{score.total}
             </span>
           </div>
           <div className="quiz-score__body">
             <p className="quiz-score__headline">
-              You answered {score.correctCount} of {score.total} correctly
-              {score.answeredCount < score.total ? `, and left ${score.total - score.answeredCount} blank` : ''}.
+              {bilingual(
+                `You answered ${score.correctCount} of ${score.total} correctly${score.answeredCount < score.total ? `, and left ${score.total - score.answeredCount} blank` : ''}.`,
+                `${score.total}টির মধ্যে ${score.correctCount}টি সঠিকভাবে উত্তর দিয়েছেন${score.answeredCount < score.total ? `, এবং ${score.total - score.answeredCount}টি ফাঁকা রেখেছেন` : ''}।`,
+              )}
             </p>
-            <p className="muted-xs">{scoringNote}</p>
+            <p className="muted-xs">{serverText(scoringNote)}</p>
             {timing?.timeLimitSeconds ? (
               <p className="muted-xs">
-                Study timer: you used {minutes ?? 'an unknown time'} of the {clock(timing.timeLimitSeconds)} limit.
+                {bilingual(
+                  `Study timer: you used ${minutes ?? 'an unknown time'} of the ${clock(timing.timeLimitSeconds)} limit.`,
+                  `পড়ার টাইমার: ${clock(timing.timeLimitSeconds)} সীমার মধ্যে ${minutes ?? 'অজানা সময়'} ব্যবহার করেছেন।`,
+                )}
                 {timing.overLimit
-                  ? ' That is over the limit you set; the score is unaffected and this quiz was not invigilated.'
-                  : ' The timer never affects the score.'}
+                  ? bilingual(
+                      ' That is over the limit you set; the score is unaffected and this quiz was not invigilated.',
+                      ' এটি আপনার দেওয়া সীমার বেশি; নম্বরে কোনো প্রভাব নেই এবং এই কুইজ নজরদারিতে হয়নি।',
+                    )
+                  : bilingual(' The timer never affects the score.', ' টাইমার কখনও নম্বরে প্রভাব ফেলে না।')}
               </p>
             ) : null}
-            <p className="quiz-score__advice">{retryAdvice}</p>
+            <p className="quiz-score__advice">{serverText(retryAdvice)}</p>
             <div className="row-actions">
               <Button variant="secondary" icon="refresh" onClick={onRetake}>
-                Retake this quiz
+                {bilingual('Retake this quiz', 'আবার এই কুইজ দিন')}
               </Button>
               <Button icon="sparkles" loading={repeating} onClick={onRepeat}>
-                New questions on this topic
+                {bilingual('New questions on this topic', 'এই বিষয়ে নতুন প্রশ্ন')}
               </Button>
               <Button variant="ghost" onClick={onNew}>
-                Change settings
+                {bilingual('Change settings', 'সেটিংস বদলান')}
               </Button>
             </div>
             <p className="muted-xs">
-              Retaking keeps these same questions. New questions writes a fresh set on the same topic, so you can keep
-              practising until the topic feels easy.
+              {bilingual(
+                'Retaking keeps these same questions. New questions writes a fresh set on the same topic, so you can keep practising until the topic feels easy.',
+                'আবার দিলে একই প্রশ্ন থাকে। নতুন প্রশ্ন একই বিষয়ে নতুন সেট লেখে, যাতে বিষয়টি সহজ লাগা পর্যন্ত অনুশীলন চালাতে পারেন।',
+              )}
             </p>
           </div>
         </div>
@@ -617,7 +788,7 @@ function Results({ quiz, result, onRetake, onNew, onRepeat, repeating }) {
         ) : null}
       </Card>
 
-      <Card title="Answer review" subtitle={`Quiz: ${quiz.title}`}>
+      <Card title={bn ? 'উত্তর পর্যালোচনা' : 'Answer review'} subtitle={`${bn ? 'কুইজ' : 'Quiz'}: ${quiz.title}`}>
         <ol className="review-list">
           {results.map((item, index) => {
             const outcome = item.skipped ? 'skipped' : item.correct ? 'correct' : 'wrong';
@@ -627,10 +798,31 @@ function Results({ quiz, result, onRetake, onNew, onRepeat, repeating }) {
                   <span className="review__number">{index + 1}</span>
                   <span className="review__prompt">{item.prompt}</span>
                   <Badge tone={item.correct ? 'success' : item.skipped ? 'neutral' : 'danger'}>
-                    {item.correct ? 'Correct' : item.skipped ? 'Skipped' : 'Incorrect'}
+                    {item.correct
+                      ? bn
+                        ? 'সঠিক'
+                        : 'Correct'
+                      : item.skipped
+                        ? bn
+                          ? 'বাদ দেওয়া'
+                          : 'Skipped'
+                        : bn
+                          ? 'ভুল'
+                          : 'Incorrect'}
                   </Badge>
                 </div>
 
+                {item.type === 'short_answer' ? (
+                  <div className="review__short">
+                    <p>
+                      <strong>{bn ? 'আপনার উত্তর:' : 'Your answer:'}</strong>{' '}
+                      {item.givenAnswer ?? (bn ? 'খালি' : 'blank')}
+                    </p>
+                    <p>
+                      <strong>{bn ? 'গৃহীত উত্তর:' : 'Accepted answer:'}</strong> {item.acceptedAnswer ?? '—'}
+                    </p>
+                  </div>
+                ) : (
                 <ul className="review__options">
                   {item.options.map((option, optionIndex) => {
                     const isCorrect = optionIndex === item.correctIndex;
@@ -646,16 +838,17 @@ function Results({ quiz, result, onRetake, onNew, onRepeat, repeating }) {
                     );
                   })}
                 </ul>
+                )}
 
                 {item.explanation ? (
                   <p className="review__explanation">
-                    <strong>Why:</strong> {item.explanation}
+                    <strong>{bn ? 'কারণ:' : 'Why:'}</strong> {item.explanation}
                   </p>
                 ) : null}
                 {item.source?.documentName ? (
                   <p className="review__source">
-                    Source: {item.source.documentName}
-                    {item.source.pageNumber ? ` · page ${item.source.pageNumber}` : ''}
+                    {bn ? 'উৎস:' : 'Source:'} {item.source.documentName}
+                    {item.source.pageNumber ? ` · ${bn ? 'পৃষ্ঠা' : 'page'} ${item.source.pageNumber}` : ''}
                     {item.source.heading ? ` · ${truncate(item.source.heading, 70)}` : ''}
                   </p>
                 ) : null}
@@ -705,12 +898,15 @@ export default function QuizPage({ route }) {
       {readyMaterials.length === 0 ? (
         <EmptyState
           icon="library"
-          title="Nothing to quiz you on yet"
-          description="Practice questions are written from your indexed passages, so upload a study material first."
+          title={bilingual('Nothing to quiz you on yet', 'এখনও কুইজ করার মতো কিছু নেই')}
+          description={bilingual(
+            'Practice questions are written from your indexed passages, so upload a study material first.',
+            'অনুশীলনের প্রশ্ন আপনার ইনডেক্স করা অংশ থেকে লেখা হয়, তাই আগে পড়ার উপকরণ আপলোড করুন।',
+          )}
           action={
             <a className="ls-btn ls-btn--primary ls-btn--md" href="#/materials">
               <Icon name="upload" size={17} />
-              <span>Add study material</span>
+              <span>{bilingual('Add study material', 'পড়ার উপকরণ যোগ করুন')}</span>
             </a>
           }
         />
@@ -740,7 +936,13 @@ export default function QuizPage({ route }) {
             setResult(null);
             setError(null);
             const total = payload.quiz.questions.length;
-            notify(`Generated ${total} question${pluralise(total, '', 's')} — good luck.`, 'success');
+            notify(
+              bilingual(
+                `Generated ${total} question${pluralise(total, '', 's')} — good luck.`,
+                `${total}টি প্রশ্ন তৈরি হয়েছে — শুভকামনা।`,
+              ),
+              'success',
+            );
             loadHistory();
           }}
         />
@@ -749,10 +951,13 @@ export default function QuizPage({ route }) {
       {error ? (
         <ErrorPanel
           error={error}
-          title="Quiz generation failed"
+          title={bilingual('Quiz generation failed', 'কুইজ তৈরি করা যায়নি')}
           hint={
             error.status === 422
-              ? 'Try a different topic, a smaller question count, or upload more of the relevant chapter. Nothing is invented to fill the gap.'
+              ? bilingual(
+                  'Try a different topic, a smaller question count, or upload more of the relevant chapter. Nothing is invented to fill the gap.',
+                  'অন্য বিষয়, কম প্রশ্ন বা সংশ্লিষ্ট অধ্যায়ের আরও অংশ আপলোড করে দেখুন। ঘাটতি পূরণে কিছু বানানো হয় না।',
+                )
               : null
           }
           onRetry={() => setError(null)}
@@ -773,8 +978,11 @@ export default function QuizPage({ route }) {
               loadHistory();
               notify(
                 auto
-                  ? `Time up — submitted automatically. Scored ${payload.score.percent}%`
-                  : `Scored ${payload.score.percent}%`,
+                  ? bilingual(
+                      `Time up — submitted automatically. Scored ${payload.score.percent}%`,
+                      `সময় শেষ — স্বয়ংক্রিয়ভাবে জমা হয়েছে। ফল ${payload.score.percent}%`,
+                    )
+                  : bilingual(`Scored ${payload.score.percent}%`, `ফল ${payload.score.percent}%`),
                 payload.score.percent >= 50 ? 'success' : 'warning',
               );
             } catch (err) {
@@ -816,7 +1024,10 @@ export default function QuizPage({ route }) {
               setResult(null);
               setError(null);
               notify(
-                `New set of ${payload.quiz.questions.length} question${pluralise(payload.quiz.questions.length, '', 's')} on the same topic.`,
+                bilingual(
+                  `New set of ${payload.quiz.questions.length} question${pluralise(payload.quiz.questions.length, '', 's')} on the same topic.`,
+                  `একই বিষয়ে ${payload.quiz.questions.length}টি নতুন প্রশ্ন তৈরি হয়েছে।`,
+                ),
                 'success',
               );
               loadHistory();
@@ -837,22 +1048,31 @@ export default function QuizPage({ route }) {
       ) : null}
 
       <Card
-        title="Quiz history"
-        subtitle={history.length ? `${history.length} generated` : 'No quizzes generated yet.'}
+        title={bilingual('Quiz history', 'কুইজের ইতিহাস')}
+        subtitle={
+          history.length
+            ? bilingual(`${history.length} generated`, `${history.length}টি তৈরি`)
+            : bilingual('No quizzes generated yet.', 'এখনও কোনো কুইজ তৈরি হয়নি।')
+        }
         actions={
           <Button variant="ghost" size="sm" icon="refresh" onClick={loadHistory}>
-            Refresh
+            {bilingual('Refresh', 'রিফ্রেশ')}
           </Button>
         }
       >
         {historyState === 'loading' ? (
-          <LoadingPanel label="Loading quiz history" rows={2} />
+          <LoadingPanel label={bilingual('Loading quiz history', 'কুইজের ইতিহাস লোড হচ্ছে')} rows={2} />
         ) : historyState === 'error' ? (
-          <Alert tone="warning" title="Could not load quiz history">
-            <p>The rest of the page still works.</p>
+          <Alert tone="warning" title={bilingual('Could not load quiz history', 'কুইজের ইতিহাস লোড করা যায়নি')}>
+            <p>{bilingual('The rest of the page still works.', 'পৃষ্ঠার বাকি অংশ এখনও কাজ করে।')}</p>
           </Alert>
         ) : history.length === 0 ? (
-          <p className="muted">Generate a quiz and it will be listed here with your best score.</p>
+          <p className="muted">
+            {bilingual(
+              'Generate a quiz and it will be listed here with your best score.',
+              'একটি কুইজ তৈরি করুন, সেটি আপনার সেরা ফলসহ এখানে তালিকাভুক্ত হবে।',
+            )}
+          </p>
         ) : (
           <ul className="row-list">
             {history.map((entry) => (
@@ -860,16 +1080,24 @@ export default function QuizPage({ route }) {
                 <div className="row-list__main">
                   <span className="row-list__title">{truncate(entry.title, 70)}</span>
                   <span className="row-list__meta">
-                    {entry.questionCount} question{pluralise(entry.questionCount, '', 's')} · {entry.generationMode === 'live' ? 'model-generated' : 'local generation'}
+                    {bilingual(
+                      `${entry.questionCount} question${pluralise(entry.questionCount, '', 's')} · ${entry.generationMode === 'live' ? 'model-generated' : 'local generation'}`,
+                      `${entry.questionCount}টি প্রশ্ন · ${entry.generationMode === 'live' ? 'মডেল-তৈরি' : 'স্থানীয়ভাবে তৈরি'}`,
+                    )}
                     {' · '}
                     {formatRelative(entry.createdAt)}
-                    {entry.attempts.length ? ` · ${entry.attempts.length} attempt${pluralise(entry.attempts.length, '', 's')}` : ''}
+                    {entry.attempts.length
+                      ? bilingual(
+                          ` · ${entry.attempts.length} attempt${pluralise(entry.attempts.length, '', 's')}`,
+                          ` · ${entry.attempts.length}টি চেষ্টা`,
+                        )
+                      : ''}
                   </span>
                 </div>
                 <div className="row-list__side row-actions">
                   {entry.bestPercent !== null && entry.bestPercent !== undefined ? (
                     <Badge tone={entry.bestPercent >= 80 ? 'success' : entry.bestPercent >= 50 ? 'warning' : 'danger'}>
-                      best {formatPercent(entry.bestPercent)}
+                      {bilingual('best', 'সেরা')} {formatPercent(entry.bestPercent)}
                     </Badge>
                   ) : null}
                   <Button
@@ -889,7 +1117,7 @@ export default function QuizPage({ route }) {
                       }
                     }}
                   >
-                    {entry.attempts.length ? 'Retake' : 'Take'}
+                    {entry.attempts.length ? bilingual('Retake', 'আবার দিন') : bilingual('Take', 'শুরু করুন')}
                   </Button>
                 </div>
               </li>
@@ -900,17 +1128,21 @@ export default function QuizPage({ route }) {
 
       {history.length > 0 ? (
         <div className="stat-row">
-          <StatTile label="Quizzes generated" value={history.length} icon="sparkles" />
           <StatTile
-            label="Attempts"
+            label={bilingual('Quizzes generated', 'তৈরি করা কুইজ')}
+            value={history.length}
+            icon="sparkles"
+          />
+          <StatTile
+            label={bilingual('Attempts', 'চেষ্টা')}
             value={history.reduce((sum, q) => sum + q.attempts.length, 0)}
-            hint="Every attempt is stored locally"
+            hint={bilingual('Every attempt is stored locally', 'প্রতিটি চেষ্টা স্থানীয়ভাবে রাখা হয়')}
             icon="quiz"
           />
           <StatTile
-            label="Questions available"
+            label={bilingual('Questions available', 'উপলব্ধ প্রশ্ন')}
             value={history.reduce((sum, q) => sum + q.questionCount, 0)}
-            hint="Across all generated quizzes"
+            hint={bilingual('Across all generated quizzes', 'সব তৈরি করা কুইজে')}
             icon="target"
           />
         </div>

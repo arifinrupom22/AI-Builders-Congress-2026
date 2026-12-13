@@ -271,7 +271,100 @@ async function request(path, { method = 'GET', body, signal, acceptStatuses = []
   return data;
 }
 
+/**
+ * Load a protected illustration as an object URL.
+ *
+ * An `<img src>` cannot send an Authorization header, so under Firebase auth the
+ * picture request would be answered with 401 and the figure would simply be
+ * broken. The image is fetched with the same headers as every other API call and
+ * handed to the page as a blob URL, which the browser can show.
+ *
+ * @param {string} imageUrl the `/api/illustrations/<file>` path the server returned
+ * @param {{signal?:AbortSignal}} [options]
+ * @returns {Promise<string>} an object URL; the caller must revoke it
+ */
+async function fetchImageObjectUrl(imageUrl, { signal } = {}) {
+  const path = String(imageUrl ?? '');
+  const url = path.startsWith('/api') ? `${API_BASE_URL}${path}` : `${API_BASE_URL}/api${path}`;
+  const headers = await baseHeaders('GET', 'image/*,image/svg+xml');
+  let response;
+  try {
+    response = await fetch(url, { headers, signal, credentials: 'include' });
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    throw new ApiError('The picture could not be loaded.', { code: 'network_error' });
+  }
+  if (!response.ok) {
+    throw new ApiError('The picture could not be loaded.', {
+      status: response.status,
+      code: 'image_unavailable',
+    });
+  }
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+}
+
+/**
+ * The stored original as a Blob, fetched with this session's headers.
+ *
+ * An `<iframe src>` or a new tab cannot send an Authorization header under
+ * Firebase auth, so the document is fetched like every other API call and put
+ * in an object URL. The caller must revoke the URL when it closes.
+ *
+ * @param {string} materialId
+ * @param {{signal?:AbortSignal}} [options]
+ * @returns {Promise<Blob>}
+ */
+async function fetchMaterialFileBlob(materialId, { signal } = {}) {
+  const url = `${API_BASE_URL}/api/materials/${encodeURIComponent(materialId)}/file`;
+  const headers = await baseHeaders('GET', 'application/pdf,application/octet-stream');
+  let response;
+  try {
+    response = await fetch(url, { headers, signal, credentials: 'include' });
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    throw new ApiError('The original document could not be loaded.', { code: 'network_error' });
+  }
+  if (!response.ok) {
+    throw new ApiError('The original document is not available for this source.', {
+      status: response.status,
+      code: 'file_unavailable',
+    });
+  }
+  return response.blob();
+}
+
+/**
+ * A figure crop as an object URL.
+ *
+ * Same reason as the other protected images: an `<img src>` cannot send the
+ * session header, so the crop is fetched like every other API call and shown
+ * from a blob URL. The caller must revoke it.
+ */
+async function fetchFigureObjectUrl(materialId, figureId, { signal } = {}) {
+  const url = `${API_BASE_URL}/api/materials/${encodeURIComponent(materialId)}/figures/${encodeURIComponent(figureId)}/image`;
+  const headers = await baseHeaders('GET', 'image/png,image/jpeg');
+  let response;
+  try {
+    response = await fetch(url, { headers, signal, credentials: 'include' });
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    throw new ApiError('The figure image could not be loaded.', { code: 'network_error' });
+  }
+  if (!response.ok) {
+    throw new ApiError('The figure image is not available on this server.', {
+      status: response.status,
+      code: 'figure_image_unavailable',
+    });
+  }
+  return URL.createObjectURL(await response.blob());
+}
+
 export const api = {
+  // --- illustrations ----------------------------------------------------------
+  /** A protected picture as an object URL, fetched with this session's headers. */
+  illustrationImage: (imageUrl, options) => fetchImageObjectUrl(imageUrl, options),
+
   // --- accounts -------------------------------------------------------------
   /** Always 200; `user` is null when signed out. */
   session: () => request('/auth/session'),
@@ -299,6 +392,12 @@ export const api = {
   // --- materials ------------------------------------------------------------
   listMaterials: () => request('/materials'),
   getMaterial: (id) => request(`/materials/${encodeURIComponent(id)}`),
+  /** The stored original, for the citation viewer. Returns a Blob. */
+  materialFile: (id, options) => fetchMaterialFileBlob(id, options),
+  /** Extracted figures of one document: page numbers and status, no bytes. */
+  getFigures: (id) => request(`/materials/${encodeURIComponent(id)}/figures`),
+  /** One figure crop as an object URL. The caller must revoke it. */
+  figureImage: (id, figureId, options) => fetchFigureObjectUrl(id, figureId, options),
   getPassages: (id, { page = 1, limit = 5 } = {}) =>
     request(`/materials/${encodeURIComponent(id)}/passages${buildQuery({ page, limit })}`),
   searchMaterials: ({ q, limit = 8, materialIds } = {}) =>
@@ -391,6 +490,14 @@ export const api = {
       body: {},
     }),
 
+  // --- personalised learning ------------------------------------------------
+  learningProfile: () => request('/learning/profile'),
+  saveLearningProfile: (payload) => request('/learning/profile', { method: 'PUT', body: payload }),
+  learningRevision: () => request('/learning/revision'),
+  markRevisionTopic: (topic, action) =>
+    request('/learning/revision/focus', { method: 'POST', body: { topic, action } }),
+  learningAnalytics: () => request('/learning/analytics'),
+
   // --- progress -------------------------------------------------------------
   progress: () => request('/progress'),
   revision: () => request('/progress/revision'),
@@ -417,6 +524,11 @@ export const api = {
     request(`/plan/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}`, {
       method: 'PATCH',
       body: { status },
+    }),
+  reschedulePlanTask: (id, taskId, date) =>
+    request(`/plan/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'PATCH',
+      body: { date },
     }),
   refreshPlan: (id) => request(`/plan/${encodeURIComponent(id)}/refresh`, { method: 'POST', body: {} }),
   deletePlan: (id) => request(`/plan/${encodeURIComponent(id)}`, { method: 'DELETE' }),

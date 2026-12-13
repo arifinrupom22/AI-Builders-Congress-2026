@@ -11,6 +11,8 @@ import { createRetrievalService } from './retrieval/service.js';
 import { createProvider } from './ai/provider.js';
 import { createTeacher } from './ai/teacher.js';
 import { createLiveWeb } from './ai/live.js';
+import { createEmbedder } from './ai/embeddings.js';
+import { createOcr } from './documents/ocr.js';
 import { createQuizService } from './quiz/generator.js';
 import { createFlashcardService } from './flashcards/service.js';
 import { createSummaryService } from './summary/service.js';
@@ -20,6 +22,7 @@ import { createProgressService } from './progress/service.js';
 import { createDnaService } from './dna/service.js';
 import { createCoachService } from './coach/service.js';
 import { createPlannerService } from './planner/service.js';
+import { createLearningService } from './learning/service.js';
 import { createTeachbackService } from './teachback/service.js';
 import { createIllustrationService } from './illustrations/service.js';
 import { createApp } from './app.js';
@@ -27,11 +30,12 @@ import { createApp } from './app.js';
 const logger = createLogger({ level: process.env.LOG_LEVEL ?? (config.env === 'production' ? 'info' : 'debug') });
 
 const store = await createDataStore({ config, logger });
-const retrieval = createRetrievalService({ store, config, logger });
+const embedder = createEmbedder({ config, logger });
+const ocr = createOcr({ config, logger });
+const retrieval = createRetrievalService({ store, config, logger, embedder });
 const provider = createProvider(config.ai, logger);
 const liveWeb = createLiveWeb({ config, logger });
 const teacher = createTeacher({ retrieval, provider, config, logger, liveWeb });
-const quizService = createQuizService({ retrieval, provider, config, logger, store });
 const flashcardService = createFlashcardService({ retrieval, provider, config, logger, store });
 const summaryService = createSummaryService({ store, retrieval, provider, config, logger });
 const visualsService = createVisualsService({ retrieval, provider, config, logger, store });
@@ -45,7 +49,9 @@ const learningPathService = createLearningPathService({
 });
 const progressService = createProgressService({ store });
 const dnaService = createDnaService({ store });
+const quizService = createQuizService({ retrieval, provider, config, logger, store, dnaService });
 const plannerService = createPlannerService({ store, retrieval, dnaService, flashcardService, config });
+const learningService = createLearningService({ store, dnaService, flashcardService });
 const teachbackService = createTeachbackService({ retrieval, config });
 const illustrationService = createIllustrationService({ config, logger, provider });
 const coachService = createCoachService({ store, dnaService, flashcardService, plannerService });
@@ -65,7 +71,10 @@ const app = createApp({
   dnaService,
   coachService,
   plannerService,
+  learningService,
   teachbackService,
+  embedder,
+  ocr,
   illustrationService,
   startedAt: Date.now(),
 });

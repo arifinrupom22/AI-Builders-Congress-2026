@@ -223,6 +223,38 @@ function resolveFallbackProviders(timeoutMs, rejected) {
 }
 
 const ai = resolveAi();
+
+/**
+ * A Gemini key already configured for a model can also write embeddings. The
+ * first Gemini slot wins; an explicit embeddings key overrides it.
+ */
+function geminiKeyFromAi(aiConfig) {
+  const slots = [aiConfig, ...(aiConfig.fallbacks ?? [])];
+  return slots.find((slot) => slot?.providerId === 'gemini' && slot.apiKey)?.apiKey ?? '';
+}
+
+/**
+ * Optional semantic retrieval. Off means BM25 only, which is a complete,
+ * working product; on adds Gemini vectors as a second signal. A key is never
+ * required, and a missing one disables the feature instead of failing.
+ */
+const embeddingsKey = str('LEARNSPHERE_EMBEDDINGS_API_KEY') || geminiKeyFromAi(ai);
+const embeddingsWanted = (str('LEARNSPHERE_EMBEDDINGS') || 'on').toLowerCase() !== 'off';
+const minSimilarityRaw = Number.parseFloat(str('LEARNSPHERE_EMBEDDINGS_MIN_SIMILARITY', '0.65'));
+const embeddings = Object.freeze({
+  enabled: embeddingsWanted && Boolean(embeddingsKey),
+  apiKey: embeddingsKey,
+  model: str('LEARNSPHERE_EMBEDDINGS_MODEL') || 'gemini-embedding-001',
+  baseUrl: str('LEARNSPHERE_EMBEDDINGS_BASE_URL') || 'https://generativelanguage.googleapis.com/v1beta',
+  dimensions: num('LEARNSPHERE_EMBEDDINGS_DIMENSIONS', 768, { min: 128, max: 3072 }),
+  // Calibrated on 2026-12-12 against gemini-embedding-001 with English, Bangla
+  // and Banglish questions: a relevant passage scored 0.70-0.77 and an
+  // unrelated one 0.43-0.57. 0.65 sits in that gap. Still a gate, not a
+  // promise: keyword evidence remains the primary signal.
+  minSimilarity: Number.isFinite(minSimilarityRaw) ? Math.min(1, Math.max(0.5, minSimilarityRaw)) : 0.65,
+  timeoutMs: num('LEARNSPHERE_EMBEDDINGS_TIMEOUT_MS', 15000, { min: 3000, max: 60000 }),
+});
+
 const envName = str('NODE_ENV', 'development') || 'development';
 
 /**
@@ -285,6 +317,28 @@ const supabase = Object.freeze({
   configured: supabaseConfigured,
 });
 
+/**
+ * Where figure crops may be written.
+ *
+ *  - `object`: Supabase Storage is configured, so the bytes survive a restart.
+ *  - `disk`: the local JSON driver on a development machine. NOT durable on an
+ *    ephemeral deployment, so production refuses it unless the operator says
+ *    `FIGURES_EPHEMERAL_STORAGE=on` after reading the warning.
+ *  - `none`: neither is available. Figures are still listed with their page
+ *    number; their image is simply not stored. This is the safe answer, not a
+ *    silent fallback to a disk that will be wiped.
+ */
+const figuresEphemeralAllowed =
+  envName !== 'production' || (str('FIGURES_EPHEMERAL_STORAGE') || '').toLowerCase() === 'on';
+const figureStorageMode = supabaseConfigured ? 'object' : figuresEphemeralAllowed ? 'disk' : 'none';
+if (!supabaseConfigured && envName === 'production') {
+  rejected.push(
+    figureStorageMode === 'none'
+      ? 'SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY (not set) - figure images will not be stored; set both to keep them'
+      : 'FIGURES_EPHEMERAL_STORAGE=on - figure images are written to an ephemeral disk and can be lost on restart',
+  );
+}
+
 export const config = Object.freeze({
   version: '0.1.0',
   env: envName,
@@ -304,7 +358,20 @@ export const config = Object.freeze({
     // Every extension here has a reader in documents/extract.js. The list is
     // exported through publicConfig() so the upload control can advertise
     // exactly what the server will accept instead of a hard-coded guess.
-    allowedExtensions: ['.pdf', '.txt', '.md', '.markdown', '.docx', '.doc', '.docm', '.rtf', '.odt'],
+    allowedExtensions: [
+      '.pdf',
+      '.txt',
+      '.md',
+      '.markdown',
+      '.docx',
+      '.doc',
+      '.docm',
+      '.rtf',
+      '.odt',
+      '.png',
+      '.jpg',
+      '.jpeg',
+    ],
     allowedMimeTypes: [
       'application/pdf',
       'text/plain',
@@ -315,7 +382,9 @@ export const config = Object.freeze({
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       'application/vnd.ms-word.document.macroEnabled.12',
       'application/vnd.oasis.opendocument.text',
-      'application/octet-stream', // browsers are inconsistent for .md, .odt and .doc
+      'image/png',
+      'image/jpeg',
+      'application/octet-stream', // browsers are inconsistent for .md, .odt, .doc and images
     ],
   },
 
@@ -353,6 +422,63 @@ export const config = Object.freeze({
     searchTimeoutMs: num('ILLUSTRATION_SEARCH_TIMEOUT_MS', 7000, { min: 1000, max: 30000 }),
   },
 
+  /**
+   * Figure extraction. Stage 0 of Phase 6: figures are cut out, bounded and
+   * stored with their page number. No model is called, and `vision` below is
+   * always off in this stage.
+   */
+  figures: {
+    enabled: (str('FIGURES') || 'on').toLowerCase() !== 'off',
+    maxFigures: num('FIGURES_MAX_PER_DOC', 20, { min: 1, max: 100 }),
+    maxPages: num('FIGURES_MAX_PAGES', 60, { min: 1, max: 600 }),
+    minDrawnWidth: num('FIGURES_MIN_WIDTH', 120, { min: 8, max: 2000 }),
+    minDrawnHeight: num('FIGURES_MIN_HEIGHT', 90, { min: 8, max: 2000 }),
+    maxSide: num('FIGURES_MAX_SIDE', 1024, { min: 256, max: 2048 }),
+    maxBytes: num('FIGURES_MAX_BYTES', 900_000, { min: 50_000, max: 5_000_000 }),
+    padPoints: 6,
+    renderScale: 2,
+    vectorFallback: (str('FIGURES_VECTOR_FALLBACK') || 'on').toLowerCase() !== 'off',
+    minPathOps: 5,
+    maxTextCharsForVector: 120,
+    // 'object' | 'disk' | 'none'. See figureStorageMode above.
+    storageMode: figureStorageMode,
+  },
+
+  /**
+   * Vision descriptions are Stage 2 of Phase 6 and are NOT implemented here. The
+   * switch exists so the UI and the config report the truth: disabled. No code
+   * path in this stage calls an external vision provider.
+   */
+  vision: Object.freeze({ enabled: false, stage: 0 }),
+
+  /**
+   * OCR and table/image extraction. OCR is optional on purpose: it costs CPU and
+   * memory, so a deployment can turn it off. When it is off, a scanned PDF is
+   * still stored and reported honestly as having no searchable text.
+   */
+  ocr: {
+    enabled: (str('OCR') || 'on').toLowerCase() !== 'off',
+    // Only languages with a bundled Tesseract model and an actual need here.
+    languages: (str('OCR_LANGUAGES') || 'eng+ben')
+      .split('+')
+      .map((code) => code.trim().toLowerCase())
+      .filter((code) => ['eng', 'ben'].includes(code))
+      .filter((code, index, list) => list.indexOf(code) === index)
+      .join('+') || 'eng',
+    // Rendering and recognising more than this many scanned pages in one
+    // request is slow; the rest are reported, not silently skipped.
+    maxPages: num('OCR_MAX_PAGES', 10, { min: 1, max: 100 }),
+    timeoutMs: num('OCR_PAGE_TIMEOUT_MS', 60000, { min: 5000, max: 180000 }),
+    // 2x is enough for 11pt text and keeps each page image small.
+    scale: num('OCR_PAGE_SCALE', 2, { min: 1, max: 4 }),
+    // Where tesseract.js keeps the downloaded language model. The OS temp
+    // directory is writable on Render and never inside the repository.
+    cacheDir: str('OCR_CACHE_DIR'),
+    // A local tessdata directory, for an offline deployment that ships the
+    // models itself. Empty means tesseract.js downloads them on first use.
+    langPath: str('OCR_LANG_PATH'),
+  },
+
   limits: {
     rateLimitPerMinute: num('RATE_LIMIT_PER_MINUTE', 120, { min: 10, max: 10000 }),
     jsonBodyLimit: '256kb',
@@ -382,6 +508,7 @@ export const config = Object.freeze({
   },
 
   ai,
+  embeddings,
   firebase,
   supabase,
 
@@ -421,7 +548,14 @@ export const config = Object.freeze({
           })),
         ],
       },
-      retrieval: { topK: this.retrieval.topK, minScore: this.retrieval.minScore },
+      retrieval: {
+        topK: this.retrieval.topK,
+        minScore: this.retrieval.minScore,
+        // Whether a vector signal is added to BM25. When false, retrieval is
+        // keyword-only, which is a working mode, not an error.
+        semantic: this.embeddings.enabled,
+        embeddingModel: this.embeddings.enabled ? this.embeddings.model : null,
+      },
       auth: {
         mode: this.auth.mode,
         passwordReset: {
@@ -445,6 +579,22 @@ export const config = Object.freeze({
         registrationPolicy: this.auth.registrationPolicy,
         invitationOnly: this.auth.registrationPolicy === 'closed',
         sessionTtlDays: this.auth.sessionTtlDays,
+      },
+      ocr: {
+        enabled: this.ocr.enabled,
+        languages: this.ocr.languages,
+        maxPages: this.ocr.maxPages,
+      },
+      figures: {
+        enabled: this.figures.enabled,
+        maxFigures: this.figures.maxFigures,
+        maxPages: this.figures.maxPages,
+        // 'object' (durable), 'disk' (development only) or 'none'.
+        storage: this.figures.storageMode,
+      },
+      vision: {
+        enabled: this.vision.enabled,
+        stage: this.vision.stage,
       },
       limits: {
         maxUploadBytes: this.upload.maxBytes,

@@ -16,6 +16,8 @@ import { createPortal } from 'react-dom';
 import { api } from '../lib/api.js';
 import { useApp } from '../store/AppContext.jsx';
 import { useRoute, navigate, hrefTo } from '../lib/router.jsx';
+import { bilingual } from '../lib/i18n.js';
+import { serverText } from '../lib/serverText.js';
 import { Icon } from '../components/Icons.jsx';
 import { ScopePicker } from '../components/ScopePicker.jsx';
 import {
@@ -39,6 +41,16 @@ const FALLBACK_KINDS = [
   { id: 'comparison', label: 'Comparison table', description: 'Related concepts side by side.' },
   { id: 'timeline', label: 'Timeline', description: 'Events in the order the source dates them.' },
 ];
+
+/** Bangla names for the four visual kinds the server can return. */
+const KIND_BANGLA = {
+  auto: 'উপকরণকেই বেছে নিতে দিন',
+  'concept-map': 'ধারণা মানচিত্র',
+  flowchart: 'ফ্লোচার্ট',
+  comparison: 'তুলনা সারণি',
+  timeline: 'সময়রেখা',
+};
+const kindName = (id, fallback, bn) => (bn ? KIND_BANGLA[id] ?? fallback : fallback);
 
 const KIND_ICONS = {
   'concept-map': 'sitemap',
@@ -301,7 +313,9 @@ function ConceptMap({ visual, selected, onSelect }) {
               aria-pressed={selected === node.id}
               onClick={() => onSelect(node.id)}
             >
-              {isHub ? <span className="viz-map__node-tag">Central idea</span> : null}
+              {isHub ? (
+                <span className="viz-map__node-tag">{bilingual('Central idea', 'কেন্দ্রীয় ধারণা')}</span>
+              ) : null}
               <span className="viz-map__node-label">{node.label}</span>
               <span className="viz-map__node-meta">
                 <Icon name="quote" size={11} /> {node.sourceIds.length}
@@ -313,21 +327,23 @@ function ConceptMap({ visual, selected, onSelect }) {
 
       <ul className="viz-legend" aria-label="How to read this map">
         <li>
-          <span className="viz-legend__dot viz-legend__dot--hub" /> Central idea
+          <span className="viz-legend__dot viz-legend__dot--hub" />{' '}
+          {bilingual('Central idea', 'কেন্দ্রীয় ধারণা')}
         </li>
         <li>
-          <span className="viz-legend__dot" /> Related idea
+          <span className="viz-legend__dot" /> {bilingual('Related idea', 'সংশ্লিষ্ট ধারণা')}
         </li>
         <li>
-          <span className="viz-legend__line" /> A relationship your material states
+          <span className="viz-legend__line" />{' '}
+          {bilingual('A relationship your material states', 'আপনার উপকরণে বলা একটি সম্পর্ক')}
         </li>
         <li>
-          <Icon name="quote" size={12} /> Cited passages
+          <Icon name="quote" size={12} /> {bilingual('Cited passages', 'উদ্ধৃত অংশ')}
         </li>
       </ul>
 
       <h4 className="viz__subhead" id="viz-relations">
-        Relationships stated in your material
+        {bilingual('Relationships stated in your material', 'আপনার উপকরণে বলা সম্পর্ক')}
       </h4>
       <ul className="viz-relations" aria-labelledby="viz-relations">
         {visual.edges.map((edge, index) => {
@@ -501,9 +517,16 @@ export function DetailPanel({ part, citations, kindLabel, onClose }) {
     return (
       <div className="viz-panel viz-panel--hint">
         <p className="viz-panel__hint">
-          <Icon name="eye" size={16} /> Click any{' '}
-          {kindLabel === 'Concept map' ? 'concept or relationship' : kindLabel === 'Comparison table' ? 'cell' : 'item'} to
-          see its explanation, the exact passage it came from, and what to do next.
+          <Icon name="eye" size={16} /> {bilingual('Click any', 'যেকোনো')}{' '}
+          {kindLabel === 'Concept map'
+            ? bilingual('concept or relationship', 'ধারণা বা সম্পর্ক')
+            : kindLabel === 'Comparison table'
+              ? bilingual('cell', 'সেল')
+              : bilingual('item', 'আইটেম')}{' '}
+          {bilingual(
+            'to see its explanation, the exact passage it came from, and what to do next.',
+            '-এ ক্লিক করে তার ব্যাখ্যা, ঠিক কোন অংশ থেকে এসেছে এবং পরে কী করবেন দেখুন।',
+          )}
         </p>
       </div>
     );
@@ -513,17 +536,34 @@ export function DetailPanel({ part, citations, kindLabel, onClose }) {
   const conceptTitle = part.title.split(' → ')[0];
 
   return (
-    <div className="viz-panel" role="region" aria-label="Selected part">
+    <div className="viz-panel" role="region" aria-label={bilingual('Selected part', 'বাছাই করা অংশ')}>
       <div className="viz-panel__head">
-        <span className="viz-panel__eyebrow">{part.eyebrow}</span>
-        <button type="button" className="viz-panel__close" onClick={onClose} aria-label="Close explanation">
+        <span className="viz-panel__eyebrow">
+          {bilingual(
+            part.eyebrow,
+            {
+              Concept: 'ধারণা',
+              Relationship: 'সম্পর্ক',
+              Step: 'ধাপ',
+              Event: 'ঘটনা',
+              Cell: 'সেল',
+              Item: 'আইটেম',
+            }[part.eyebrow] ?? part.eyebrow,
+          )}
+        </span>
+        <button
+          type="button"
+          className="viz-panel__close"
+          onClick={onClose}
+          aria-label={bilingual('Close explanation', 'ব্যাখ্যা বন্ধ করুন')}
+        >
           <Icon name="close" size={15} />
         </button>
       </div>
       <h4 className="viz-panel__title">{part.title}</h4>
       <p className="viz-panel__text">{part.text}</p>
 
-      <h5 className="viz-panel__label">Where this comes from</h5>
+      <h5 className="viz-panel__label">{bilingual('Where this comes from', 'এটি কোথা থেকে এসেছে')}</h5>
       <div className="source-list source-list--tight">
         {sources.map((citation) => (
           <SourceCard
@@ -534,15 +574,15 @@ export function DetailPanel({ part, citations, kindLabel, onClose }) {
         ))}
       </div>
 
-      <h5 className="viz-panel__label">What to do next</h5>
+      <h5 className="viz-panel__label">{bilingual('What to do next', 'এরপর কী করবেন')}</h5>
       <div className="viz-panel__actions">
         <a className="ls-btn ls-btn--primary ls-btn--sm" href={hrefTo('/chat', { q: `Explain ${truncateForLink(conceptTitle)}` })}>
           <Icon name="teacher" size={15} />
-          <span>Ask the AI Teacher</span>
+          <span>{bilingual('Ask the AI Teacher', 'এআই শিক্ষককে জিজ্ঞাসা করুন')}</span>
         </a>
         <a className="ls-btn ls-btn--secondary ls-btn--sm" href={hrefTo('/quiz', { topic: truncateForLink(conceptTitle) })}>
           <Icon name="quiz" size={15} />
-          <span>Practise this</span>
+          <span>{bilingual('Practise this', 'এটি অনুশীলন করুন')}</span>
         </a>
       </div>
     </div>
@@ -593,24 +633,26 @@ export function VisualExplanation({ explanation, citations }) {
   if (!overview && keyConcepts.length === 0 && steps.length === 0) return null;
 
   return (
-    <section className="viz-explain" aria-label="Explanation of this visual">
+    <section className="viz-explain" aria-label={bilingual('Explanation of this visual', 'এই ভিজ্যুয়ালের ব্যাখ্যা')}>
       <header className="viz-explain__head">
-        <h3 className="viz-explain__title">Explanation</h3>
+        <h3 className="viz-explain__title">{bilingual('Explanation', 'ব্যাখ্যা')}</h3>
         <span className="viz-explain__mode">
-          {explanation.mode === 'quoted' ? 'Quoted from your material' : 'Written for you, checked against your material'}
+          {explanation.mode === 'quoted'
+            ? bilingual('Quoted from your material', 'আপনার উপকরণ থেকে সরাসরি')
+            : bilingual('Written for you, checked against your material', 'আপনার জন্য লেখা, উপকরণের সঙ্গে মিলিয়ে দেখা')}
         </span>
       </header>
 
       {overview ? (
         <div className="viz-explain__block viz-explain__block--lead">
-          <h4>Topic overview</h4>
+          <h4>{bilingual('Topic overview', 'বিষয়ের সারসংক্ষেপ')}</h4>
           <p>{overview}</p>
         </div>
       ) : null}
 
       {keyConcepts.length > 0 ? (
         <div className="viz-explain__block">
-          <h4>Key concepts</h4>
+          <h4>{bilingual('Key concepts', 'মূল ধারণা')}</h4>
           <ul className="viz-concepts">
             {keyConcepts.map((concept) => (
               <li key={concept.term} className="viz-concept">
@@ -627,7 +669,7 @@ export function VisualExplanation({ explanation, citations }) {
 
       {steps.length > 0 ? (
         <div className="viz-explain__block">
-          <h4>Step by step</h4>
+          <h4>{bilingual('Step by step', 'ধাপে ধাপে')}</h4>
           <ol className="viz-steps">
             {steps.map((step, index) => (
               <li key={`${step.title}-${index}`} className="viz-step">
@@ -650,7 +692,7 @@ export function VisualExplanation({ explanation, citations }) {
       {example ? (
         <div className="viz-explain__block viz-explain__block--example">
           <h4>
-            Practical example
+            {bilingual('Practical example', 'ব্যবহারিক উদাহরণ')}
             <SourceTags ids={example.sourceIds} citations={citations} />
           </h4>
           <p>{example.text}</p>
@@ -659,7 +701,7 @@ export function VisualExplanation({ explanation, citations }) {
 
       {remember.length > 0 ? (
         <div className="viz-explain__block">
-          <h4>Remember this</h4>
+          <h4>{bilingual('Remember this', 'এটি মনে রাখুন')}</h4>
           <ul className="viz-remember">
             {remember.map((item, index) => (
               <li key={`${item.text.slice(0, 24)}-${index}`}>
@@ -673,7 +715,7 @@ export function VisualExplanation({ explanation, citations }) {
 
       {summary ? (
         <div className="viz-explain__block viz-explain__block--summary">
-          <h4>Short summary</h4>
+          <h4>{bilingual('Short summary', 'সংক্ষিপ্ত সারসংক্ষেপ')}</h4>
           <p>{summary}</p>
         </div>
       ) : null}
@@ -730,7 +772,8 @@ function DiagramFrame({ visual, selected, onSelect, kindLabel }) {
             +
           </button>
           <button type="button" className="viz-frame__btn viz-frame__btn--wide" onClick={() => setExpanded((v) => !v)}>
-            <Icon name={expanded ? 'close' : 'external'} size={13} /> {expanded ? 'Close' : 'Expand'}
+            <Icon name={expanded ? 'close' : 'external'} size={13} />{' '}
+            {expanded ? bilingual('Close', 'বন্ধ') : bilingual('Expand', 'বড় করুন')}
           </button>
         </div>
       </div>
@@ -749,7 +792,8 @@ function DiagramFrame({ visual, selected, onSelect, kindLabel }) {
 }
 
 export default function StudioPage() {
-  const { materials, materialsState, notify } = useApp();
+  const { materials, materialsState, notify, language: uiLanguage } = useApp();
+  const bn = uiLanguage === 'bn';
   const route = useRoute();
 
   const ready = useMemo(() => materials.filter((m) => m.status === 'ready'), [materials]);
@@ -796,7 +840,16 @@ export default function StudioPage() {
       .visualOptions()
       .then((data) => {
         if (alive && data.kinds?.length) {
-          setOptions([{ id: 'auto', label: 'Let the material choose', description: 'The server picks the visual your material can actually support.' }, ...data.kinds]);
+          setOptions([
+            {
+              id: 'auto',
+              label: bn ? 'উপকরণকেই বেছে নিতে দিন' : 'Let the material choose',
+              description: bn
+                ? 'সার্ভার আপনার উপকরণ যা সত্যিই সমর্থন করে সেই ভিজ্যুয়াল বেছে নেয়।'
+                : 'The server picks the visual your material can actually support.',
+            },
+            ...data.kinds,
+          ]);
         }
       })
       .catch(() => {
@@ -857,7 +910,7 @@ export default function StudioPage() {
           setRecord(null);
           setState('idle');
         }
-        notify('Visual deleted', 'success');
+        notify(bilingual('Visual deleted', 'ভিজ্যুয়াল মুছে ফেলা হয়েছে'), 'success');
       } catch (err) {
         notify(err.message, 'error');
       }
@@ -870,10 +923,10 @@ export default function StudioPage() {
     try {
       await navigator.clipboard.writeText(record.visual.textVersion);
       setCopied(true);
-      notify('Text version copied to the clipboard', 'success');
+      notify(bilingual('Text version copied to the clipboard', 'লেখার সংস্করণ ক্লিপবোর্ডে কপি হয়েছে'), 'success');
       window.setTimeout(() => setCopied(false), 2500);
     } catch {
-      notify('Your browser blocked clipboard access.', 'error');
+      notify(bilingual('Your browser blocked clipboard access.', 'আপনার ব্রাউজার ক্লিপবোর্ড ব্যবহার করতে দেয়নি।'), 'error');
     }
   }, [record, notify]);
 
@@ -889,7 +942,7 @@ export default function StudioPage() {
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
-    notify('Downloaded as a markdown study page', 'success');
+    notify(bilingual('Downloaded as a markdown study page', 'মার্কডাউন পড়ার পৃষ্ঠা হিসেবে ডাউনলোড হয়েছে'), 'success');
   }, [record, notify]);
 
   const part = useMemo(() => (record ? resolvePart(record.visual, partKey) : null), [record, partKey]);
@@ -900,18 +953,26 @@ export default function StudioPage() {
     if (!record) return;
     setPartKey((current) => current ?? firstPartKey(record.visual));
   }, [record]);
-  const kindLabel = options.find((option) => option.id === record?.visual?.kind)?.label ?? record?.visual?.kind ?? '';
+  const kindLabel = kindName(
+    record?.visual?.kind,
+    options.find((option) => option.id === record?.visual?.kind)?.label ?? record?.visual?.kind ?? '',
+    bn,
+  );
 
   if (ready.length === 0 && materialsState !== 'loading') {
     return (
       <div className="page">
         <EmptyState
           icon="sitemap"
-          title="Nothing to visualise yet"
-          description="A visual can only be built from your own indexed material — the studio draws what your documents actually contain, and nothing else. Upload a chapter, notes or a lecture PDF first."
+          title={bn ? 'এখনো ছবি বানানোর মতো কিছু নেই' : 'Nothing to visualise yet'}
+          description={
+            bn
+              ? 'ভিজ্যুয়াল কেবল আপনার নিজের সূচিবদ্ধ উপকরণ থেকেই তৈরি হয় — স্টুডিও আপনার নথিতে যা আছে তাই আঁকে, তার বাইরে কিছু নয়। আগে একটি অধ্যায়, নোট বা লেকচার PDF আপলোড করুন।'
+              : 'A visual can only be built from your own indexed material — the studio draws what your documents actually contain, and nothing else. Upload a chapter, notes or a lecture PDF first.'
+          }
           action={
             <Button icon="upload" onClick={() => navigate('/materials')}>
-              Go to My Materials
+              {bn ? 'আমার উপকরণে যান' : 'Go to My Materials'}
             </Button>
           }
         />
@@ -922,14 +983,27 @@ export default function StudioPage() {
   return (
     <div className="page">
       <Card
-        title="What should we picture?"
-        subtitle="The server checks your material for real structure — dated events, ordered steps, stated contrasts, connected terms — and only draws what it finds."
+        title={bn ? 'কী ছবি আঁকব?' : 'What should we picture?'}
+        subtitle={
+          bn
+            ? 'সার্ভার আপনার উপকরণে সত্যিকারের গঠন খোঁজে — তারিখসহ ঘটনা, ক্রমানুসারে ধাপ, বলা তুলনা, সংযুক্ত শব্দ — এবং যা পায় কেবল তাই আঁকে।'
+            : 'The server checks your material for real structure — dated events, ordered steps, stated contrasts, connected terms — and only draws what it finds.'
+        }
       >
         <div className="stack-sm">
-          <ScopePicker materials={materials} selected={selected} onChange={setSelected} noun="documents" verb="Visualising" />
+          <ScopePicker
+            materials={materials}
+            selected={selected}
+            onChange={setSelected}
+            noun={bilingual('documents', 'নথি')}
+            verb={bilingual('Visualising', 'ভিজ্যুয়াল হচ্ছে')}
+          />
 
           <div className="studio-controls">
-            <Field label="Topic focus (optional)" hint="Leave blank to picture the whole selection.">
+            <Field
+              label={bn ? 'বিষয়ের কেন্দ্রবিন্দু (ঐচ্ছিক)' : 'Topic focus (optional)'}
+              hint={bn ? 'পুরো নির্বাচনের ছবি চাইলে ফাঁকা রাখুন।' : 'Leave blank to picture the whole selection.'}
+            >
               {({ id }) => (
                 <input
                   id={id}
@@ -937,26 +1011,32 @@ export default function StudioPage() {
                   type="text"
                   maxLength={300}
                   value={topic}
-                  placeholder="e.g. cell respiration, the French Revolution, chapter 4"
+                  placeholder={bn ? 'যেমন: কোষীয় শ্বসন, ফরাসি বিপ্লব, অধ্যায় ৪' : 'e.g. cell respiration, the French Revolution, chapter 4'}
                   onChange={(e) => setTopic(e.target.value)}
                 />
               )}
             </Field>
-            <Field label="Visual" hint={options.find((o) => o.id === kind)?.description}>
+            <Field
+              label={bn ? 'ভিজ্যুয়াল' : 'Visual'}
+              hint={options.find((o) => o.id === kind)?.description}
+            >
               {({ id }) => (
                 <select id={id} className="ls-input" value={kind} onChange={(e) => setKind(e.target.value)}>
                   {options.map((option) => (
                     <option key={option.id} value={option.id}>
-                      {option.label}
+                      {kindName(option.id, option.label, bn)}
                     </option>
                   ))}
                 </select>
               )}
             </Field>
-            <Field label="Page language" hint="Follows your topic and material when set to Auto.">
+            <Field
+              label={bn ? 'পৃষ্ঠার ভাষা' : 'Page language'}
+              hint={bn ? 'Auto-তে আপনার বিষয় ও উপকরণ অনুসরণ করে।' : 'Follows your topic and material when set to Auto.'}
+            >
               {({ id }) => (
                 <select id={id} className="ls-input" value={language} onChange={(e) => setLanguage(e.target.value)}>
-                  <option value="auto">Auto</option>
+                  <option value="auto">{bilingual('Auto', 'স্বয়ংক্রিয়')}</option>
                   <option value="en">English</option>
                   <option value="bn">{'\u09ac\u09be\u0982\u09b2\u09be'}</option>
                 </select>
@@ -966,28 +1046,51 @@ export default function StudioPage() {
 
           <div className="row-actions">
             <Button icon="sitemap" loading={state === 'loading'} disabled={state === 'loading'} onClick={generate}>
-              {state === 'ready' ? 'Build another visual' : 'Build the visual'}
+              {state === 'ready'
+                ? bn
+                  ? 'আরেকটি ভিজ্যুয়াল বানান'
+                  : 'Build another visual'
+                : bn
+                  ? 'ভিজ্যুয়াল বানান'
+                  : 'Build the visual'}
             </Button>
             <span className="muted-xs">
               {selected.length > 0
-                ? `${selected.length} document${pluralise(selected.length, '', 's')} selected`
-                : `Using all ${ready.length} ready document${pluralise(ready.length, '', 's')}`}
+                ? bn
+                  ? `${selected.length}টি নথি বাছাই করা`
+                  : `${selected.length} document${pluralise(selected.length, '', 's')} selected`
+                : bn
+                  ? `সব ${ready.length}টি প্রস্তুত নথি ব্যবহার হচ্ছে`
+                  : `Using all ${ready.length} ready document${pluralise(ready.length, '', 's')}`}
             </span>
           </div>
         </div>
 
         {state === 'loading' ? (
-          <LoadingPanel label="Reading your material, checking its structure, then writing the explanation and the diagram" rows={4} />
+          <LoadingPanel
+            label={
+              bn
+                ? 'আপনার উপকরণ পড়া, গঠন যাচাই, তারপর ব্যাখ্যা ও চিত্র লেখা হচ্ছে'
+                : 'Reading your material, checking its structure, then writing the explanation and the diagram'
+            }
+            rows={4}
+          />
         ) : null}
 
-        {error ? <ErrorPanel error={error} title="Could not build the visual" onRetry={() => generate()} /> : null}
+        {error ? (
+          <ErrorPanel
+            error={error}
+            title={bn ? 'ভিজ্যুয়াল তৈরি করা যায়নি' : 'Could not build the visual'}
+            onRetry={() => generate()}
+          />
+        ) : null}
 
         {refusal ? (
-          <Alert tone="warning" title="This material cannot support that visual">
+          <Alert tone="warning" title={bn ? 'এই উপকরণ এই ভিজ্যুয়াল সমর্থন করতে পারে না' : 'This material cannot support that visual'}>
             <p>{refusal.message}</p>
             {refusal.details?.found ? (
               <details className="viz-signals">
-                <summary>What the studio did find in your text</summary>
+                <summary>{bn ? 'স্টুডিও আপনার লেখায় যা পেয়েছে' : 'What the studio did find in your text'}</summary>
                 <ul className="viz-signals__list">
                   {SIGNAL_LABELS.map(([key, label]) => (
                     <li key={key}>
@@ -999,21 +1102,29 @@ export default function StudioPage() {
             ) : null}
             {refusal.details?.supported?.length ? (
               <p>
-                Your material <strong>can</strong> support:{' '}
+                {bilingual('Your material', 'আপনার উপকরণ')} <strong>{bilingual('can', 'পারে')}</strong>{' '}
+                {bilingual('support:', 'সমর্থন করতে:')}{' '}
                 {refusal.details.supported
                   .map((id) => options.find((o) => o.id === id)?.label ?? id)
                   .join(', ')}
-                . Switch the visual type above and try again.
+                {bilingual('. Switch the visual type above and try again.', '। উপরে ভিজ্যুয়াল ধরন বদলে আবার চেষ্টা করুন।')}
               </p>
             ) : (
               <p>
-                Nothing in this selection carries enough structure for any of the four visuals. Try a chapter with a
-                process or a history, ask the{' '}
-                <a href="#/chat">AI Teacher</a> instead, or write a{' '}
-                <a href="#/summary">study summary</a>.
+                {bilingual(
+                  'Nothing in this selection carries enough structure for any of the four visuals. Try a chapter with a process or a history, ask the',
+                  'এই নির্বাচনে চারটি ভিজ্যুয়ালের একটির জন্যও যথেষ্ট গঠন নেই। প্রক্রিয়া বা ইতিহাস থাকা অধ্যায় দেখুন, অথবা',
+                )}{' '}
+                <a href="#/chat">{bilingual('AI Teacher', 'এআই শিক্ষক')}</a>{' '}
+                {bilingual('instead, or write a', 'কে জিজ্ঞাসা করুন, বা একটি')}{' '}
+                <a href="#/summary">{bilingual('study summary', 'পড়ার সারসংক্ষেপ')}</a>{bilingual('.', ' লিখুন।')}
               </p>
             )}
-            {refusal.requestId ? <p className="muted-xs">Request id: {refusal.requestId}</p> : null}
+            {refusal.requestId ? (
+              <p className="muted-xs">
+                {bilingual('Request id', 'রিকোয়েস্ট আইডি')}: {refusal.requestId}
+              </p>
+            ) : null}
           </Alert>
         ) : null}
       </Card>
@@ -1032,7 +1143,11 @@ export default function StudioPage() {
                 tone={record.generationMode === 'live' ? 'success' : 'neutral'}
                 icon={record.generationMode === 'live' ? 'sparkles' : 'shield'}
               >
-                {record.generationMode === 'live' ? `Live · ${record.provider ?? 'model'}` : 'Local extractive'}
+                {record.generationMode === 'live'
+                  ? `${bn ? 'লাইভ' : 'Live'} · ${record.provider ?? 'model'}`
+                  : bn
+                    ? 'স্থানীয় extractive'
+                    : 'Local extractive'}
               </Badge>
               <Badge tone="neutral" icon={KIND_ICONS[record.visual.kind] ?? 'eye'}>
                 {kindLabel}
@@ -1062,32 +1177,36 @@ export default function StudioPage() {
             {/* The caveats follow the picture: they are read after it, and they
                 used to push the drawing itself below the fold. */}
             {record.warnings?.map((warning, index) => (
-              <Alert key={index} tone="warning" title="Worth knowing">
+              <Alert key={index} tone="warning" title={bn ? 'জেনে রাখা ভালো' : 'Worth knowing'}>
                 <p>{typeof warning === 'string' ? warning : warning.message}</p>
               </Alert>
             ))}
 
             <details className="viz-text">
               <summary>
-                <Icon name="file" size={14} /> Accessible text version
+                <Icon name="file" size={14} /> {bn ? 'সহজলভ্য লেখার সংস্করণ' : 'Accessible text version'}
               </summary>
               <p className="muted-xs">
-                The same picture as plain text, for screen readers, copying into notes, or reading on a small screen.
+                {bn
+                  ? 'একই চিত্র সাধারণ লেখায় — স্ক্রিন রিডার, নোটে কপি বা ছোট পর্দায় পড়ার জন্য।'
+                  : 'The same picture as plain text, for screen readers, copying into notes, or reading on a small screen.'}
               </p>
               <pre className="viz-text__body">{record.visual.textVersion}</pre>
               <div className="row-actions">
                 <Button variant="secondary" size="sm" icon={copied ? 'check' : 'quote'} onClick={copyText}>
-                  {copied ? 'Copied' : 'Copy text version'}
+                  {copied ? (bn ? 'কপি হয়েছে' : 'Copied') : bn ? 'লেখার সংস্করণ কপি করুন' : 'Copy text version'}
                 </Button>
                 <Button variant="secondary" size="sm" icon="download" onClick={downloadText}>
-                  Download page
+                  {bn ? 'পৃষ্ঠা ডাউনলোড' : 'Download page'}
                 </Button>
               </div>
             </details>
 
             {record.citations.length > 0 ? (
               <>
-                <h3 className="subhead">Every source this picture cites</h3>
+                <h3 className="subhead">
+                  {bn ? 'এই চিত্র যে উৎসগুলো দেখায়' : 'Every source this picture cites'}
+                </h3>
                 <div className="source-list">
                   {record.citations.map((citation) => (
                     <SourceCard
@@ -1100,23 +1219,26 @@ export default function StudioPage() {
               </>
             ) : null}
 
-            <p className="muted-xs provenance">{record.provenance}</p>
+            <p className="muted-xs provenance">{serverText(record.provenance)}</p>
           </div>
         </Card>
       ) : null}
 
       {state === 'idle' && !refusal && !error ? (
-        <Alert tone="info" title="How the studio keeps visuals honest">
+        <Alert tone="info" title={bn ? 'স্টুডিও কীভাবে চিত্রকে সৎ রাখে' : 'How the studio keeps visuals honest'}>
           <p>
-            Every node, step, row and event links to the exact passage and page it came from. When a source has no
-            dates, no steps and no stated connections, the studio says so instead of inventing a picture — that refusal
-            is the feature, because a diagram of guesses is worse than no diagram.
+            {bn
+              ? 'প্রতিটি নোড, ধাপ, সারি ও ঘটনা যে প্যাসেজ ও পৃষ্ঠা থেকে এসেছে তা দেখায়। উৎসে তারিখ, ধাপ বা বলা সংযোগ না থাকলে স্টুডিও ছবি বানিয়ে না বলে জানিয়ে দেয় — এই অস্বীকৃতিই বৈশিষ্ট্য, কারণ অনুমানের চিত্র না থাকাই ভালো।'
+              : 'Every node, step, row and event links to the exact passage and page it came from. When a source has no dates, no steps and no stated connections, the studio says so instead of inventing a picture — that refusal is the feature, because a diagram of guesses is worse than no diagram.'}
           </p>
         </Alert>
       ) : null}
 
       {savedState === 'ready' && saved.length > 0 ? (
-        <Card title="Saved visuals" subtitle="Stored with their citations — reopen one any time.">
+        <Card
+          title={bn ? 'সংরক্ষিত ভিজ্যুয়াল' : 'Saved visuals'}
+          subtitle={bn ? 'citation-সহ সংরক্ষিত — যখন খুশি আবার খুলুন।' : 'Stored with their citations — reopen one any time.'}
+        >
           <ul className="material-list material-list--compact">
             {saved.map((item) => (
               <li key={item.id} className="material-row">
@@ -1128,28 +1250,31 @@ export default function StudioPage() {
                     <span className="material-row__name" title={item.title}>
                       {item.title}
                     </span>
-                    <Badge tone="neutral">{options.find((o) => o.id === item.kind)?.label ?? item.kind}</Badge>
+                    <Badge tone="neutral">
+                      {kindName(item.kind, options.find((o) => o.id === item.kind)?.label ?? item.kind, bn)}
+                    </Badge>
                   </div>
                   <div className="material-row__meta">
                     <span>
-                      {item.parts} part{pluralise(item.parts, '', 's')} · {item.citations} citation
-                      {pluralise(item.citations, '', 's')}
+                      {bn
+                        ? `${item.parts}টি অংশ · ${item.citations}টি citation`
+                        : `${item.parts} part${pluralise(item.parts, '', 's')} · ${item.citations} citation${pluralise(item.citations, '', 's')}`}
                     </span>
                     <span>{formatDate(item.createdAt, { withTime: false })}</span>
                   </div>
                 </div>
                 <div className="material-row__actions">
                   <Button variant="secondary" size="sm" icon="eye" onClick={() => openSaved(item.id)}>
-                    Open
+                    {bn ? 'খুলুন' : 'Open'}
                   </Button>
                   <Button
                     variant="danger"
                     size="sm"
                     icon="trash"
                     onClick={() => removeSaved(item.id)}
-                    title={`Delete “${item.title}”`}
+                    title={`${bn ? 'মুছুন' : 'Delete'} “${item.title}”`}
                   >
-                    Delete
+                    {bn ? 'মুছুন' : 'Delete'}
                   </Button>
                 </div>
               </li>

@@ -325,8 +325,12 @@ export function createPlannerService({ store, retrieval, dnaService, flashcardSe
 
       const topic = queue[Math.floor(cursor / blockLength) % queue.length];
       cursor += 1;
+      // A realistic sitting has a short break. It is only scheduled when there
+      // is time for both study and practice, and its minutes are subtracted from
+      // the learner's stated budget rather than added on top.
+      const breakMinutes = plan.minutesPerDay >= 45 ? 5 : 0;
       const studyMinutes = Math.max(10, Math.round(plan.minutesPerDay * 0.6));
-      const practiceMinutes = Math.max(0, plan.minutesPerDay - studyMinutes);
+      const practiceMinutes = Math.max(0, plan.minutesPerDay - breakMinutes - studyMinutes);
       const materialId = topic.citations[0]?.materialId;
       const tasks = [];
 
@@ -360,6 +364,23 @@ export function createPlannerService({ store, retrieval, dnaService, flashcardSe
           citations: topic.citations.slice(0, 1),
           status: 'planned',
         });
+        if (breakMinutes > 0) {
+          tasks.push({
+            id: taskId(date, 'break', topic.id),
+            kind: 'break',
+            topicId: topic.id,
+            topic: topic.title,
+            title: language === 'bn' ? 'বিরতি' : 'Break',
+            detail:
+              language === 'bn'
+                ? 'অল্প বিরতি নিন। সময় শেষ হলে পরের কাজে ফিরুন।'
+                : 'Step away for a few minutes. The plan waits; there is no timer to beat.',
+            minutes: breakMinutes,
+            href: null,
+            citations: [],
+            status: 'planned',
+          });
+        }
       }
 
       days.push({ date, tasks });
@@ -400,6 +421,7 @@ export function createPlannerService({ store, retrieval, dnaService, flashcardSe
 
   function summarise(plan) {
     const tasks = plan.days.flatMap((day) => day.tasks);
+    const today = todayIso();
     return {
       topicCount: plan.topics.length,
       covered: plan.topics.filter((t) => t.status === COVERAGE.covered).length,
@@ -409,6 +431,12 @@ export function createPlannerService({ store, retrieval, dnaService, flashcardSe
       totalTasks: tasks.length,
       doneTasks: tasks.filter((t) => t.status === 'done').length,
       pausedTasks: tasks.filter((t) => t.status === 'paused').length,
+      // Planned tasks on an earlier date were not completed and were not paused
+      // by the learner. They stay on their day; this only counts them.
+      overdueTasks: plan.days
+        .filter((day) => day.date < today)
+        .flatMap((day) => day.tasks)
+        .filter((task) => task.status === 'planned').length,
       totalMinutes: tasks.reduce((sum, task) => sum + (task.minutes || 0), 0),
     };
   }
@@ -548,18 +576,30 @@ export function createPlannerService({ store, retrieval, dnaService, flashcardSe
       const updated = await refresh({ learnerId, plan, overrides });
       return updated;
     },
-    async setTask({ learnerId, id, taskId: wanted, status }) {
+    async setTask({ learnerId, id, taskId: wanted, status, date = null }) {
       const plan = await store.getPlan(id, learnerId);
       if (!plan) return null;
       let found = null;
       const updated = await store.updatePlan(id, learnerId, (draft) => {
         for (const day of draft.days) {
-          const task = day.tasks.find((entry) => entry.id === wanted);
-          if (task) {
-            task.status = status;
-            found = task;
-            break;
+          const index = day.tasks.findIndex((entry) => entry.id === wanted);
+          if (index === -1) continue;
+          const task = day.tasks[index];
+          if (status) task.status = status;
+          // Rescheduling moves the existing task. It never copies it, so an
+          // overdue count cannot double and the task's own id is preserved.
+          if (date && date !== day.date) {
+            day.tasks.splice(index, 1);
+            let target = draft.days.find((entry) => entry.date === date);
+            if (!target) {
+              target = { date, tasks: [] };
+              draft.days.push(target);
+              draft.days.sort((a, b) => a.date.localeCompare(b.date));
+            }
+            target.tasks.push(task);
           }
+          found = task;
+          break;
         }
         draft.summary = summarise(draft);
       });

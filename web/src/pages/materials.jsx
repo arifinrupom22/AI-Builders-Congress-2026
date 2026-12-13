@@ -22,29 +22,126 @@ import {
   Spinner,
 } from '../components/ui.jsx';
 import { formatBytes, formatDate, formatNumber, formatRelative, pluralise, truncate } from '../lib/format.js';
+import { bilingual } from '../lib/i18n.js';
 
 const STATUS_TONES = { ready: 'success', processing: 'warning', empty: 'warning', failed: 'danger' };
 const STATUS_LABELS = {
-  ready: 'Ready to study',
-  processing: 'Indexing…',
-  empty: 'Nothing to study',
-  failed: 'Indexing failed',
+  ready: { en: 'Ready to study', bn: 'পড়ার জন্য প্রস্তুত' },
+  processing: { en: 'Indexing…', bn: 'সূচিবদ্ধ হচ্ছে…' },
+  empty: { en: 'Nothing to study', bn: 'পড়ার মতো কিছু নেই' },
+  failed: { en: 'Indexing failed', bn: 'সূচিবদ্ধ করা যায়নি' },
 };
 
+/**
+ * A scanned PDF has no text layer, so OCR is the one thing that would make it
+ * searchable. This is a real, named limitation rather than a generic "empty".
+ */
+export function needsOcr(material) {
+  const codes = (material.warnings ?? []).map((warning) =>
+    typeof warning === 'string' ? '' : warning.code ?? '',
+  );
+  // "OCR needed" means enabling or fixing OCR would help. When OCR already
+  // ran and read nothing, the honest label is "nothing to study", not a
+  // second request to turn OCR on.
+  return codes.includes('no_extractable_text') && !(material.ocr?.failed?.length > 0);
+}
+
+/**
+ * A text layer that exists but is too damaged to read.
+ *
+ * The server refuses to index such a file, so it must not be shown as "empty"
+ * with a generic message: the learner needs to know the file was kept and that
+ * OCR or a clean re-export is the next step.
+ */
+export function poorTextQuality(material) {
+  const codes = (material.warnings ?? []).map((warning) =>
+    typeof warning === 'string' ? '' : warning.code ?? '',
+  );
+  return codes.includes('poor_text_quality');
+}
+
 /** A one-line explanation of what a status means for the learner. */
-function statusExplains(material) {
+function statusExplains(material, bn) {
   switch (material.status) {
     case 'ready':
-      return `${formatNumber(material.passageCount)} passage${pluralise(material.passageCount, '', 's')} indexed and searchable.`;
+      return bn
+        ? `${formatNumber(material.passageCount)}টি অনুচ্ছেদ সূচিবদ্ধ ও খোঁজার উপযোগী।`
+        : `${formatNumber(material.passageCount)} passage${pluralise(material.passageCount, '', 's')} indexed and searchable.`;
     case 'processing':
-      return 'Still being extracted and indexed — this updates on its own.';
+      return bn
+        ? 'এখনো টেক্সট বের করা ও সূচিবদ্ধ করা হচ্ছে—নিজে থেকেই হালনাগাদ হবে।'
+        : 'Still being extracted and indexed — this updates on its own.';
     case 'empty':
-      return 'No selectable text was found, so there is nothing to study from this file yet.';
+      return needsOcr(material)
+        ? bn
+          ? 'এই ফাইলে লেখার স্তর নেই, তাই এটি স্ক্যান করা ছবি। OCR (ছবি থেকে লেখা পড়া) যোগ না করা পর্যন্ত এর কিছুই খোঁজা যাবে না। ফাইলটি আপনার লাইব্রেরিতেই আছে।'
+          : 'This file has no text layer, so it is a scanned image. Nothing in it can be searched until OCR (text recognition from images) is added. The file stays in your library.'
+        : poorTextQuality(material)
+          ? bn
+            ? 'লেখার স্তরটি খুব ক্ষতিগ্রস্ত, তাই এটি নিরাপদে খোঁজার উপযোগী নয়। ফাইলটি আপনার লাইব্রেরিতেই আছে। ভালো মানের PDF আবার তৈরি করুন, অথবা OCR চালিয়ে আবার আপলোড করুন।'
+            : 'The text layer is too damaged to search safely. The file stays in your library. Re-export it as a clean PDF, or run OCR, then upload it again.'
+          : bn
+            ? 'কোনো নির্বাচনযোগ্য লেখা পাওয়া যায়নি, তাই এখন এই ফাইল থেকে পড়ার মতো কিছু নেই।'
+            : 'No selectable text was found, so there is nothing to study from this file yet.';
     case 'failed':
-      return material.error?.message ?? 'Text could not be extracted. The file is kept so you can see why.';
+      return bn
+        ? material.error?.message ?? 'টেক্সট বের করা যায়নি। কারণ দেখার জন্য ফাইলটি রাখা হয়েছে।'
+        : material.error?.message ?? 'Text could not be extracted. The file is kept so you can see why.';
     default:
       return null;
   }
+}
+
+/** Jump to the Study summary page with this one document preselected. */
+function warningCodes(material) {
+  return (material.warnings ?? []).map((warning) =>
+    typeof warning === 'string' ? warning : warning.code ?? '',
+  );
+}
+
+/** One honest line about what OCR did, or why it did not run. */
+function ocrSummary(material) {
+  const ocr = material.ocr ?? {};
+  const codes = warningCodes(material);
+  const pages = ocr.pages ?? [];
+  if (ocr.applied && pages.length > 0) {
+    const pageLabel = bilingual(
+      `page${pluralise(pages.length, '', 's')} ${pages.join(', ')}`,
+      `পৃষ্ঠা ${pages.join(', ')}`,
+    );
+    return ocr.confidence != null
+      ? bilingual(`Read ${pageLabel} · ${ocr.confidence}% confidence`, `${pageLabel} পড়া হয়েছে · ${ocr.confidence}% নিশ্চয়তা`)
+      : bilingual(`Read ${pageLabel}`, `${pageLabel} পড়া হয়েছে`);
+  }
+  if ((ocr.failed ?? []).length > 0)
+    return bilingual(
+      `Tried, but found no text on page ${ocr.failed.join(', ')}`,
+      `চেষ্টা হয়েছে, কিন্তু পৃষ্ঠা ${ocr.failed.join(', ')}-এ লেখা পাওয়া যায়নি`,
+    );
+  if (codes.includes('ocr_disabled'))
+    return bilingual('Off — OCR is disabled on this server', 'বন্ধ — এই সার্ভারে OCR বন্ধ আছে');
+  if (codes.includes('ocr_unavailable'))
+    return bilingual('Unavailable — the OCR engine could not run', 'পাওয়া যাচ্ছে না — OCR ইঞ্জিন চলেনি');
+  if (material.kind === 'image') return bilingual('Not run', 'চালানো হয়নি');
+  return bilingual('Not needed — this file has a text layer', 'দরকার নেই — এই ফাইলে লেখার স্তর আছে');
+}
+
+function tableSummary(material) {
+  const tables = material.tables ?? { count: 0, pages: [] };
+  if (!tables.count) return bilingual('None detected', 'কিছু পাওয়া যায়নি');
+  return bilingual(
+    `${formatNumber(tables.count)} table${pluralise(tables.count, '', 's')} · page${pluralise(tables.pages?.length ?? 0, '', 's')} ${(tables.pages ?? []).join(', ')}`,
+    `${formatNumber(tables.count)}টি টেবিল · পৃষ্ঠা ${(tables.pages ?? []).join(', ')}`,
+  );
+}
+
+function imageSummary(material) {
+  const images = material.images ?? { count: 0, pages: [] };
+  if (!images.count) return bilingual('None detected', 'কিছু পাওয়া যায়নি');
+  return bilingual(
+    `${formatNumber(images.count)} image${pluralise(images.count, '', 's')} · page${pluralise(images.pages?.length ?? 0, '', 's')} ${(images.pages ?? []).join(', ')}`,
+    `${formatNumber(images.count)}টি ছবি · পৃষ্ঠা ${(images.pages ?? []).join(', ')}`,
+  );
 }
 
 /** Jump to the Study summary page with this one document preselected. */
@@ -53,8 +150,23 @@ function summariseOnly(material) {
 }
 
 function MaterialRow({ material, onInspect, onDelete, onTogglePin, busy }) {
+  const { language } = useApp();
+  const bn = language === 'bn';
   const tone = STATUS_TONES[material.status] ?? 'neutral';
-  const explain = statusExplains(material);
+  const explain = statusExplains(material, bn);
+  const ocr = needsOcr(material);
+  const poor = poorTextQuality(material);
+  const statusLabel = ocr
+    ? bn
+      ? 'OCR প্রয়োজন'
+      : 'OCR needed'
+    : poor
+      ? bn
+        ? 'লেখার গুণমান খারাপ'
+        : 'Text quality poor'
+      : bn
+        ? STATUS_LABELS[material.status]?.bn ?? material.status
+        : STATUS_LABELS[material.status]?.en ?? material.status;
   return (
     <li className={`material-row${material.pinned ? ' is-pinned' : ''}`}>
       <span className={`material-row__icon material-row__icon--${tone}`}>
@@ -64,7 +176,7 @@ function MaterialRow({ material, onInspect, onDelete, onTogglePin, busy }) {
       <div className="material-row__main">
         <div className="material-row__title-row">
           {material.pinned ? (
-            <span className="material-row__pin-flag" title="Pinned" aria-label="Pinned">
+            <span className="material-row__pin-flag" title={bilingual('Pinned', 'পিন করা')} aria-label={bilingual('Pinned', 'পিন করা')}>
               <Icon name="pin" size={14} />
             </span>
           ) : null}
@@ -77,15 +189,58 @@ function MaterialRow({ material, onInspect, onDelete, onTogglePin, busy }) {
               {material.language === 'bn' ? 'বাংলা' : 'English'}
             </Badge>
           ) : null}
-          <Badge tone={tone}>{STATUS_LABELS[material.status] ?? material.status}</Badge>
+          <Badge tone={tone}>{statusLabel}</Badge>
+          {material.ocr?.applied ? (
+            <Badge tone="neutral" title={bn ? 'OCR দিয়ে পড়া হয়েছে' : 'Read with OCR'}>
+              OCR
+            </Badge>
+          ) : null}
+          {material.tables?.count ? (
+            <Badge tone="neutral">
+              {formatNumber(material.tables.count)} {bn ? 'টেবিল' : material.tables.count === 1 ? 'table' : 'tables'}
+            </Badge>
+          ) : null}
+          {material.images?.count ? (
+            <Badge tone="neutral">
+              {formatNumber(material.images.count)} {bn ? 'ছবি' : material.images.count === 1 ? 'image' : 'images'}
+            </Badge>
+          ) : null}
         </div>
         <div className="material-row__meta">
           <span>{formatBytes(material.sizeBytes)}</span>
-          <span>{formatNumber(material.pageCount)} pages</span>
-          <span>{formatNumber(material.passageCount)} passages</span>
-          <span>{formatNumber(material.charCount)} characters</span>
-          <span title={formatDate(material.createdAt)}>added {formatRelative(material.createdAt)}</span>
-          {material.subject ? <span>in {material.subject}</span> : <span>Unsorted</span>}
+          <span>
+            {formatNumber(material.pageCount)} {bn ? 'পৃষ্ঠা' : 'pages'}
+          </span>
+          <span>
+            {formatNumber(material.passageCount)} {bn ? 'অংশ' : 'passages'}
+          </span>
+          <span>
+            {formatNumber(material.charCount)} {bn ? 'অক্ষর' : 'characters'}
+          </span>
+          {material.ocr?.applied ? (
+            <span title={material.ocr.confidence != null ? bilingual(`${material.ocr.confidence}% OCR confidence`, `${material.ocr.confidence}% OCR নিশ্চয়তা`) : undefined}>
+              OCR p{(material.ocr.pages ?? []).join(', ')}
+              {material.ocr.confidence != null ? ` · ${material.ocr.confidence}%` : ''}
+            </span>
+          ) : null}
+          {material.tables?.count ? (
+            <span>{bn ? 'টেবিল' : 'tables'} p{(material.tables.pages ?? []).join(', ')}</span>
+          ) : null}
+          {material.images?.count ? (
+            <span title={bn ? 'শুধু শনাক্ত করা হয়েছে, বিশ্লেষণ নয়' : 'Detected only, not analysed'}>
+              {formatNumber(material.images.count)} {bn ? 'ছবি' : 'images'} p{(material.images.pages ?? []).join(', ')}
+            </span>
+          ) : null}
+          <span title={formatDate(material.createdAt)}>
+            {bilingual('added', 'যোগ করা হয়েছে')} {formatRelative(material.createdAt)}
+          </span>
+          {material.subject ? (
+            <span>
+              {bilingual('in', 'এ')} {material.subject}
+            </span>
+          ) : (
+            <span>{bilingual('Unsorted', 'অসাজানো')}</span>
+          )}
         </div>
         {material.tags?.length ? (
           <ul className="material-row__tags">
@@ -116,9 +271,13 @@ function MaterialRow({ material, onInspect, onDelete, onTogglePin, busy }) {
           onClick={() => onTogglePin(material)}
           disabled={busy}
           aria-pressed={material.pinned}
-          title={material.pinned ? 'Unpin this document' : 'Pin this document to the top of your library'}
+          title={
+            material.pinned
+              ? bilingual('Unpin this document', 'এই নথির পিন সরান')
+              : bilingual('Pin this document to the top of your library', 'এই নথিটি লাইব্রেরির উপরে পিন করুন')
+          }
         >
-          {material.pinned ? 'Unpin' : 'Pin'}
+          {material.pinned ? bilingual('Unpin', 'পিন সরান') : bilingual('Pin', 'পিন করুন')}
         </Button>
         <Button
           variant="secondary"
@@ -126,12 +285,16 @@ function MaterialRow({ material, onInspect, onDelete, onTogglePin, busy }) {
           icon="lightbulb"
           onClick={() => summariseOnly(material)}
           disabled={busy || material.status !== 'ready'}
-          title={material.status === 'ready' ? 'Open a cited summary of this document' : 'Available once it is indexed'}
+          title={
+            material.status === 'ready'
+              ? bilingual('Open a cited summary of this document', 'এই নথির উৎসসহ সারসংক্ষেপ খুলুন')
+              : bilingual('Available once it is indexed', 'ইনডেক্স হলে পাওয়া যাবে')
+          }
         >
-          Summarise
+          {bilingual('Summarise', 'সারসংক্ষেপ')}
         </Button>
         <Button variant="secondary" size="sm" icon="search" onClick={() => onInspect(material)} disabled={busy}>
-          Inspect
+          {bilingual('Inspect', 'দেখুন')}
         </Button>
         <Button
           variant="danger"
@@ -177,20 +340,29 @@ function UploadPanel({ config, onUploaded }) {
         if (accepted.length >= maxFiles) {
           rejected.push({
             tone: 'danger',
-            title: `Only ${maxFiles} files per drop`,
-            body: `“${file.name}” was left out. Drop it in the next batch.`,
+            title: bilingual(`Only ${maxFiles} files per drop`, `একবারে সর্বোচ্চ ${maxFiles}টি ফাইল`),
+            body: bilingual(
+              `“${file.name}” was left out. Drop it in the next batch.`,
+              `“${file.name}” বাদ পড়েছে। পরের বার আবার দিন।`,
+            ),
           });
         } else if (!allowed.includes(extension)) {
           rejected.push({
             tone: 'danger',
-            title: `“${file.name}” is not a supported file type`,
-            body: `Allowed: ${allowed.join(', ')}.`,
+            title: bilingual(
+              `“${file.name}” is not a supported file type`,
+              `“${file.name}” সমর্থিত ফাইল ধরন নয়`,
+            ),
+            body: bilingual(`Allowed: ${allowed.join(', ')}.`, `চলে: ${allowed.join(', ')}।`),
           });
         } else if (file.size > maxBytes) {
           rejected.push({
             tone: 'danger',
-            title: `“${file.name}” is too large`,
-            body: `${formatBytes(file.size)} is above the ${formatBytes(maxBytes)} per-file limit.`,
+            title: bilingual(`“${file.name}” is too large`, `“${file.name}” খুব বড়`),
+            body: bilingual(
+              `${formatBytes(file.size)} is above the ${formatBytes(maxBytes)} per-file limit.`,
+              `${formatBytes(file.size)} প্রতিটি ফাইলের ${formatBytes(maxBytes)} সীমার বেশি।`,
+            ),
           });
         } else {
           accepted.push(file);
@@ -208,8 +380,14 @@ function UploadPanel({ config, onUploaded }) {
         const file = accepted[index];
         setProgressNote(
           accepted.length > 1
-            ? `Extracting and indexing “${file.name}” (${index + 1} of ${accepted.length})…`
-            : `Extracting and indexing “${file.name}”…`,
+            ? bilingual(
+                `Extracting and indexing “${file.name}” (${index + 1} of ${accepted.length})…`,
+                `“${file.name}” থেকে লেখা বের করে ইনডেক্স করা হচ্ছে (${index + 1}/${accepted.length})…`,
+              )
+            : bilingual(
+                `Extracting and indexing “${file.name}”…`,
+                `“${file.name}” থেকে লেখা বের করে ইনডেক্স করা হচ্ছে…`,
+              ),
         );
         try {
           const result = await api.uploadMaterial(file);
@@ -218,20 +396,27 @@ function UploadPanel({ config, onUploaded }) {
             // it and remove it, which is exactly what the server told us.
             collected.push({
               tone: 'warning',
-              title: `“${result.material.name}” was stored but not indexed`,
-              body: result.error?.message ?? 'No text could be extracted from this file.',
+              title: bilingual(
+                `“${result.material.name}” was stored but not indexed`,
+                `“${result.material.name}” রাখা হয়েছে কিন্তু ইনডেক্স হয়নি`,
+              ),
+              body:
+                result.error?.message ??
+                bilingual('No text could be extracted from this file.', 'এই ফাইল থেকে কোনো লেখা বের করা যায়নি।'),
               provenance: result.provenance,
             });
           } else {
             const passages = result.material.passageCount ?? 0;
             const pages = result.material.pageCount ?? 0;
-            const lang = result.material.language === 'bn' ? ' · detected as বাংলা' : '';
+            const lang =
+              result.material.language === 'bn' ? bilingual(' · detected as বাংলা', ' · ভাষা বাংলা') : '';
             collected.push({
               tone: 'success',
-              title: `“${result.material.name}” is indexed`,
-              body: `${formatNumber(passages)} passage${pluralise(passages, '', 's')} across ${formatNumber(
-                pages,
-              )} page${pluralise(pages, '', 's')} ${passages === 1 ? 'is' : 'are'} now searchable.${lang}`,
+              title: bilingual(`“${result.material.name}” is indexed`, `“${result.material.name}” ইনডেক্স হয়েছে`),
+              body: bilingual(
+                `${formatNumber(passages)} passage${pluralise(passages, '', 's')} across ${formatNumber(pages)} page${pluralise(pages, '', 's')} ${passages === 1 ? 'is' : 'are'} now searchable.${lang}`,
+                `${formatNumber(pages)} পৃষ্ঠার ${formatNumber(passages)}টি অংশ এখন খোঁজা যাবে।${lang}`,
+              ),
               provenance: result.provenance,
             });
           }
@@ -239,7 +424,7 @@ function UploadPanel({ config, onUploaded }) {
           failures += 1;
           collected.push({
             tone: 'danger',
-            title: `“${file.name}” could not be uploaded`,
+            title: bilingual(`“${file.name}” could not be uploaded`, `“${file.name}” আপলোড করা যায়নি`),
             body: err.message,
             requestId: err.requestId,
             fields: err.fields,
@@ -251,11 +436,17 @@ function UploadPanel({ config, onUploaded }) {
       setBusy(false);
       setProgressNote('');
       if (failures > 0) {
-        notify(`${failures} of ${accepted.length} file${pluralise(accepted.length, '', 's')} could not be added`, 'error');
+        notify(
+          bilingual(
+            `${failures} of ${accepted.length} file${pluralise(accepted.length, '', 's')} could not be added`,
+            `${accepted.length}টির মধ্যে ${failures}টি ফাইল যোগ করা যায়নি`,
+          ),
+          'error',
+        );
       } else if (accepted.length > 1) {
-        notify(`Uploaded ${accepted.length} files`, 'success');
+        notify(bilingual(`Uploaded ${accepted.length} files`, `${accepted.length}টি ফাইল আপলোড হয়েছে`), 'success');
       } else {
-        notify(`Uploaded ${accepted[0].name}`, 'success');
+        notify(bilingual(`Uploaded ${accepted[0].name}`, `${accepted[0].name} আপলোড হয়েছে`), 'success');
       }
       onUploaded?.();
     },
@@ -273,8 +464,11 @@ function UploadPanel({ config, onUploaded }) {
 
   return (
     <Card
-      title="Add material"
-      subtitle={`${allowed.join(' · ')} — up to ${formatBytes(maxBytes)} each, ${maxFiles} files at a time, ${maxDocuments} documents per profile.`}
+      title={bilingual('Add material', 'উপকরণ যোগ করুন')}
+      subtitle={bilingual(
+        `${allowed.join(' · ')} — up to ${formatBytes(maxBytes)} each, ${maxFiles} files at a time, ${maxDocuments} documents per profile.`,
+        `${allowed.join(' · ')} — প্রতিটি সর্বোচ্চ ${formatBytes(maxBytes)}, একবারে ${maxFiles}টি ফাইল, প্রতি প্রোফাইলে ${maxDocuments}টি নথি।`,
+      )}
     >
       <div
         className={`dropzone${dragging ? ' is-dragging' : ''}${busy ? ' is-busy' : ''}`}
@@ -300,9 +494,11 @@ function UploadPanel({ config, onUploaded }) {
         </span>
         <div className="dropzone__text">
           <label htmlFor="material-file" className="dropzone__cta">
-            {busy ? 'Indexing…' : 'Choose files'}
+            {busy ? bilingual('Indexing…', 'ইনডেক্স হচ্ছে…') : bilingual('Choose files', 'ফাইল বাছুন')}
           </label>
-          <span className="dropzone__hint">or drop them here — several at once is fine</span>
+          <span className="dropzone__hint">
+            {bilingual('or drop them here — several at once is fine', 'অথবা এখানে ছেড়ে দিন — একসাথে কয়েকটিও চলবে')}
+          </span>
         </div>
         {progressNote ? <p className="dropzone__note">{progressNote}</p> : null}
       </div>
@@ -313,12 +509,169 @@ function UploadPanel({ config, onUploaded }) {
             <Alert key={`${outcome.title}-${index}`} tone={outcome.tone} title={outcome.title}>
               <p>{outcome.body}</p>
               {outcome.provenance ? <p className="muted-xs">{outcome.provenance}</p> : null}
-              {outcome.requestId ? <p className="muted-xs">Request id: {outcome.requestId}</p> : null}
+              {outcome.requestId ? (
+                <p className="muted-xs">
+                  {bilingual('Request id', 'রিকোয়েস্ট আইডি')}: {outcome.requestId}
+                </p>
+              ) : null}
             </Alert>
           ))}
         </div>
       ) : null}
     </Card>
+  );
+}
+
+/**
+ * Figures cut out of one document (Phase 6, Stage 0).
+ *
+ * Shows each figure's page, its extraction status, and the crop itself. It does
+ * NOT describe a figure: this server runs no vision model yet, so the caption
+ * says so instead of inventing a summary.
+ */
+const FIGURE_STATUS = {
+  pending: { en: 'Not described yet', bn: 'এখনও বর্ণনা করা হয়নি', tone: 'warning' },
+  described: { en: 'Described', bn: 'বর্ণনা করা হয়েছে', tone: 'success' },
+  failed: { en: 'Extraction failed', bn: 'বের করা যায়নি', tone: 'danger' },
+  skipped: { en: 'Not stored', bn: 'সংরক্ষিত নয়', tone: 'neutral' },
+};
+
+function figureReason(figure, bn) {
+  if (figure.reason === 'duplicate') return bn ? 'আগের ছবির পুনরাবৃত্তি' : 'same image as an earlier figure';
+  if (figure.reason === 'no_storage') return bn ? 'এই সার্ভারে ছবি রাখার জায়গা নেই' : 'no image storage on this server';
+  if (figure.reason === 'storage_error') return bn ? 'সংরক্ষণ ব্যর্থ' : 'storing the image failed';
+  if (figure.reason === 'too_large') return bn ? 'অনেক বড়' : 'too large';
+  if (figure.reason === 'too_small') return bn ? 'অনেক ছোট' : 'too small';
+  return null;
+}
+
+function FigureGallery({ material }) {
+  const { language } = useApp();
+  const bn = language === 'bn';
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [activeId, setActiveId] = useState(null);
+  const [imageUrl, setImageUrl] = useState(null);
+  const [imageState, setImageState] = useState('idle');
+
+  useEffect(() => {
+    let cancelled = false;
+    setData(null);
+    setError(null);
+    setActiveId(null);
+    api
+      .getFigures(material.id)
+      .then((result) => {
+        if (!cancelled) setData(result);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [material.id]);
+
+  useEffect(() => {
+    if (!activeId) return undefined;
+    let cancelled = false;
+    let created = null;
+    setImageState('loading');
+    setImageUrl(null);
+    api
+      .figureImage(material.id, activeId)
+      .then((url) => {
+        if (cancelled) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        created = url;
+        setImageUrl(url);
+        setImageState('ready');
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err.message);
+          setImageState('error');
+        }
+      });
+    return () => {
+      cancelled = true;
+      if (created) URL.revokeObjectURL(created);
+    };
+  }, [activeId, material.id]);
+
+  const count = data?.figureCount ?? material.figures?.count ?? 0;
+  if (count === 0 && !error) return null;
+
+  const figures = data?.figures ?? [];
+  const active = figures.find((figure) => figure.id === activeId) ?? null;
+
+  return (
+    <div className="figure-gallery">
+      <h3 className="subhead">{bilingual(`Figures (${count})`, `ছবি (${count})`)}</h3>
+      {error ? <p className="muted-xs">{error}</p> : null}
+      {data?.storage === 'none' ? (
+        <p className="muted-xs">
+          {bilingual(
+            'This server has no durable image storage, so only the page numbers are listed.',
+            'এই সার্ভারে ছবি রাখার স্থায়ী জায়গা নেই, তাই শুধু পৃষ্ঠা নম্বর দেখানো হচ্ছে।',
+          )}
+        </p>
+      ) : null}
+      <ul className="figure-list">
+        {figures.map((figure) => {
+          const status = FIGURE_STATUS[figure.status] ?? FIGURE_STATUS.pending;
+          const reason = figureReason(figure, bn);
+          return (
+            <li key={figure.id} className="figure-list__item">
+              <button
+                type="button"
+                className={`figure-list__button${figure.id === activeId ? ' is-active' : ''}`}
+                onClick={() => setActiveId(figure.imageAvailable ? figure.id : null)}
+                disabled={!figure.imageAvailable}
+                aria-pressed={figure.id === activeId}
+              >
+                <span className="figure-list__label">
+                  {bilingual(`Figure ${figure.figureNumber}`, `ছবি ${figure.figureNumber}`)}
+                </span>
+                <span className="figure-list__page">
+                  {bilingual('page', 'পৃষ্ঠা')} {figure.pageNumber}
+                </span>
+                <Badge tone={status.tone}>{bn ? status.bn : status.en}</Badge>
+                {reason ? <span className="figure-list__reason">{reason}</span> : null}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+
+      {active && imageUrl ? (
+        <figure className="figure-viewer">
+          <img className="figure-viewer__image" src={imageUrl} alt={bilingual(`Figure ${active.figureNumber} on page ${active.pageNumber}`, `পৃষ্ঠা ${active.pageNumber}-এর ${active.figureNumber} নম্বর ছবি`)} />
+          <figcaption className="figure-viewer__caption">
+            <span>
+              {bilingual(
+                `Figure ${active.figureNumber} · ${material.name} · page ${active.pageNumber}`,
+                `ছবি ${active.figureNumber} · ${material.name} · পৃষ্ঠা ${active.pageNumber}`,
+              )}
+            </span>
+            <span className="muted-xs">
+              {bilingual(
+                active.source === 'page'
+                  ? 'Whole page image: this page is drawn, not photographed. This server does not describe figures yet.'
+                  : 'Cut from the document image. This server does not describe figures yet.',
+                active.source === 'page'
+                  ? 'পুরো পৃষ্ঠার ছবি: এই পৃষ্ঠাটি আঁকা, ছবি তোলা নয়। এই সার্ভার এখনও ছবি বর্ণনা করে না।'
+                  : 'নথির ছবি থেকে কাটা। এই সার্ভার এখনও ছবি বর্ণনা করে না।',
+              )}
+            </span>
+          </figcaption>
+        </figure>
+      ) : imageState === 'loading' ? (
+        <p className="muted-xs">{bilingual('Loading the figure…', 'ছবি লোড হচ্ছে…')}</p>
+      ) : null}
+    </div>
   );
 }
 
@@ -332,7 +685,8 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
   const [tagDraft, setTagDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const limit = 5;
-  const { notify } = useApp();
+  const { notify, language } = useApp();
+  const bn = language === 'bn';
 
   const loadPassages = useCallback(
     async (nextPage, signal) => {
@@ -420,57 +774,88 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
             Remove
           </Button>
           <Button variant="ghost" size="sm" icon="close" onClick={onClose}>
-            Close
+            {bilingual('Close', 'বন্ধ')}
           </Button>
         </div>
       }
     >
       {state === 'loading' ? (
-        <LoadingPanel label="Reading the indexed outline" rows={2} />
+        <LoadingPanel label={bilingual('Reading the indexed outline', 'ইনডেক্স করা রূপরেখা পড়া হচ্ছে')} rows={2} />
       ) : state === 'error' ? (
-        <ErrorPanel error={error} title="Could not inspect this material" />
+        <ErrorPanel error={error} title={bilingual('Could not inspect this material', 'এই উপকরণ দেখা যায়নি')} />
       ) : (
         <>
           <div className="kv-grid">
             <div className="kv">
-              <span className="kv__k">Status</span>
+              <span className="kv__k">{bilingual('Status', 'অবস্থা')}</span>
               <span className="kv__v">
                 <Badge tone={STATUS_TONES[detail.material.status] ?? 'neutral'}>
-                  {STATUS_LABELS[detail.material.status] ?? detail.material.status}
+                  {bn
+                    ? STATUS_LABELS[detail.material.status]?.bn ?? detail.material.status
+                    : STATUS_LABELS[detail.material.status]?.en ?? detail.material.status}
                 </Badge>
               </span>
             </div>
             <div className="kv">
-              <span className="kv__k">Pages</span>
+              <span className="kv__k">{bilingual('Pages', 'পৃষ্ঠা')}</span>
               <span className="kv__v">{formatNumber(detail.material.pageCount)}</span>
             </div>
             <div className="kv">
-              <span className="kv__k">Passages</span>
+              <span className="kv__k">{bilingual('Passages', 'অংশ')}</span>
               <span className="kv__v">{formatNumber(detail.passageCount)}</span>
             </div>
             <div className="kv">
-              <span className="kv__k">Added</span>
+              <span className="kv__k">{bilingual('Added', 'যোগ করা হয়েছে')}</span>
               <span className="kv__v">{formatDate(detail.material.createdAt)}</span>
             </div>
             <div className="kv">
-              <span className="kv__k">Type</span>
+              <span className="kv__k">{bilingual('Type', 'ধরন')}</span>
               <span className="kv__v">
                 {(detail.material.ext ?? '').replace('.', '') || 'file'} · {formatBytes(detail.material.sizeBytes)}
               </span>
             </div>
             <div className="kv">
-              <span className="kv__k">Detected language</span>
+              <span className="kv__k">{bilingual('Detected language', 'শনাক্ত ভাষা')}</span>
               <span className="kv__v">
                 {detail.material.language === 'bn' ? 'বাংলা' : detail.material.language === 'en' ? 'English' : '—'}
               </span>
             </div>
           </div>
 
-          {/* Source details: how to identify this exact file elsewhere. */}
-          <h3 className="subhead">Source details</h3>
+          {/* What document intelligence actually did with this file. Counts and
+              pages only: no image description is generated or shown. */}
+          <h3 className="subhead">{bilingual('Document intelligence', 'নথির তথ্য')}</h3>
           <dl className="source-facts">
             <div className="source-facts__row">
-              <dt>File name</dt>
+              <dt>{bilingual('OCR', 'OCR')}</dt>
+              <dd>{ocrSummary(detail.material)}</dd>
+            </div>
+            <div className="source-facts__row">
+              <dt>{bilingual('Tables', 'টেবিল')}</dt>
+              <dd>{tableSummary(detail.material)}</dd>
+            </div>
+            <div className="source-facts__row">
+              <dt>{bilingual('Images', 'ছবি')}</dt>
+              <dd>{imageSummary(detail.material)}</dd>
+            </div>
+          </dl>
+          {detail.material.images?.count ? (
+            <p className="muted-xs">
+              {bilingual(
+                'Images are detected and cited by page only. LearnSphere does not classify or describe them, so open the cited page to see the picture.',
+                'ছবি শুধু শনাক্ত করা হয় ও পৃষ্ঠা ধরে উদ্ধৃত হয়। LearnSphere ছবি শ্রেণিবদ্ধ বা বর্ণনা করে না, তাই ছবি দেখতে উদ্ধৃত পৃষ্ঠাটি খুলুন।',
+              )}
+            </p>
+          ) : null}
+
+          {/* Source details: how to identify this exact file elsewhere. */}
+          <FigureGallery material={detail.material} />
+
+          {/* Source details: how to identify this exact file elsewhere. */}
+          <h3 className="subhead">{bilingual('Source details', 'উৎসের তথ্য')}</h3>
+          <dl className="source-facts">
+            <div className="source-facts__row">
+              <dt>{bilingual('File name', 'ফাইলের নাম')}</dt>
               <dd>{detail.material.name}</dd>
             </div>
             <div className="source-facts__row">
@@ -478,23 +863,35 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
               <dd className="source-facts__hash">{detail.material.sha256}</dd>
             </div>
             <div className="source-facts__row">
-              <dt>Origin</dt>
-              <dd>{detail.material.source === 'upload' ? 'Uploaded from this device' : detail.material.source}</dd>
+              <dt>{bilingual('Origin', 'উৎপত্তি')}</dt>
+              <dd>
+                {detail.material.source === 'upload'
+                  ? bilingual('Uploaded from this device', 'এই ডিভাইস থেকে আপলোড করা')
+                  : detail.material.source}
+              </dd>
             </div>
             <div className="source-facts__row">
-              <dt>Uploaded</dt>
+              <dt>{bilingual('Uploaded', 'আপলোড')}</dt>
               <dd>{formatDate(detail.material.createdAt)}</dd>
             </div>
           </dl>
           <p className="muted-xs">
-            Every citation the AI Teacher and quiz generator produce points back to this file, its page
-            numbers and its passages. Labelling a document never changes its text or its citations.
+            {bilingual(
+              'Every citation the AI Teacher and quiz generator produce points back to this file, its page numbers and its passages. Labelling a document never changes its text or its citations.',
+              'এআই শিক্ষক ও কুইজ যে প্রতিটি উদ্ধৃতি দেয় তা এই ফাইল, তার পৃষ্ঠা ও অংশে ফিরে যায়। নথিতে লেবেল দিলে তার লেখা বা উদ্ধৃতি বদলায় না।',
+            )}
           </p>
 
           {/* Organisation: subject, tags, pin. All learner-set. */}
-          <h3 className="subhead">Organisation</h3>
+          <h3 className="subhead">{bilingual('Organisation', 'সাজানো')}</h3>
           <div className="organise">
-            <Field label="Subject" hint="Group documents by course or topic. Leave empty to keep it in Unsorted.">
+            <Field
+              label={bilingual('Subject', 'বিষয়')}
+              hint={bilingual(
+                'Group documents by course or topic. Leave empty to keep it in Unsorted.',
+                'কোর্স বা বিষয় অনুযায়ী নথি সাজান। ফাঁকা রাখলে এটি অসাজানো থাকবে।',
+              )}
+            >
               {({ id, ...aria }) => (
                 <div className="organise__row">
                   <input
@@ -504,7 +901,7 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
                     list="subject-suggestions"
                     maxLength={60}
                     value={subjectDraft}
-                    placeholder="e.g. Physics, DBMS, Higher Math"
+                    placeholder={bilingual('e.g. Physics, DBMS, Higher Math', 'যেমন: পদার্থবিজ্ঞান, DBMS, উচ্চতর গণিত')}
                     onChange={(e) => setSubjectDraft(e.target.value)}
                     disabled={saving || busy}
                     {...aria}
@@ -515,7 +912,7 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
                     loading={saving}
                     disabled={busy || subjectDraft.trim() === (material.subject ?? '')}
                   >
-                    Save
+                    {bilingual('Save', 'সংরক্ষণ')}
                   </Button>
                 </div>
               )}
@@ -527,7 +924,7 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
             </datalist>
 
             <div className="organise__field">
-              <span className="ls-field__label">Tags</span>
+              <span className="ls-field__label">{bilingual('Tags', 'ট্যাগ')}</span>
               {material.tags?.length ? (
                 <ul className="chip-list organise__tags">
                   {material.tags.map((tag) => (
@@ -536,7 +933,7 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
                       <button
                         type="button"
                         className="chip__remove"
-                        aria-label={`Remove tag ${tag}`}
+                        aria-label={bilingual(`Remove tag ${tag}`, `${tag} ট্যাগ সরান`)}
                         onClick={() => removeTag(tag)}
                         disabled={saving || busy}
                       >
@@ -546,7 +943,7 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
                   ))}
                 </ul>
               ) : (
-                <p className="muted-xs">No tags yet.</p>
+                <p className="muted-xs">{bilingual('No tags yet.', 'এখনও কোনো ট্যাগ নেই।')}</p>
               )}
               <div className="organise__row organise__row--tags">
                 <input
@@ -554,7 +951,7 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
                   type="text"
                   maxLength={32}
                   value={tagDraft}
-                  placeholder="e.g. exam, revision, unit-1"
+                  placeholder={bilingual('e.g. exam, revision, unit-1', 'যেমন: পরীক্ষা, পুনরালোচনা, ইউনিট-১')}
                   onChange={(e) => setTagDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
@@ -563,13 +960,15 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
                     }
                   }}
                   disabled={saving || busy}
-                  aria-label="New tag"
+                  aria-label={bilingual('New tag', 'নতুন ট্যাগ')}
                 />
                 <Button variant="secondary" icon="plus" onClick={addTag} loading={saving} disabled={busy || !tagDraft.trim()}>
-                  Add tag
+                  {bilingual('Add tag', 'ট্যাগ যোগ')}
                 </Button>
               </div>
-              <p className="ls-field__hint">Up to 12 tags. Press Enter to add.</p>
+              <p className="ls-field__hint">
+                {bilingual('Up to 12 tags. Press Enter to add.', 'সর্বোচ্চ ১২টি ট্যাগ। যোগ করতে Enter চাপুন।')}
+              </p>
             </div>
 
             <div className="organise__field">
@@ -581,29 +980,42 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
                 disabled={busy}
                 aria-pressed={material.pinned}
               >
-                {material.pinned ? 'Pinned to top' : 'Pin to top'}
+                {material.pinned ? bilingual('Pinned to top', 'উপরে পিন করা') : bilingual('Pin to top', 'উপরে পিন করুন')}
               </Button>
-              <p className="ls-field__hint">Pinned documents stay at the top of your library.</p>
+              <p className="ls-field__hint">
+                {bilingual('Pinned documents stay at the top of your library.', 'পিন করা নথি আপনার লাইব্রেরির উপরে থাকে।')}
+              </p>
             </div>
           </div>
 
-          <h3 className="subhead">Outline</h3>
+          <h3 className="subhead">{bilingual('Outline', 'রূপরেখা')}</h3>
           {detail.outline?.length ? (
             <ul className="outline-list">
               {detail.outline.map((entry) => (
                 <li key={entry.passageId}>
-                  <span className="outline-list__page">p. {entry.pageNumber}</span>
-                  <span className="outline-list__heading">{entry.heading || '(no heading)'}</span>
-                  <span className="outline-list__chars">{formatNumber(entry.charCount)} chars</span>
+                  <span className="outline-list__page">
+                    {bilingual('p.', 'পৃ.')} {entry.pageNumber}
+                  </span>
+                  <span className="outline-list__heading">
+                    {entry.heading || bilingual('(no heading)', '(কোনো শিরোনাম নেই)')}
+                  </span>
+                  <span className="outline-list__chars">
+                    {formatNumber(entry.charCount)} {bilingual('chars', 'অক্ষর')}
+                  </span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="muted">No passages were indexed from this file.</p>
+            <p className="muted">
+              {bilingual('No passages were indexed from this file.', 'এই ফাইল থেকে কোনো অংশ ইনডেক্স হয়নি।')}
+            </p>
           )}
 
           <h3 className="subhead">
-            Passages {passages ? `(${formatNumber(passages.totalPassages)} total)` : ''}
+            {bilingual('Passages', 'অংশ')}{' '}
+            {passages
+              ? bilingual(`(${formatNumber(passages.totalPassages)} total)`, `(মোট ${formatNumber(passages.totalPassages)}টি)`)
+              : ''}
           </h3>
           {passages?.passages?.length ? (
             <>
@@ -611,8 +1023,12 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
                 {passages.passages.map((passage) => (
                   <li key={passage.passageId} className="passage">
                     <div className="passage__head">
-                      <span className="passage__page">page {passage.pageNumber}</span>
-                      <span className="passage__heading">{passage.heading || 'untitled section'}</span>
+                      <span className="passage__page">
+                        {bilingual('page', 'পৃষ্ঠা')} {passage.pageNumber}
+                      </span>
+                      <span className="passage__heading">
+                        {passage.heading || bilingual('untitled section', 'শিরোনামহীন অংশ')}
+                      </span>
                     </div>
                     <p className="passage__text">{truncate(passage.text, 520)}</p>
                   </li>
@@ -620,10 +1036,11 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
               </ul>
               <div className="pager">
                 <Button variant="secondary" size="sm" icon="chevronLeft" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-                  Previous
+                  {bilingual('Previous', 'আগের')}
                 </Button>
                 <span className="pager__label">
-                  Page {page} · {passages.hasMore ? 'more available' : 'end of document'}
+                  {bilingual('Page', 'পৃষ্ঠা')} {page} ·{' '}
+                  {passages.hasMore ? bilingual('more available', 'আরও আছে') : bilingual('end of document', 'নথির শেষ')}
                 </span>
                 <Button
                   variant="secondary"
@@ -632,7 +1049,7 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
                   disabled={!passages.hasMore}
                   onClick={() => setPage((p) => p + 1)}
                 >
-                  Next
+                  {bilingual('Next', 'পরের')}
                 </Button>
               </div>
             </>
@@ -674,25 +1091,34 @@ function SearchPanel({ materials }) {
   );
 
   return (
-    <Card title="Search inside your material" subtitle="Uses the same BM25 index the AI Teacher retrieves from.">
+    <Card
+      title={bilingual('Search inside your material', 'আপনার উপকরণের ভেতরে খুঁজুন')}
+      subtitle={bilingual(
+        'Uses the same BM25 index the AI Teacher retrieves from.',
+        'এআই শিক্ষক যে একই BM25 ইনডেক্স ব্যবহার করে, সেটাই ব্যবহার হয়।',
+      )}
+    >
       <form className="search-form" onSubmit={run}>
-        <Field label="Search terms">
+        <Field label={bilingual('Search terms', 'খোঁজার শব্দ')}>
           {({ id, ...aria }) => (
             <input
               id={id}
               className="ls-input"
               type="search"
               value={query}
-              placeholder="e.g. photosynthesis, gradient descent, Ohm's law"
+              placeholder={bilingual(
+                "e.g. photosynthesis, gradient descent, Ohm's law",
+                'যেমন: সালোকসংশ্লেষণ, গ্রেডিয়েন্ট ডিসেন্ট, ওহমের সূত্র',
+              )}
               onChange={(e) => setQuery(e.target.value)}
               {...aria}
             />
           )}
         </Field>
-        <Field label="Scope">
+        <Field label={bilingual('Scope', 'পরিধি')}>
           {({ id }) => (
             <select id={id} className="ls-input" value={scope} onChange={(e) => setScope(e.target.value)}>
-              <option value="all">All ready material</option>
+              <option value="all">{bilingual('All ready material', 'সব প্রস্তুত উপকরণ')}</option>
               {materials
                 .filter((m) => m.status === 'ready')
                 .map((m) => (
@@ -704,34 +1130,39 @@ function SearchPanel({ materials }) {
           )}
         </Field>
         <Button type="submit" icon="search" loading={state === 'loading'}>
-          Search
+          {bilingual('Search', 'খুঁজুন')}
         </Button>
       </form>
 
-      {state === 'error' ? <ErrorPanel error={error} title="Search failed" /> : null}
+      {state === 'error' ? <ErrorPanel error={error} title={bilingual('Search failed', 'খোঁজা যায়নি')} /> : null}
 
       {state === 'ready' && result ? (
         result.results?.length ? (
           <div className="stack-sm">
             <p className="muted-xs">
-              {result.resultCount} passage{pluralise(result.resultCount, '', 's')} matched
-              {result.supported ? '' : ' below the confidence threshold'} · searched {result.documentsSearched} indexed{' '}
-              passage{pluralise(result.documentsSearched, '', 's')}
-              {result.queryTerms?.length ? ` · terms: ${result.queryTerms.slice(0, 8).join(', ')}` : ''}
+              {bilingual(
+                `${result.resultCount} passage${pluralise(result.resultCount, '', 's')} matched${result.supported ? '' : ' below the confidence threshold'} · searched ${result.documentsSearched} indexed passage${pluralise(result.documentsSearched, '', 's')}${result.queryTerms?.length ? ` · terms: ${result.queryTerms.slice(0, 8).join(', ')}` : ''}`,
+                `${result.resultCount}টি অংশ মিলেছে · ${result.documentsSearched}টি ইনডেক্স করা অংশ খোঁজা হয়েছে${result.queryTerms?.length ? ` · শব্দ: ${result.queryTerms.slice(0, 8).join(', ')}` : ''}`,
+              )}
             </p>
             <ul className="search-results">
               {result.results.map((hit) => (
                 <li key={hit.passageId} className="search-hit">
                   <div className="search-hit__head">
                     <span className="search-hit__doc">{hit.documentName}</span>
-                    <span className="search-hit__page">p. {hit.pageNumber}</span>
-                    <Badge tone="neutral">score {hit.score}</Badge>
+                    <span className="search-hit__page">
+                      {bilingual('p.', 'পৃ.')} {hit.pageNumber}
+                    </span>
+                    <Badge tone="neutral">
+                      {bilingual('score', 'স্কোর')} {hit.score}
+                    </Badge>
                   </div>
                   {hit.heading ? <p className="search-hit__heading">{hit.heading}</p> : null}
                   <p className="search-hit__snippet">{hit.snippet}</p>
                   {hit.matchedTerms?.length ? (
                     <p className="search-hit__terms">
-                      matched: {hit.matchedTerms.slice(0, 10).map((term) => (
+                      {bilingual('matched:', 'মিলেছে:')}{' '}
+                      {hit.matchedTerms.slice(0, 10).map((term) => (
                         <span key={term} className="term-chip">
                           {term}
                         </span>
@@ -743,10 +1174,15 @@ function SearchPanel({ materials }) {
             </ul>
           </div>
         ) : (
-          <Alert tone="warning" title="No passage matched">
+          <Alert tone="warning" title={bilingual('No passage matched', 'কোনো অংশ মেলেনি')}>
             <p>
-              Your indexed material does not contain those terms above the confidence threshold.
-              {result.queryTerms?.length ? ` Searched for: ${result.queryTerms.slice(0, 8).join(', ')}.` : ''}
+              {bilingual(
+                'Your indexed material does not contain those terms above the confidence threshold.',
+                'আপনার ইনডেক্স করা উপকরণে নিশ্চয়তার সীমার উপরে ওই শব্দগুলো নেই।',
+              )}
+              {result.queryTerms?.length
+                ? bilingual(` Searched for: ${result.queryTerms.slice(0, 8).join(', ')}.`, ` খোঁজা হয়েছে: ${result.queryTerms.slice(0, 8).join(', ')}।`)
+                : ''}
             </p>
           </Alert>
         )
@@ -756,18 +1192,18 @@ function SearchPanel({ materials }) {
 }
 
 const SORTS = [
-  { id: 'newest', label: 'Newest first' },
-  { id: 'oldest', label: 'Oldest first' },
-  { id: 'name', label: 'Name (A–Z)' },
-  { id: 'largest', label: 'Largest first' },
+  { id: 'newest', label: 'Newest first', bnLabel: 'নতুন আগে' },
+  { id: 'oldest', label: 'Oldest first', bnLabel: 'পুরোনো আগে' },
+  { id: 'name', label: 'Name (A–Z)', bnLabel: 'নাম (অ–হ)' },
+  { id: 'largest', label: 'Largest first', bnLabel: 'বড় আগে' },
 ];
 
 const STATUS_FILTERS = [
-  { id: 'all', label: 'Any status' },
-  { id: 'ready', label: 'Ready to study' },
-  { id: 'processing', label: 'Indexing' },
-  { id: 'failed', label: 'Failed' },
-  { id: 'empty', label: 'Nothing to study' },
+  { id: 'all', label: 'Any status', bnLabel: 'যেকোনো অবস্থা' },
+  { id: 'ready', label: 'Ready to study', bnLabel: 'পড়ার জন্য প্রস্তুত' },
+  { id: 'processing', label: 'Indexing', bnLabel: 'ইনডেক্স হচ্ছে' },
+  { id: 'failed', label: 'Failed', bnLabel: 'ব্যর্থ' },
+  { id: 'empty', label: 'Nothing to study', bnLabel: 'পড়ার মতো কিছু নেই' },
 ];
 
 /** Pin first, then apply the chosen sort order. */
@@ -811,38 +1247,38 @@ function LibraryToolbar({
 
   return (
     <div className="lib-toolbar">
-      <Field label="Search documents">
+      <Field label={bilingual('Search documents', 'নথি খুঁজুন')}>
         {({ id, ...aria }) => (
           <input
             id={id}
             className="ls-input"
             type="search"
             value={query}
-            placeholder="Search by name, subject or tag"
+            placeholder={bilingual('Search by name, subject or tag', 'নাম, বিষয় বা ট্যাগ দিয়ে খুঁজুন')}
             onChange={(e) => setQuery(e.target.value)}
             {...aria}
           />
         )}
       </Field>
 
-      <Field label="Subject">
+      <Field label={bilingual('Subject', 'বিষয়')}>
         {({ id }) => (
           <select id={id} className="ls-input" value={subject} onChange={(e) => setSubject(e.target.value)}>
-            <option value="all">All subjects</option>
+            <option value="all">{bilingual('All subjects', 'সব বিষয়')}</option>
             {subjects.map((s) => (
               <option key={s} value={s}>
                 {s}
               </option>
             ))}
-            <option value="__unsorted__">Unsorted</option>
+            <option value="__unsorted__">{bilingual('Unsorted', 'অসাজানো')}</option>
           </select>
         )}
       </Field>
 
-      <Field label="Tag">
+      <Field label={bilingual('Tag', 'ট্যাগ')}>
         {({ id }) => (
           <select id={id} className="ls-input" value={tag} onChange={(e) => setTag(e.target.value)}>
-            <option value="all">Any tag</option>
+            <option value="all">{bilingual('Any tag', 'যেকোনো ট্যাগ')}</option>
             {tags.map((t) => (
               <option key={t} value={t}>
                 {t}
@@ -852,10 +1288,10 @@ function LibraryToolbar({
         )}
       </Field>
 
-      <Field label="File type">
+      <Field label={bilingual('File type', 'ফাইল ধরন')}>
         {({ id }) => (
           <select id={id} className="ls-input" value={type} onChange={(e) => setType(e.target.value)}>
-            <option value="all">Any type</option>
+            <option value="all">{bilingual('Any type', 'যেকোনো ধরন')}</option>
             {kinds.map((k) => (
               <option key={k} value={k}>
                 {k}
@@ -865,24 +1301,24 @@ function LibraryToolbar({
         )}
       </Field>
 
-      <Field label="Status">
+      <Field label={bilingual('Status', 'অবস্থা')}>
         {({ id }) => (
           <select id={id} className="ls-input" value={status} onChange={(e) => setStatus(e.target.value)}>
             {STATUS_FILTERS.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.label}
+                {bilingual(s.label, s.bnLabel)}
               </option>
             ))}
           </select>
         )}
       </Field>
 
-      <Field label="Sort by">
+      <Field label={bilingual('Sort by', 'সাজান')}>
         {({ id }) => (
           <select id={id} className="ls-input" value={sort} onChange={(e) => setSort(e.target.value)}>
             {SORTS.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.label}
+                {bilingual(s.label, s.bnLabel)}
               </option>
             ))}
           </select>
@@ -902,7 +1338,7 @@ function LibraryToolbar({
             setStatus('all');
           }}
         >
-          Clear filters
+          {bilingual('Clear filters', 'ফিল্টার মুছুন')}
         </Button>
       ) : null}
     </div>
@@ -911,8 +1347,8 @@ function LibraryToolbar({
 
 function CollectionsRail({ subjects, counts, subject, setSubject }) {
   return (
-    <nav className="collections" aria-label="Collections">
-      <p className="collections__title">Collections</p>
+    <nav className="collections" aria-label={bilingual('Collections', 'সংগ্রহ')}>
+      <p className="collections__title">{bilingual('Collections', 'সংগ্রহ')}</p>
       <ul className="collections__list">
         <li>
           <button
@@ -921,7 +1357,7 @@ function CollectionsRail({ subjects, counts, subject, setSubject }) {
             onClick={() => setSubject('all')}
           >
             <Icon name="library" size={15} />
-            <span className="collections__name">All material</span>
+            <span className="collections__name">{bilingual('All material', 'সব উপকরণ')}</span>
             <span className="collections__count">{counts.all}</span>
           </button>
         </li>
@@ -945,7 +1381,7 @@ function CollectionsRail({ subjects, counts, subject, setSubject }) {
             onClick={() => setSubject('__unsorted__')}
           >
             <Icon name="file" size={15} />
-            <span className="collections__name">Unsorted</span>
+            <span className="collections__name">{bilingual('Unsorted', 'অসাজানো')}</span>
             <span className="collections__count">{counts.unsorted}</span>
           </button>
         </li>
@@ -986,12 +1422,17 @@ export default function MaterialsPage() {
 
   const onDelete = useCallback(
     async (material) => {
-      const confirmed = window.confirm(`Remove “${material.name}”? Its passages and index entry are deleted too.`);
+      const confirmed = window.confirm(
+        bilingual(
+          `Remove “${material.name}”? Its passages and index entry are deleted too.`,
+          `“${material.name}” মুছবেন? এর অংশ ও ইনডেক্স এন্ট্রিও মুছে যাবে।`,
+        ),
+      );
       if (!confirmed) return;
       setBusy(true);
       try {
         await api.deleteMaterial(material.id);
-        notify(`Removed ${material.name}`, 'success');
+        notify(bilingual(`Removed ${material.name}`, `${material.name} মুছে ফেলা হয়েছে`), 'success');
         if (selectedId === material.id) setSelectedId(null);
         await refreshMaterials();
       } catch (err) {
@@ -1017,7 +1458,12 @@ export default function MaterialsPage() {
       setBusy(true);
       try {
         await api.organiseMaterial(material.id, { pinned: !material.pinned });
-        notify(material.pinned ? `Unpinned ${material.name}` : `Pinned ${material.name}`, 'success');
+        notify(
+          material.pinned
+            ? bilingual(`Unpinned ${material.name}`, `${material.name} আনপিন করা হয়েছে`)
+            : bilingual(`Pinned ${material.name}`, `${material.name} পিন করা হয়েছে`),
+          'success',
+        );
         await refreshMaterials();
       } catch (err) {
         notify(err.message, 'error');
@@ -1104,15 +1550,18 @@ export default function MaterialsPage() {
         <CollectionsRail subjects={subjects} counts={counts} subject={subject} setSubject={setSubject} />
 
         <Card
-          title="Library"
+          title={bilingual('Library', 'লাইব্রেরি')}
           subtitle={
             materials.length
-              ? `${filtered.length === materials.length ? `${materials.length} file${pluralise(materials.length, '', 's')}` : `Showing ${filtered.length} of ${materials.length}`} · ${formatNumber(totals.passages)} indexed passages · ${formatBytes(totals.bytes)} stored`
-              : 'Nothing uploaded yet.'
+              ? bilingual(
+                  `${filtered.length === materials.length ? `${materials.length} file${pluralise(materials.length, '', 's')}` : `Showing ${filtered.length} of ${materials.length}`} · ${formatNumber(totals.passages)} indexed passages · ${formatBytes(totals.bytes)} stored`,
+                  `${filtered.length === materials.length ? `${materials.length}টি ফাইল` : `${materials.length}টির মধ্যে ${filtered.length}টি দেখানো হচ্ছে`} · ${formatNumber(totals.passages)}টি ইনডেক্স করা অংশ · ${formatBytes(totals.bytes)} সংরক্ষিত`,
+                )
+              : bilingual('Nothing uploaded yet.', 'এখনও কিছু আপলোড করা হয়নি।')
           }
           actions={
             <Button variant="ghost" size="sm" icon="refresh" onClick={() => refreshMaterials()}>
-              Refresh
+              {bilingual('Refresh', 'রিফ্রেশ')}
             </Button>
           }
         >
@@ -1135,11 +1584,11 @@ export default function MaterialsPage() {
           />
 
           {materialsState === 'loading' && materials.length === 0 ? (
-            <LoadingPanel label="Loading your library" rows={3} />
+            <LoadingPanel label={bilingual('Loading your library', 'আপনার লাইব্রেরি লোড হচ্ছে')} rows={3} />
           ) : materialsState === 'error' ? (
             <ErrorPanel
               error={error}
-              title="Could not load your library"
+              title={bilingual('Could not load your library', 'আপনার লাইব্রেরি লোড করা যায়নি')}
               onRetry={async () => {
                 setError(null);
                 try {
@@ -1152,14 +1601,20 @@ export default function MaterialsPage() {
           ) : materials.length === 0 ? (
             <EmptyState
               icon="library"
-              title="No study material yet"
-              description="Add a lecture note, a chapter, slides or your own notes: PDF, Word (.docx, .doc), Markdown (.md) and plain text (.txt) all work — in Bangla or English."
+              title={bilingual('No study material yet', 'এখনও কোনো পড়ার উপকরণ নেই')}
+              description={bilingual(
+                'Add a lecture note, a chapter, slides, your own notes or a photo of a page: PDF, Word (.docx, .doc), Markdown (.md), plain text (.txt), PNG and JPEG all work — in Bangla or English. Scanned pages and images are read with OCR.',
+                'লেকচার নোট, অধ্যায়, স্লাইড, নিজের নোট বা পাতার ছবি যোগ করুন: PDF, Word (.docx, .doc), Markdown (.md), সাধারণ টেক্সট (.txt), PNG ও JPEG — বাংলা বা ইংরেজিতে চলবে। স্ক্যান করা পাতা ও ছবি OCR দিয়ে পড়া হয়।',
+              )}
             />
           ) : filtered.length === 0 ? (
             <EmptyState
               icon="search"
-              title="No document matches these filters"
-              description="Try a different subject, tag or file type — or clear the filters to see your whole library."
+              title={bilingual('No document matches these filters', 'এই ফিল্টারে কোনো নথি মেলেনি')}
+              description={bilingual(
+                'Try a different subject, tag or file type — or clear the filters to see your whole library.',
+                'অন্য বিষয়, ট্যাগ বা ফাইল ধরন দেখুন — অথবা ফিল্টার মুছে পুরো লাইব্রেরি দেখুন।',
+              )}
               action={
                 <Button
                   variant="secondary"
@@ -1172,7 +1627,7 @@ export default function MaterialsPage() {
                     setStatus('all');
                   }}
                 >
-                  Clear filters
+                  {bilingual('Clear filters', 'ফিল্টার মুছুন')}
                 </Button>
               }
             />
@@ -1195,11 +1650,12 @@ export default function MaterialsPage() {
 
       <SearchPanel materials={materials} />
 
-      <Alert tone="info" title="How your files are handled">
+      <Alert tone="info" title={bilingual('How your files are handled', 'আপনার ফাইল কীভাবে পরিচালিত হয়')}>
         <p>
-          Files stay on this machine. Text is extracted, split into passages and indexed locally with BM25.
-          Only the few passages retrieved for a question are ever sent to an AI provider, and never the
-          whole document.
+          {bilingual(
+            'Files stay on this machine. Text is extracted, split into passages and indexed locally with BM25. Only the few passages retrieved for a question are ever sent to an AI provider, and never the whole document.',
+            'ফাইল এই মেশিনেই থাকে। লেখা বের করে অংশে ভাগ করে BM25 দিয়ে স্থানীয়ভাবে ইনডেক্স করা হয়। কোনো প্রশ্নের জন্য যে কয়েকটি অংশ পাওয়া যায় শুধু সেগুলোই এআই প্রদানকারীর কাছে যায়, পুরো নথি কখনও নয়।',
+          )}
         </p>
       </Alert>
     </div>

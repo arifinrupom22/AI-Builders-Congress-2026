@@ -12,11 +12,18 @@ import { PublicChrome } from '../components/PublicChrome.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { BrandLogo } from '../components/BrandLogo.jsx';
 import { Alert, Button, Field } from '../components/ui.jsx';
-import { api } from '../lib/api.js';
 import { navigate } from '../lib/router.jsx';
-
-const MIN_PASSWORD = 10;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import { bilingual } from '../lib/i18n.js';
+import { firebaseErrorText } from '../lib/firebaseMessages.js';
+import {
+  MIN_PASSWORD,
+  confirmProblem,
+  displayNameProblem,
+  emailProblem,
+  isValidEmail,
+  passwordProblem,
+  verificationNotice,
+} from '../lib/authValidation.js';
 
 function safeNext(raw) {
   if (!raw || typeof raw !== 'string') return null;
@@ -148,14 +155,15 @@ function VerificationActions({ email, password, tone = 'warning', title, body, s
   );
 }
 
-function LoginForm({ next }) {
+function LoginForm({ next, verified = false }) {
   const { t, signIn } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [unverified, setUnverified] = useState(false);
-  const emailValid = EMAIL_RE.test(email.trim());
+  const emailError = emailProblem(email);
+  const emailValid = isValidEmail(email);
   const canSubmit = emailValid && password.length > 0 && !busy;
 
   async function submit(event) {
@@ -178,6 +186,12 @@ function LoginForm({ next }) {
 
   return (
     <form className="auth__form" onSubmit={submit} noValidate>
+      {verified ? (
+        <Alert tone="success" title={t('auth.verifiedTitle')}>
+          <p>{t('auth.verifiedBody')}</p>
+        </Alert>
+      ) : null}
+
       <AuthError error={error} title={t('auth.loginFailed')} />
 
       {unverified ? (
@@ -189,7 +203,7 @@ function LoginForm({ next }) {
         />
       ) : null}
 
-      <Field label={t('auth.email')} hint={t('auth.emailHint')} error={email && !emailValid ? t('auth.emailInvalid') : null}>
+      <Field label={t('auth.email')} hint={t('auth.emailHint')} error={email.length > 0 && emailError ? t(emailError) : null}>
         {({ id, ...aria }) => (
           <input
             id={id}
@@ -246,14 +260,21 @@ function SignupForm({ next }) {
   // screen, which is the only thing this account may do until it is verified.
   const [pending, setPending] = useState(null);
 
-  const emailValid = EMAIL_RE.test(email.trim());
-  const passwordValid = password.length >= MIN_PASSWORD;
-  const matches = confirm.length === 0 || confirm === password;
-  const canSubmit = emailValid && passwordValid && confirm === password && !busy;
+  const [showErrors, setShowErrors] = useState(false);
+  const emailValid = isValidEmail(email);
+  const nameError = displayNameProblem(displayName);
+  const emailError = emailProblem(email);
+  const passwordError = passwordProblem(password);
+  const confirmError = confirmProblem(password, confirm);
+  const canSubmit = !nameError && !emailError && !passwordError && !confirmError && !busy;
 
   async function submit(event) {
     event.preventDefault();
-    if (!canSubmit) return;
+    if (busy) return;
+    if (!canSubmit) {
+      setShowErrors(true);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -300,6 +321,11 @@ function SignupForm({ next }) {
   return (
     <form className="auth__form" onSubmit={submit} noValidate>
       <AuthError error={error} title={t('auth.signupFailed')} />
+      {error?.code === 'auth/email-already-in-use' ? (
+        <p className="auth__links">
+          <a href="#/login">{t('auth.alreadyRegistered')}</a>
+        </p>
+      ) : null}
 
       {invitationOnly ? (
         <Alert tone="info" title={t('auth.inviteOnlyTitle')}>
@@ -307,13 +333,18 @@ function SignupForm({ next }) {
         </Alert>
       ) : null}
 
-      <Field label={t('auth.displayName')} hint={t('auth.displayNameHint')}>
+      <Field
+        label={t('auth.displayName')}
+        hint={t('auth.displayNameHint')}
+        error={(showErrors || displayName.length > 0) && nameError ? t(nameError) : null}
+      >
         {({ id, ...aria }) => (
           <input
             id={id}
             className="ls-input"
             type="text"
             autoComplete="nickname"
+            required
             maxLength={60}
             value={displayName}
             onChange={(event) => setDisplayName(event.target.value)}
@@ -322,7 +353,7 @@ function SignupForm({ next }) {
         )}
       </Field>
 
-      <Field label={t('auth.email')} hint={t('auth.emailHint')} error={email && !emailValid ? t('auth.emailInvalid') : null}>
+      <Field label={t('auth.email')} hint={t('auth.emailHint')} error={(showErrors || email.length > 0) && emailError ? t(emailError) : null}>
         {({ id, ...aria }) => (
           <input
             id={id}
@@ -340,8 +371,8 @@ function SignupForm({ next }) {
 
       <Field
         label={t('auth.password')}
-        hint={t('auth.passwordHint', { min: MIN_PASSWORD })}
-        error={password && !passwordValid ? t('auth.passwordShort', { min: MIN_PASSWORD }) : null}
+        hint={t('auth.passwordRules', { min: MIN_PASSWORD })}
+        error={(showErrors || password.length > 0) && passwordError ? t(passwordError, { min: MIN_PASSWORD }) : null}
       >
         {({ id, ...aria }) => (
           <PasswordInput
@@ -356,8 +387,8 @@ function SignupForm({ next }) {
       </Field>
 
       <Field
-        label={`${t('auth.password')} (2)`}
-        error={!matches ? `${t('auth.passwordShort', { min: MIN_PASSWORD })}` : null}
+        label={t('auth.confirmPassword')}
+        error={(showErrors || confirm.length > 0) && confirmError ? t(confirmError, { min: MIN_PASSWORD }) : null}
       >
         {({ id, ...aria }) => (
           <PasswordInput
@@ -366,12 +397,14 @@ function SignupForm({ next }) {
             onChange={setConfirm}
             autoComplete="new-password"
             creating
-            aria={!matches ? { 'aria-invalid': 'true' } : aria}
+            aria={confirmError && (showErrors || confirm.length > 0) ? { 'aria-invalid': 'true' } : aria}
           />
         )}
       </Field>
 
-      <Button type="submit" icon="user" loading={busy} disabled={!canSubmit}>
+      {/* Kept enabled when a field is invalid: the click then shows every
+          message, including a missing name, instead of a dead button. */}
+      <Button type="submit" icon="user" loading={busy} disabled={busy}>
         {busy ? t('auth.working') : t('auth.createAccount')}
       </Button>
 
@@ -388,58 +421,31 @@ function SignupForm({ next }) {
 function ResetForm() {
   const { t, config } = useApp();
   const [email, setEmail] = useState('');
-  const [token, setToken] = useState('');
-  const [devToken, setDevToken] = useState(null);
-  const [message, setMessage] = useState(null);
-  const [requesting, setRequesting] = useState(false);
-  const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
   const [error, setError] = useState(null);
-  const [done, setDone] = useState(false);
+  const firebase = config?.auth?.provider === 'firebase';
+  const emailValid = isValidEmail(email);
 
-  const emailValid = EMAIL_RE.test(email.trim());
-  const passwordValid = password.length >= MIN_PASSWORD;
-  const matches = confirm === password;
-
-  async function request(event) {
+  async function send(event) {
     event.preventDefault();
-    if (!emailValid || requesting) return;
-    setRequesting(true);
+    if (!emailValid || sending) return;
+    setSending(true);
     setError(null);
     try {
-      if (config?.auth?.provider === 'firebase') {
-        const { firebaseSendPasswordReset } = await import('../lib/firebase.js');
-        await firebaseSendPasswordReset(email.trim());
-        setMessage(t('reset.sent'));
-        setDone(true);
+      if (!firebase) {
+        setError({ message: t('reset.unavailable') });
         return;
       }
-      const result = await api.requestPasswordReset(email.trim());
-      setMessage(result.message ?? t('reset.sent'));
-      if (result.devToken) {
-        setDevToken(result.devToken);
-        setToken(result.devToken);
+      const { firebaseSendPasswordReset } = await import('../lib/firebase.js');
+      try {
+        await firebaseSendPasswordReset(email.trim());
+        setSent(true);
+      } catch (err) {
+        setError({ message: firebaseErrorText(err, bilingual) });
       }
-    } catch (err) {
-      setError(err);
     } finally {
-      setRequesting(false);
-    }
-  }
-
-  async function confirmReset(event) {
-    event.preventDefault();
-    if (!token.trim() || !passwordValid || !matches || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.confirmPasswordReset({ token: token.trim(), password });
-      setDone(true);
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
+      setSending(false);
     }
   }
 
@@ -447,16 +453,25 @@ function ResetForm() {
     <div className="auth__form">
       <AuthError error={error} title={t('reset.title')} />
 
-      {done ? (
-        <Alert tone="success" title={t('reset.done')}>
+      {sent ? (
+        <Alert tone="success" title={t('reset.emailSentTitle')}>
+          <p>{t('reset.emailSentBody', { email: email.trim() })}</p>
           <p>
             <a href="#/login">{t('reset.backToLogin')}</a>
           </p>
         </Alert>
       ) : (
         <>
-          <form className="auth__form" onSubmit={request} noValidate>
-            <Field label={t('auth.email')} hint={t('auth.emailHint')} error={email && !emailValid ? t('auth.emailInvalid') : null}>
+          <Alert tone="info" title={t('reset.emailTitle')}>
+            <p>{t('reset.emailBody')}</p>
+          </Alert>
+
+          <form className="auth__form" onSubmit={send} noValidate>
+            <Field
+              label={t('auth.email')}
+              hint={t('auth.emailHint')}
+              error={email.length > 0 && !emailValid ? t('auth.emailInvalid') : null}
+            >
               {({ id, ...aria }) => (
                 <input
                   id={id}
@@ -464,66 +479,15 @@ function ResetForm() {
                   type="email"
                   inputMode="email"
                   autoComplete="email"
+                  autoFocus
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   {...aria}
                 />
               )}
             </Field>
-            <Button type="submit" variant="secondary" icon="mail" loading={requesting} disabled={!emailValid}>
-              {requesting ? t('reset.requesting') : t('reset.request')}
-            </Button>
-          </form>
-
-          {message ? (
-            <Alert tone="info" title={config?.auth?.passwordReset?.emailConfigured ? t('reset.emailConfigured') : t('reset.notConfigured')}>
-              <p>{message}</p>
-            </Alert>
-          ) : null}
-
-          {devToken ? (
-            <Alert tone="warning" title={t('reset.devTitle')}>
-              <p>{t('reset.devBody')}</p>
-              <code className="md-code reset__token">{devToken}</code>
-            </Alert>
-          ) : null}
-
-          <hr className="auth__divider" />
-
-          <form className="auth__form" onSubmit={confirmReset} noValidate>
-            <Field label={t('reset.token')}>
-              {({ id, ...aria }) => (
-                <input
-                  id={id}
-                  className="ls-input"
-                  type="text"
-                  autoComplete="one-time-code"
-                  spellCheck="false"
-                  value={token}
-                  onChange={(event) => setToken(event.target.value)}
-                  {...aria}
-                />
-              )}
-            </Field>
-
-            <Field
-              label={t('reset.newPassword')}
-              hint={t('auth.passwordHint', { min: MIN_PASSWORD })}
-              error={password && !passwordValid ? t('auth.passwordShort', { min: MIN_PASSWORD }) : null}
-            >
-              {({ id, ...aria }) => (
-                <PasswordInput id={id} value={password} onChange={setPassword} autoComplete="new-password" creating aria={aria} />
-              )}
-            </Field>
-
-            <Field label={`${t('reset.newPassword')} (2)`} error={confirm && !matches ? t('auth.passwordShort', { min: MIN_PASSWORD }) : null}>
-              {({ id, ...aria }) => (
-                <PasswordInput id={id} value={confirm} onChange={setConfirm} autoComplete="new-password" creating aria={aria} />
-              )}
-            </Field>
-
-            <Button type="submit" icon="lock" loading={busy} disabled={!token.trim() || !passwordValid || !matches}>
-              {busy ? t('reset.confirming') : t('reset.confirm')}
+            <Button type="submit" variant="secondary" icon="mail" loading={sending} disabled={!emailValid}>
+              {sending ? t('reset.requesting') : t('reset.request')}
             </Button>
           </form>
         </>
@@ -540,6 +504,8 @@ export default function AuthPage({ route }) {
   const { t, config } = useApp();
   const view = route?.path === '/signup' ? 'signup' : route?.path === '/reset' ? 'reset' : 'login';
   const next = useMemo(() => safeNext(route?.params?.get?.('next')), [route]);
+  // Firebase sends the browser back here after the verification link is used.
+  const verified = verificationNotice(route?.params) === 'verified';
   const [announce, setAnnounce] = useState('');
 
   // Route changes should be announced and the page title kept in sync.
@@ -569,7 +535,7 @@ export default function AuthPage({ route }) {
             {announce}
           </p>
 
-          {view === 'login' ? <LoginForm next={next} /> : null}
+          {view === 'login' ? <LoginForm next={next} verified={verified} /> : null}
           {view === 'signup' ? <SignupForm next={next} /> : null}
           {view === 'reset' ? <ResetForm /> : null}
 

@@ -38,9 +38,73 @@ const DEFINITION_HINTS = [
 ];
 
 /**
+ * Split a document into sequential chunks that each fit one summary call.
+ *
+ * Every passage lands in exactly one chunk, in document order, so nothing is
+ * sampled away: a fact on the final page is summarised like a fact on page 1.
+ * Chunks are the unit of both generation and pagination.
+ */
+export function planSummaryChunks(passages, chunkChars) {
+  const limit = Math.max(600, Math.round(chunkChars));
+  const chunks = [];
+  let current = [];
+  let used = 0;
+  const flush = () => {
+    if (current.length > 0) {
+      chunks.push(current);
+      current = [];
+      used = 0;
+    }
+  };
+
+  for (const passage of passages) {
+    const cost = String(passage.text ?? '').length + 80;
+    if (current.length > 0 && used + cost > limit) flush();
+    current.push(passage);
+    used += cost;
+  }
+  flush();
+  return chunks.length > 0 ? chunks : [[]];
+}
+
+/**
+ * Remove content repeated between summary pages.
+ *
+ * Consecutive chunks can quote the same sentence (a definition that spans a
+ * chunk boundary). Headings are kept because they carry structure; a repeated
+ * content line is dropped from the later page.
+ */
+export function dedupeSummaryPages(pages) {
+  const seen = new Set();
+  return pages.map((page) => {
+    const kept = [];
+    for (const line of String(page.summary ?? '').split('\n')) {
+      const trimmed = line.trim();
+      const isContent =
+        trimmed.length >= 40 && !/^\*\*/.test(trimmed) && !/^#{1,6}\s/.test(trimmed);
+      if (isContent) {
+        const key = trimmed
+          .toLowerCase()
+          .replace(/\[S\d+\]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
+      kept.push(line);
+    }
+    return { ...page, summary: kept.join('\n').trim() };
+  });
+}
+
+/**
  * Choose passages spread evenly across the document rather than the first N.
  * The tail of the document is reserved for explicitly, so a long file never
  * produces a summary that stops halfway.
+ */
+/**
+ * Kept for compatibility with older callers and tests. The summary service no
+ * longer samples; it processes every passage in sequential chunks.
  */
 export function selectSpread(passages, budget) {
   const total = passages.reduce((sum, p) => sum + p.text.length + 80, 0);
@@ -306,103 +370,134 @@ export function createSummaryService({ store, retrieval, provider, config, logge
 
     const resolvedLanguage = language ?? detected ?? 'en';
 
-    // Coverage first: the whole document has to fit the budget, not the top hits.
+    // Coverage: every passage is processed in document order. A document that
+    // is longer than one call is split into sequential chunks instead of being
+    // sampled, so a fact on the final page is never silently dropped.
     const budget = safeLength === 'detailed' ? config.retrieval.summaryChars * 1.6 : config.retrieval.summaryChars;
-    const { selected, truncated } = selectSpread(ordered, Math.round(budget));
+    const chunks = planSummaryChunks(ordered, Math.round(budget));
 
-    if (!overviewSource && documents.length === 1 && selected.length > 0) {
-      // Prefer the spread sample so the lead sentence is representative, but
-      // fall back to the first passage if the sample is too short.
-      const candidate = selected.find((p) => p.text.trim().length >= 40) ?? selected[0];
+    if (!overviewSource && documents.length === 1 && ordered.length > 0) {
+      const candidate = ordered.find((p) => p.text.trim().length >= 40) ?? ordered[0];
       overviewSource = { text: candidate.text.slice(0, 1400), passage: { id: candidate.id, idHint: candidate.id, documentName: candidate.documentName, pageNumber: candidate.pageNumber } };
     }
 
-    const { passages, notes, truncated: contextTruncated, usedChars } = preparePassages(
-      selected.map((p) => ({ ...p, score: undefined })),
-      { contextChars: Math.round(budget) },
-    );
-
-    // [S#] ids are assigned on the way in, so the local summary can cite the
-    // same ids the model sees. The mapping is kept here rather than written
-    // onto the passages, because those objects are shared with the search index.
-    const shortIdByIndex = new Map(passages.map((passage, index) => [index, passage.id]));
-
     const keyTerms = extractKeyTerms(ordered, { limit: safeLength === 'detailed' ? 16 : 10 });
 
-    let rawSummary = null;
-    let fallback = null;
-    let generationMode = 'demo';
-    const warnings = [...notes];
+    const warnings = [];
+    const notes = [];
+    const unsupportedQuotes = [];
+    const pages = [];
+    let globalCitationOffset = 0;
+    let usedChars = 0;
+    let passagesUsed = 0;
+    let chunksFailed = 0;
+    let liveChunks = 0;
+    let lastError = null;
 
-    if (truncated || contextTruncated) {
-      warnings.push({
-        code: 'summary_sampled',
-        message: `This material is longer than one summary can cover, so ${passages.length} of ${ordered.length} passages were sampled evenly across it. Every part of the document is represented.`,
+    for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
+      const chunk = chunks[chunkIndex];
+      if (chunk.length === 0) continue;
+
+      const prepared = preparePassages(chunk.map((p) => ({ ...p, score: undefined })), {
+        contextChars: Math.round(budget),
       });
-    }
+      notes.push(...prepared.notes);
+      usedChars += prepared.usedChars;
+      passagesUsed += prepared.passages.length;
 
-    if (provider) {
-      try {
-        const startedAt = Date.now();
-        const response = await provider.chat({
-          messages: buildSummaryMessages({
-            passages,
+      // [S#] ids are global across the document, so a citation on summary page
+      // three opens the passage it names rather than one from page one.
+      const passages = prepared.passages.map((passage, index) => ({
+        ...passage,
+        id: `S${globalCitationOffset + index + 1}`,
+      }));
+      globalCitationOffset += passages.length;
+
+      let chunkText = null;
+      let chunkLive = false;
+      if (provider) {
+        try {
+          const startedAt = Date.now();
+          const response = await provider.chat({
+            messages: buildSummaryMessages({
+              passages,
+              length: safeLength,
+              language: resolvedLanguage,
+              focus,
+              documents,
+            }),
+            temperature: 0.3,
+            maxTokens: safeLength === 'detailed' ? 2600 : 1700,
+          });
+          chunkText = response.content;
+          chunkLive = true;
+          liveChunks += 1;
+          logger.info('summary section generated', {
+            learnerId,
+            provider: provider.id,
+            model: provider.model,
+            ms: Date.now() - startedAt,
+            section: chunkIndex + 1,
+            passages: passages.length,
             length: safeLength,
-            language: resolvedLanguage,
-            focus,
-            documents,
-          }),
-          temperature: 0.3,
-          maxTokens: safeLength === 'detailed' ? 2600 : 1700,
-        });
-        rawSummary = response.content;
-        generationMode = 'live';
-        logger.info('summary generated', {
-          learnerId,
-          provider: provider.id,
-          model: provider.model,
-          ms: Date.now() - startedAt,
-          passages: passages.length,
+          });
+        } catch (err) {
+          lastError = { code: err.code ?? 'ai_provider_error', message: err.message };
+          chunksFailed += 1;
+          logger.warn('summary chunk failed, using a local section summary', {
+            learnerId,
+            provider: provider.id,
+            section: chunkIndex + 1,
+            code: lastError.code,
+            message: err.message,
+          });
+        }
+      }
+
+      if (chunkText === null) {
+        const local = buildLocalSummary({
+          passages: passages.map((p) => ({ ...p, idHint: p.id })),
           length: safeLength,
+          language: resolvedLanguage,
+          keyTerms: [],
+          documents,
         });
-      } catch (err) {
-        fallback = { code: err.code ?? 'ai_provider_error', message: err.message };
-        logger.warn('ai provider failed, falling back to local summary', {
-          learnerId,
-          provider: provider.id,
-          code: fallback.code,
-          message: err.message,
-        });
+        chunkText = local.markdown;
+      }
+
+      const validated = validateCitations(chunkText, passages);
+      const cleanedChunk = restoreMaterialSpelling(
+        clampAnswer(stripInvalidCitations(chunkText, validated.invalidIds)),
+        passages,
+      );
+      if (validated.invalidIds.length > 0) {
         warnings.push({
-          code: 'ai_provider_fallback',
-          message: `${err.message} This summary was built locally from your material instead.`,
+          code: 'invalid_citations_removed',
+          message: `Removed ${validated.invalidIds.length} citation${validated.invalidIds.length > 1 ? 's' : ''} that did not match any supplied passage.`,
         });
       }
-    }
+      unsupportedQuotes.push(...findUnsupportedQuotes(cleanedChunk, passages));
 
-    if (rawSummary === null) {
-      const local = buildLocalSummary({
-        // Only the passages that made it into the context have an [S#] id, and
-        // every sentence the local summary quotes must carry a citation that
-        // resolves to one of them.
-        passages: selected.slice(0, passages.length).map((p, index) => ({ ...p, idHint: shortIdByIndex.get(index) })),
-        length: safeLength,
-        language: resolvedLanguage,
-        keyTerms,
-        documents,
+      const pageNumbers = [
+        ...new Set(chunk.map((p) => Number(p.pageNumber)).filter((n) => Number.isFinite(n))),
+      ].sort((a, b) => a - b);
+
+      pages.push({
+        page: chunkIndex + 1,
+        total: chunks.length,
+        summary: cleanedChunk,
+        citations: validated.citations,
+        generationMode: chunkLive ? 'live' : 'demo',
+        pageRange: pageNumbers.length > 0 ? { from: pageNumbers[0], to: pageNumbers.at(-1) } : null,
+        pdfPages: pageNumbers,
       });
-      rawSummary = local.markdown;
     }
 
-    const { citations, invalidIds, citedIds } = validateCitations(rawSummary, passages);
-    // Bangla terms keep the exact spelling of the supplied passages.
-    const cleaned = restoreMaterialSpelling(clampAnswer(stripInvalidCitations(rawSummary, invalidIds)), passages);
-    const unsupportedQuotes = findUnsupportedQuotes(cleaned, passages);
-
-    if (invalidIds.length > 0) {
+    warnings.push(...notes);
+    if (chunksFailed > 0) {
       warnings.push({
-        code: 'invalid_citations_removed',
-        message: `Removed ${invalidIds.length} citation${invalidIds.length > 1 ? 's' : ''} that did not match any supplied passage.`,
+        code: 'summary_chunk_failed',
+        message: `${chunksFailed} of ${chunks.length} section(s) could not be summarised by the AI provider, so those sections were built locally from your material. The whole document is still represented.`,
       });
     }
     if (unsupportedQuotes.length > 0) {
@@ -412,16 +507,38 @@ export function createSummaryService({ store, retrieval, provider, config, logge
       });
     }
 
+    const finalPages = dedupeSummaryPages(pages);
+    const citations = finalPages.flatMap((page) => page.citations);
+    const combined =
+      finalPages.length <= 1
+        ? finalPages[0]?.summary ?? ''
+        : finalPages
+            .map(
+              (page) =>
+                `## Section ${page.page}${page.pageRange ? ` (pages ${page.pageRange.from}\u2013${page.pageRange.to})` : ''}\n\n${page.summary}`,
+            )
+            .join('\n\n');
+    const cleaned = clampAnswer(combined);
+    const generationMode = liveChunks === 0 ? 'demo' : 'live';
+    const fallback =
+      chunksFailed > 0
+        ? lastError ?? { code: 'summary_chunk_failed', message: 'Some sections could not be summarised by the AI provider.' }
+        : null;
+
     const provenance =
       generationMode === 'live'
-        ? `${providerInfo.label} (${providerInfo.model}) summarised ${passages.length} passage(s) sampled from ${documents.length} document(s). Every citation was verified against the passages that were supplied, and ${citedIds.length} were used.`
+        ? `${providerInfo.label} (${providerInfo.model}) summarised all ${passagesUsed} passage(s) across ${finalPages.length} summary page(s) from ${documents.length} document(s). Every citation was checked against the passages that were supplied, and ${citations.length} were used.`
         : fallback
-          ? `Built locally by quoting your own material. The AI provider could not be used: ${fallback.message} Every citation was checked against the passages that were supplied, and ${citedIds.length} were used.`
-          : `Built locally by selecting and quoting sentences from your own material. Every citation was checked against the passages that were supplied, and ${citedIds.length} were used. No AI provider key is configured, so no text left this machine.`;
+          ? `Built locally by quoting your own material. The AI provider could not be used: ${fallback.message} Every citation was checked against the passages that were supplied, and ${citations.length} were used.`
+          : `Built locally by selecting and quoting sentences from your own material. Every citation was checked against the passages that were supplied, and ${citations.length} were used. No AI provider key is configured, so no text left this machine.`;
 
     return {
       ok: true,
       summary: cleaned,
+      // Summary pages are the pagination unit. `page` counts summary pages;
+      // `pageRange` and `pdfPages` are the original PDF page numbers, which are
+      // a different thing and are shown as such in the UI.
+      pages: finalPages,
       generationMode,
       provider: providerInfo,
       fallback,
@@ -435,9 +552,12 @@ export function createSummaryService({ store, retrieval, provider, config, logge
       stats: {
         documents,
         passagesAvailable: ordered.length,
-        passagesUsed: passages.length,
+        passagesUsed,
+        summaryPages: finalPages.length,
+        chunksFailed,
+        complete: chunksFailed === 0,
         contextCharsUsed: usedChars,
-        truncated: truncated || contextTruncated,
+        truncated: false,
       },
     };
   }

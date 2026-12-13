@@ -94,6 +94,29 @@ test('a Bangla answer with fullwidth citation markers keeps its real source chip
   assert.doesNotMatch(cleaned, /【|】|［|］/);
 });
 
+test('a range marker such as [S1-S2] becomes one valid citation per passage', () => {
+  const prepared = preparePassages(passages).passages;
+  // The non-breaking hyphen is what a model writing Bangla produced in practice.
+  const answer = 'Both passages agree [S1\u2011S2].';
+  assert.equal(normaliseCitationMarkers(answer), 'Both passages agree [S1][S2].');
+  const { citations, invalidIds } = validateCitations(answer, prepared);
+  assert.deepEqual(citations.map((c) => c.id), ['S1', 'S2']);
+  assert.deepEqual(invalidIds, []);
+});
+
+test('a range that reaches past the supplied passages keeps only the real ids', () => {
+  const prepared = preparePassages(passages).passages;
+  const { citations, invalidIds } = validateCitations('All of it [S1-S9].', prepared);
+  assert.deepEqual(citations.map((c) => c.id), ['S1', 'S2']);
+  assert.deepEqual(invalidIds, ['S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9']);
+  const cleaned = stripInvalidCitations('All of it [S1-S9].', invalidIds);
+  assert.equal(cleaned, 'All of it [S1][S2].');
+});
+
+test('an absurd range is left alone instead of being expanded', () => {
+  assert.equal(normaliseCitationMarkers('[S1-S900]'), '[S1-S900]');
+});
+
 test('findUnsupportedQuotes flags a quotation that is not in the retrieved text', () => {
   const answer =
     'Your notes say "The Calvin cycle fixes carbon dioxide into glucose using ATP and NADPH produced by the light reactions." ' +

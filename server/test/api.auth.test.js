@@ -217,3 +217,26 @@ test('firebase mode: a rejected ID token is ignored on the public session route 
   assert.equal(materials.status, 401);
   assert.equal((await materials.json()).error?.code, 'invalid_token');
 });
+
+test('account mode: public health does not read another account by header', async (t) => {
+  const h = await createHarness({ env: { auth: { mode: 'required' } } });
+  t.after(() => h.close());
+
+  const alice = client(h.api.baseUrl);
+  const registered = await alice.register('privacy@example.com');
+  const ownerId = registered.body.user.id;
+  await alice.upload('private-notes.txt', MATERIAL_TEXT);
+
+  // A signed-out caller must not be able to read an account's counts by naming
+  // its id in a header. The id is only trusted after the server verifies it.
+  const anon = client(h.api.baseUrl);
+  const spoofed = await anon.call('/api/health', { headers: { 'x-learner-id': ownerId } });
+  assert.equal(spoofed.status, 200);
+  assert.equal(spoofed.body.store, null);
+  assert.equal(spoofed.body.retrieval, null);
+  assert.equal(spoofed.body.learner.id, null);
+
+  // The signed-in owner still gets their own counts.
+  const own = await alice.call('/api/health');
+  assert.equal(own.body.store.materials, 1);
+});

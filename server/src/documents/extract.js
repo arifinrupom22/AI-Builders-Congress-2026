@@ -18,12 +18,28 @@
 import path from 'node:path';
 import { detectLanguage } from '../retrieval/tokenize.js';
 import { docxToText, odtToText, legacyDocToText, rtfToText, detectDocumentFormat } from './office.js';
+import { detectTables } from './tables.js';
+import { renderPdfPages, countPageImages, canvasAvailable } from './render.js';
+import { extractPdfFigures } from './figures.js';
 
 const PAGE_LIMIT = 600;
 const MAX_CHARS = 4_000_000;
 
 /** Extensions we can actually read, used by the API and the UI. */
-export const SUPPORTED_EXTENSIONS = ['.pdf', '.txt', '.md', '.markdown', '.docx', '.doc', '.docm', '.rtf', '.odt'];
+export const SUPPORTED_EXTENSIONS = [
+  '.pdf',
+  '.txt',
+  '.md',
+  '.markdown',
+  '.docx',
+  '.doc',
+  '.docm',
+  '.rtf',
+  '.odt',
+  '.png',
+  '.jpg',
+  '.jpeg',
+];
 
 /** Control chars, zero-width and bidi-override characters. */
 const ZERO_WIDTH = /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g;
@@ -118,31 +134,53 @@ export async function pdfOverviewText(buffer) {
   return normaliseText(parts.join('\n')).slice(0, 1400);
 }
 
-/** Rebuild readable lines from pdfjs text items using their y positions. */
+/**
+ * Rebuild readable lines from pdfjs text items using their y positions.
+ *
+ * Joining every item with a space looks harmless on English PDFs, where one
+ * item is usually a whole word. Bangla (and other scripts with many combining
+ * glyphs) arrive as several items per word, so that join turned
+ * "সালোকসংশ্লেষণ" into "সা েলা ক সং ে ষণ" and no search term could ever match
+ * it. The gap between two items now decides: a real word space is wider than a
+ * fraction of the font size, while glyphs inside one word sit next to each
+ * other.
+ */
 function itemsToText(items) {
   const lines = new Map();
   for (const item of items) {
     if (typeof item?.str !== 'string') continue;
     const y = Math.round((item.transform?.[5] ?? 0) * 2) / 2;
     const line = lines.get(y) ?? [];
-    line.push({ x: item.transform?.[4] ?? 0, str: item.str });
+    line.push({
+      x: item.transform?.[4] ?? 0,
+      width: Number(item.width) || 0,
+      // The text matrix's vertical scale is the font size for horizontal text.
+      size: Math.hypot(item.transform?.[2] ?? 0, item.transform?.[3] ?? 0) || item.height || 10,
+      str: item.str,
+    });
     lines.set(y, line);
   }
   return [...lines.entries()]
     .sort((a, b) => b[0] - a[0]) // PDF y grows upward
-    .map(([, parts]) =>
-      parts
-        .sort((a, b) => a.x - b.x)
-        .map((p) => p.str)
-        .join(' ')
-        .replace(/\s+/g, ' ')
-        .trim(),
-    )
+    .map(([, parts]) => {
+      let text = '';
+      let previous = null;
+      for (const part of parts.sort((a, b) => a.x - b.x)) {
+        if (previous && text && !/\s$/.test(text) && !/^\s/.test(part.str)) {
+          const gap = part.x - (previous.x + previous.width);
+          // 0.15em is wider than normal kerning and narrower than a word space.
+          if (gap > previous.size * 0.15) text += ' ';
+        }
+        text += part.str;
+        previous = part;
+      }
+      return text.replace(/\s+/g, ' ').trim();
+    })
     .filter((line) => line.length > 0)
     .join('\n');
 }
 
-async function extractPdf(buffer) {
+async function extractPdf(buffer, { ocr = null, figures = null } = {}) {
   const warnings = [];
   const pdfjs = await loadPdfJs();
 
@@ -173,6 +211,12 @@ async function extractPdf(buffer) {
 
   const pageCount = doc.numPages;
   const pages = [];
+  const tables = [];
+  const pagesWithoutText = [];
+  const imagePages = [];
+  const imageCountByPage = new Map();
+  let imageCount = 0;
+
   try {
     const limit = Math.min(pageCount, PAGE_LIMIT);
     if (pageCount > PAGE_LIMIT) {
@@ -184,8 +228,23 @@ async function extractPdf(buffer) {
     for (let pageNumber = 1; pageNumber <= limit; pageNumber += 1) {
       const page = await doc.getPage(pageNumber);
       const content = await page.getTextContent();
-      const text = normaliseText(itemsToText(content.items));
-      if (text) pages.push({ pageNumber, text });
+      // A table's cells are pulled out of the plain text, so they are cited as
+      // a table instead of being read as a broken sentence.
+      const { tables: pageTables, tableItemIndexes } = detectTables(content.items, pageNumber);
+      const plainItems = tableItemIndexes.size > 0
+        ? content.items.filter((item, index) => !tableItemIndexes.has(index))
+        : content.items;
+      const text = normaliseText(itemsToText(plainItems));
+      if (text) pages.push({ pageNumber, text, source: 'text' });
+      else if (pageTables.length === 0) pagesWithoutText.push(pageNumber);
+      for (const table of pageTables) tables.push(table);
+
+      const images = await countPageImages(page, pdfjs);
+      imageCountByPage.set(pageNumber, images);
+      if (images > 0) {
+        imageCount += images;
+        imagePages.push(pageNumber);
+      }
       page.cleanup();
     }
   } finally {
@@ -194,12 +253,128 @@ async function extractPdf(buffer) {
     await task.destroy().catch(() => {});
   }
 
+  const ocrInfo = {
+    applied: false,
+    pages: [],
+    languages: ocr?.languages ?? null,
+    confidence: null,
+    failed: [],
+  };
+
+  // A page with neither text nor an embedded image is blank (or vector-only).
+  // Rendering and OCRing it wastes seconds and then reports a false failure.
+  const blankPages = pagesWithoutText.filter((pageNumber) => (imageCountByPage.get(pageNumber) ?? 0) === 0);
+  const scannedPages = pagesWithoutText.filter((pageNumber) => (imageCountByPage.get(pageNumber) ?? 0) > 0);
+  if (blankPages.length > 0) {
+    warnings.push({
+      code: 'blank_page',
+      message: `Page(s) ${blankPages.join(', ')} have no text layer and no embedded image. They look blank and were not OCR-processed.`,
+    });
+  }
+  if (scannedPages.length > 0 && ocr) {
+    if (!ocr.enabled) {
+      warnings.push({
+        code: 'ocr_disabled',
+        message:
+          'This PDF has pages with no text layer, and OCR is turned off on this server. Those pages cannot be searched until OCR is enabled.',
+      });
+    } else {
+      const wanted = scannedPages.slice(0, ocr.maxPages);
+      if (scannedPages.length > wanted.length) {
+        warnings.push({
+          code: 'ocr_page_limit',
+          message: `Only the first ${wanted.length} of ${scannedPages.length} scanned pages were OCR-processed (limit OCR_MAX_PAGES).`,
+        });
+      }
+      const rendered = await renderPdfPages(buffer, {
+        pageNumbers: wanted,
+        scale: ocr.scale ?? 2,
+        maxPages: ocr.maxPages,
+      });
+      if (!rendered.available) {
+        warnings.push({
+          code: 'ocr_unavailable',
+          message: 'The OCR renderer is not installed on this server, so scanned pages could not be read.',
+        });
+      } else {
+        const recognition = await ocr.recognizeMany(rendered.pages);
+        for (const result of recognition.results) {
+          pages.push({
+            pageNumber: result.pageNumber,
+            text: normaliseText(result.text),
+            source: 'ocr',
+            ocrConfidence: Math.round(result.confidence),
+          });
+          ocrInfo.pages.push(result.pageNumber);
+        }
+        ocrInfo.failed = [...new Set([...recognition.failed, ...rendered.failed])];
+        if (recognition.error === 'ocr_unavailable') {
+          warnings.push({
+            code: 'ocr_unavailable',
+            message: 'The OCR engine is not available on this server, so scanned pages could not be read.',
+          });
+        }
+        if (ocrInfo.pages.length > 0) {
+          ocrInfo.applied = true;
+          const confidence =
+            recognition.results.reduce((sum, item) => sum + item.confidence, 0) / recognition.results.length;
+          ocrInfo.confidence = Math.round(confidence);
+          warnings.push({
+            code: 'ocr_applied',
+            message: `OCR read page(s) ${ocrInfo.pages.join(', ')} (${recognition.languages}). OCR text can contain errors; open the cited page to check it.`,
+          });
+        }
+        if (recognition.available && ocrInfo.failed.length > 0) {
+          warnings.push({
+            code: 'ocr_failed',
+            message: `OCR could not read page(s) ${ocrInfo.failed.join(', ')}. Those pages are not searchable.`,
+          });
+        }
+      }
+    }
+  }
+
+  // Figure extraction. This is a second, separate pass over the PDF: it needs
+  // the operator list of each page, and it must never make an upload fail, so
+  // every failure becomes a warning and an empty figure list.
+  let figureInfo = { available: true, items: [], skipped: [], warnings: [], pages: [] };
+  if (figures && figures.enabled !== false) {
+    try {
+      figureInfo = await extractPdfFigures(buffer, { limits: figures });
+    } catch {
+      figureInfo = {
+        available: false,
+        items: [],
+        skipped: [],
+        warnings: [
+          {
+            code: 'figures_unavailable',
+            message: 'Figures in this PDF could not be extracted. Its text and tables are unchanged.',
+          },
+        ],
+        pages: [],
+      };
+    }
+    warnings.push(...figureInfo.warnings);
+    const skippedReasons = {};
+    for (const entry of figureInfo.skipped) skippedReasons[entry.reason] = (skippedReasons[entry.reason] ?? 0) + 1;
+    if (figureInfo.skipped.length > 0) {
+      warnings.push({
+        code: 'figure_skipped',
+        message: `${figureInfo.skipped.length} figure(s) could not be extracted (${Object.keys(skippedReasons).join(', ')}).`,
+      });
+    }
+  }
+
+  pages.sort((a, b) => a.pageNumber - b.pageNumber);
   const charCount = pages.reduce((sum, p) => sum + p.text.length, 0);
-  if (charCount === 0) {
+  // A table-only page has no plain text by design, but it does have content.
+  if (charCount === 0 && tables.length === 0) {
     warnings.push({
       code: 'no_extractable_text',
-      message:
-        'No selectable text was found. This looks like a scanned or image-only PDF, so it needs OCR before it can be searched.',
+      message: ocrInfo.applied
+        ? 'OCR ran, but it found no readable text on these pages.'
+        : 'No selectable text was found. This looks like a scanned or image-only PDF, so it needs OCR before it can be searched.',
     });
   }
 
@@ -211,7 +386,105 @@ async function extractPdf(buffer) {
     });
   }
 
-  return { kind: 'pdf', pageCount, pages, warnings, charCount };
+  return {
+    kind: 'pdf',
+    pageCount,
+    pages,
+    warnings,
+    charCount,
+    tables,
+    images: { count: imageCount, pages: imagePages },
+    ocr: ocrInfo,
+    // `items` carry the crop bytes; ingestion stores them as blobs and keeps
+    // only the record. Nothing here is described or sent anywhere.
+    figures: {
+      available: figureInfo.available,
+      count: figureInfo.items.length,
+      pages: figureInfo.pages,
+      items: figureInfo.items,
+    },
+  };
+}
+
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg']);
+
+function imageKind(buffer) {
+  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(PNG_MAGIC)) return 'png';
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'jpeg';
+  return null;
+}
+
+/**
+ * Read a photo or screenshot of notes. An image has no text layer at all, so
+ * OCR is the only reader; without it the file is stored and the learner is told
+ * plainly that it cannot be searched.
+ */
+async function extractImage(buffer, { ocr = null } = {}) {
+  const warnings = [];
+  const ocrInfo = { applied: false, pages: [], languages: ocr?.languages ?? null, confidence: null, failed: [] };
+  const pages = [];
+
+  if (!ocr) {
+    warnings.push({
+      code: 'ocr_unavailable',
+      message: 'Image files need OCR, and OCR is not enabled on this server. The image was kept, but it cannot be searched.',
+    });
+  } else if (!ocr.enabled) {
+    warnings.push({
+      code: 'ocr_disabled',
+      message: 'OCR is turned off on this server, so this image cannot be read. Enable OCR to search it.',
+    });
+  } else {
+    const canvas = await canvasAvailable();
+    if (!canvas) {
+      warnings.push({
+        code: 'ocr_unavailable',
+        message: 'The image decoder needed for OCR is not installed on this server, so the image cannot be read.',
+      });
+    } else {
+      const recognition = await ocr.recognizeMany([{ pageNumber: 1, png: buffer }]);
+      if (recognition.results.length > 0) {
+        const text = normaliseText(recognition.results[0].text);
+        pages.push({ pageNumber: 1, text, source: 'ocr', ocrConfidence: Math.round(recognition.results[0].confidence) });
+        ocrInfo.applied = true;
+        ocrInfo.pages.push(1);
+        ocrInfo.confidence = Math.round(recognition.results[0].confidence);
+        warnings.push({
+          code: 'ocr_applied',
+          message: `OCR read this image (${recognition.languages}). OCR text can contain errors; compare it with the original image.`,
+        });
+      } else if (recognition.error === 'ocr_unavailable') {
+        warnings.push({
+          code: 'ocr_unavailable',
+          message: 'The OCR engine is not available on this server, so the image could not be read.',
+        });
+      }
+      if (recognition.available && recognition.failed.length > 0) {
+        ocrInfo.failed = recognition.failed;
+        warnings.push({ code: 'ocr_failed', message: 'OCR could not read text from this image.' });
+      }
+    }
+  }
+
+  const charCount = pages.reduce((sum, page) => sum + page.text.length, 0);
+  if (charCount === 0) {
+    warnings.push({
+      code: 'no_extractable_text',
+      message: 'No readable text was found in this image.',
+    });
+  }
+
+  return {
+    kind: 'image',
+    pageCount: 1,
+    pages,
+    warnings,
+    charCount,
+    tables: [],
+    images: { count: 0, pages: [] },
+    ocr: ocrInfo,
+  };
 }
 
 /**
@@ -407,6 +680,15 @@ function resolveFormat(buffer, ext, filename, mimeType) {
     );
   }
 
+  // An image has no text layer, so it is only readable through OCR. Bytes are
+  // checked, not just the name, for the same reason as the other formats.
+  if (imageKind(buffer)) return 'image';
+  if (IMAGE_EXTENSIONS.has(ext)) {
+    throw typeError(
+      `This file is named "${ext}" but does not contain a PNG or JPEG image. Re-export the image and upload it again.`,
+    );
+  }
+
   if (detected === 'zip') {
     const rescued = rescueZip();
     if (rescued) return rescued;
@@ -437,7 +719,7 @@ function resolveFormat(buffer, ext, filename, mimeType) {
  * @param {{ buffer: Buffer, filename: string, mimeType?: string }} input
  * @returns {Promise<{kind:string,pageCount:number,pages:{pageNumber:number,text:string}[],warnings:{code:string,message:string}[],charCount:number,language:'en'|'bn'}>}
  */
-export async function extractText({ buffer, filename, mimeType = '' }) {
+export async function extractText({ buffer, filename, mimeType = '', ocr = null, figures = null }) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     throw Object.assign(new Error('The uploaded file is empty.'), { code: 'empty_file' });
   }
@@ -448,12 +730,23 @@ export async function extractText({ buffer, filename, mimeType = '' }) {
 
   const result =
     format === 'pdf'
-      ? await extractPdf(buffer)
-      : isPlain
-        ? extractPlainText(buffer, filename)
-        : extractRichDocument(buffer, format, filename);
+      ? await extractPdf(buffer, { ocr, figures })
+      : format === 'image'
+        ? await extractImage(buffer, { ocr })
+        : isPlain
+          ? extractPlainText(buffer, filename)
+          : extractRichDocument(buffer, format, filename);
 
-  const limited = applyCharLimit(result);
+  // One shape for every format, so the ingest path never special-cases PDFs.
+  const withExtras = {
+    ...result,
+    tables: result.tables ?? [],
+    images: result.images ?? { count: 0, pages: [] },
+    ocr: result.ocr ?? { applied: false, pages: [], languages: null, confidence: null, failed: [] },
+    figures: result.figures ?? { available: true, count: 0, pages: [], items: [] },
+  };
+
+  const limited = applyCharLimit(withExtras);
   return { ...limited, language: detectDocumentLanguage(limited) };
 }
 

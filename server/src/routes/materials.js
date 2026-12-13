@@ -80,7 +80,7 @@ function parseMaterialIds(raw) {
   return ids.map((id) => assertSafeId(id, 'material id'));
 }
 
-export function materialsRouter({ store, retrieval, config, logger, uploadMiddleware }) {
+export function materialsRouter({ store, retrieval, config, logger, uploadMiddleware, embedder = null, ocr = null }) {
   const router = express.Router();
 
   router.post('/', uploadMiddleware, async (req, res) => {
@@ -93,6 +93,8 @@ export function materialsRouter({ store, retrieval, config, logger, uploadMiddle
       buffer: req.file.buffer,
       filename: req.file.originalname,
       mimeType: req.file.mimetype,
+      embedder,
+      ocr,
     });
 
     if (!result.ok) {
@@ -142,6 +144,9 @@ export function materialsRouter({ store, retrieval, config, logger, uploadMiddle
         snippet: r.snippet,
         score: r.score,
         matchedTerms: r.matchedTerms,
+        // 'ocr' for text read from a scan, and 'table' for a detected table.
+        source: r.source,
+        kind: r.kind,
       })),
     });
   });
@@ -155,6 +160,125 @@ export function materialsRouter({ store, retrieval, config, logger, uploadMiddle
       answerModes: ANSWER_MODES,
       answerLengths: ANSWER_LENGTHS,
     });
+  });
+
+  /**
+   * The stored original, for the citation viewer.
+   *
+   * The route is scoped to `req.learnerId` exactly like every other material
+   * route, so another learner's id answers 404. Only a PDF is served inline so
+   * the browser can show the cited page; every other type is served as a
+   * download, never as HTML, because an uploaded file must not run as a page.
+   */
+  router.get('/:id/file', async (req, res) => {
+    const id = assertSafeId(idParam.parse(req.params.id), 'material id');
+    const material = await store.getMaterial(id, req.learnerId);
+    if (!material) throw AppError.notFound('That material is not in your library.');
+    if (!material.ext) throw AppError.notFound('The original file is not stored for this material.');
+
+    let buffer;
+    try {
+      buffer = await store.readRaw(id, material.ext);
+    } catch {
+      throw new AppError('The original file is no longer stored, so the document cannot be opened. The extracted passages are still available.', {
+        status: 404,
+        code: 'file_unavailable',
+        expose: true,
+      });
+    }
+
+    const isPdf = material.ext === '.pdf';
+    if (isPdf) res.setHeader('Content-Type', 'application/pdf');
+    else res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader(
+      'Content-Disposition',
+      `${isPdf ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(material.name)}`,
+    );
+    res.setHeader('Content-Length', String(buffer.length));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    // A private document must never be cached by a shared proxy.
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.send(buffer);
+  });
+
+  /**
+   * Figures extracted from one document, without their image bytes.
+   *
+   * Learner-scoped exactly like `/:id/file`: a foreign or unknown material id
+   * answers 404, and the figure ids are read through the store's own filter, so
+   * another learner's rows can never be listed.
+   */
+  router.get('/:id/figures', async (req, res) => {
+    const id = assertSafeId(idParam.parse(req.params.id), 'material id');
+    const material = await store.getMaterial(id, req.learnerId);
+    if (!material) throw AppError.notFound('That material is not in your library.');
+
+    const figures = await store.listFigures(id, req.learnerId);
+    res.json({
+      materialId: id,
+      materialName: material.name,
+      figureCount: figures.length,
+      storage: material.figures?.storage ?? store.figureStorage?.mode ?? 'none',
+      // Stage 0: no description was made, so nothing can be described yet.
+      vision: { enabled: config.vision?.enabled === true },
+      figures: figures.map((figure) => ({
+        id: figure.id,
+        pageNumber: figure.pageNumber,
+        figureNumber: figure.figureNumber,
+        source: figure.source,
+        status: figure.status,
+        reason: figure.reason ?? null,
+        duplicateOf: figure.duplicateOf ?? null,
+        width: figure.width,
+        height: figure.height,
+        bytes: figure.bytes,
+        mimeType: figure.mimeType,
+        imageAvailable: figure.imageAvailable === true,
+        title: figure.title ?? null,
+        description: figure.description ?? null,
+      })),
+    });
+  });
+
+  /**
+   * The crop of one figure.
+   *
+   * Only a raster type is served, never HTML or SVG, because the bytes came
+   * out of an uploaded file. The learner scope is checked before any read.
+   */
+  router.get('/:id/figures/:figureId/image', async (req, res) => {
+    const id = assertSafeId(idParam.parse(req.params.id), 'material id');
+    const material = await store.getMaterial(id, req.learnerId);
+    if (!material) throw AppError.notFound('That material is not in your library.');
+
+    const figure = await store.getFigure(id, req.params.figureId, req.learnerId);
+    if (!figure) throw AppError.notFound('That figure is not in this material.');
+    if (!figure.imageAvailable) {
+      throw new AppError('The image of this figure is not stored on this server.', {
+        status: 404,
+        code: 'figure_image_unavailable',
+        expose: true,
+      });
+    }
+
+    let buffer;
+    try {
+      buffer = await store.readFigure(id, figure.id, figure.mimeType);
+    } catch {
+      throw new AppError('The image of this figure is no longer stored. The figure record is still listed.', {
+        status: 404,
+        code: 'figure_image_unavailable',
+        expose: true,
+      });
+    }
+
+    const mimeType = figure.mimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    // A figure is part of a private document; no shared cache may keep it.
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.send(buffer);
   });
 
   router.get('/:id', async (req, res) => {

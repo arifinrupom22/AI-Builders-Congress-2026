@@ -33,3 +33,6 @@ desktop.ini
 !.vscode/extensions.json
 .idea/
 *.swp
+
+# OCR language models downloaded at runtime (cached in the OS temp dir).
+*.traineddata

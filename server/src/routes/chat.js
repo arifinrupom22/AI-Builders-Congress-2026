@@ -24,6 +24,16 @@ const askSchema = z.object({
   length: z.enum(ANSWER_LENGTHS.map((l) => l.id)).default(DEFAULT_LENGTH),
   materialIds: z.array(z.string().trim()).max(50).nullable().optional(),
   sessionId: z.string().trim().max(64).nullable().optional(),
+  // The source of the answer, chosen by the student:
+  //   'selected'    - only the documents in materialIds,
+  //   'all'         - every ready document in the library,
+  //   'general'     - general knowledge, with no citation from the library,
+  //   'material_ai' - search the material first, then explain outside it when
+  //                   the material has no answer (the default for study),
+  //   'material'    - the older name for the two document scopes; materialIds
+  //                   still decides between them, so old clients keep working.
+  // An omitted scope on a follow-up inherits the scope of the turn before it.
+  scope: z.enum(['selected', 'all', 'general', 'material', 'material_ai']).optional(),
 });
 
 export function chatRouter({ store, teacher, config }) {
@@ -42,11 +52,6 @@ export function chatRouter({ store, teacher, config }) {
       throw AppError.badRequest(`Questions are limited to ${config.limits.chatQuestionMaxChars} characters.`);
     }
 
-    const materialIds =
-      body.materialIds && body.materialIds.length > 0
-        ? body.materialIds.map((id) => assertSafeId(id, 'material id'))
-        : null;
-
     // Resolve or create the session BEFORE answering, so a failed generation
     // still leaves the student's question in their history.
     let session = null;
@@ -56,10 +61,40 @@ export function chatRouter({ store, teacher, config }) {
     }
     if (!session) session = await store.createSession(req.learnerId);
 
+    // A follow-up continues the source the student already chose. The browser
+    // sends it, but the server does not depend on that: an older client that
+    // sends only the question would otherwise silently search the whole library
+    // after a question asked from one document.
+    const previousUserTurn = [...(session.messages ?? [])]
+      .reverse()
+      .find((message) => message.role === 'user');
+    const requestedScope = body.scope ?? previousUserTurn?.scope ?? 'material_ai';
+    const requestedIds =
+      body.materialIds !== undefined
+        ? body.materialIds
+        : requestedScope === 'general'
+          ? null
+          : previousUserTurn?.materialIds ?? null;
+    const materialIds =
+      requestedIds && requestedIds.length > 0
+        ? requestedIds.map((id) => assertSafeId(id, 'material id'))
+        : null;
+
+    // 'material' is the legacy name: ids decide whether it meant one selection
+    // or the whole library. The resolved name is what the UI and the stored
+    // transcript show, so a follow-up can always state its source.
+    const resolvedScope =
+      requestedScope === 'general'
+        ? 'general'
+        : requestedScope === 'material_ai'
+          ? 'material_ai'
+          : materialIds
+            ? 'selected'
+            : 'all';
+
     // The last thing the student asked, so a follow-up instruction such as
     // "answer it in English" can re-answer it instead of being searched.
-    const previousQuestion =
-      [...(session.messages ?? [])].reverse().find((message) => message.role === 'user')?.content ?? null;
+    const previousQuestion = previousUserTurn?.content ?? null;
 
     // The last few turns, so a follow-up ("aro bolo") continues the same topic
     // instead of being searched as a brand-new question.
@@ -71,19 +106,26 @@ export function chatRouter({ store, teacher, config }) {
       }))
       .filter((message) => message.content.trim().length > 0);
 
-    return { body, materialIds, session, previousQuestion, history };
+    return { body, materialIds, resolvedScope, session, previousQuestion, history };
   }
 
   /** Ask the teacher, then store the question and its answer as one turn. */
   async function answerTurn(req, turn, { onDelta = null, signal = null } = {}) {
-    const { body, materialIds, session, previousQuestion, history } = turn;
+    const { body, materialIds, resolvedScope, session, previousQuestion, history } = turn;
     const startedAt = Date.now();
     const result = await teacher.answer({
       learnerId: req.learnerId,
       question: body.question,
       mode: body.mode,
       length: body.length,
-      materialIds,
+      // A general-knowledge answer ignores the selected documents by design.
+      materialIds: resolvedScope === 'general' ? null : materialIds,
+      scope:
+        resolvedScope === 'general'
+          ? 'general'
+          : resolvedScope === 'material_ai'
+            ? 'material_ai'
+            : 'material',
       previousQuestion,
       history,
       onDelta,
@@ -95,15 +137,30 @@ export function chatRouter({ store, teacher, config }) {
       session.id,
       req.learnerId,
       [
-        { role: 'user', content: body.question, mode: body.mode, createdAt: now },
+        {
+          role: 'user',
+          content: body.question,
+          mode: body.mode,
+          scope: resolvedScope,
+          materialIds,
+          createdAt: now,
+        },
         {
           role: 'assistant',
           content: result.answer,
           mode: body.mode,
           length: body.length,
+          scope: resolvedScope,
+          materialIds,
           generationMode: result.generationMode,
           kind: result.kind,
+          // A generated practice set is stored with its answer so the review
+          // page survives a reload. Quiz mode keeps that answer hidden in the UI.
+          practice: result.practice ?? null,
           citations: result.citations,
+          // What the technical-term correction decided. Stored so the note stays
+          // visible after a reload, not only on the first response.
+          spelling: result.spelling ?? result.retrieval?.spelling ?? null,
           warnings: result.warnings,
           provenance: result.provenance,
           // Live web sources survive a page reload, so the student can always
@@ -122,7 +179,17 @@ export function chatRouter({ store, teacher, config }) {
       ms: Date.now() - startedAt,
     });
 
-    return { sessionId: session.id, question: body.question, ...result };
+    return {
+      sessionId: session.id,
+      question: body.question,
+      ...result,
+      spelling: result.spelling ?? result.retrieval?.spelling ?? null,
+      // The source the student chose, so the answer page can show it and repeat
+      // it on a follow-up. `kind` still says whether general knowledge was
+      // actually used for a material question.
+      scope: resolvedScope,
+      materialIds,
+    };
   }
 
   router.post('/', async (req, res) => {

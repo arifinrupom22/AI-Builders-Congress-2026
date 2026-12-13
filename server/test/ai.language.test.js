@@ -70,13 +70,13 @@ function requestedLanguage(messages) {
 
 test('an English question is answered in English', async () => {
   const { teacher, calls } = makeTeacher();
-  await teacher.answer({ learnerId: 'l1', question: 'What is photosynthesis?' });
+  await teacher.answer({ learnerId: 'l1', question: 'What is photosynthesis?', scope: 'general' });
   assert.equal(requestedLanguage(calls[0]), 'en');
 });
 
 test('a Bangla question is answered in Bangla', async () => {
   const { teacher, calls } = makeTeacher();
-  await teacher.answer({ learnerId: 'l1', question: banglaQuestion });
+  await teacher.answer({ learnerId: 'l1', question: banglaQuestion, scope: 'general' });
   assert.equal(requestedLanguage(calls[0]), 'bn');
 });
 
@@ -85,6 +85,7 @@ test('an English follow-up after a Bangla answer is answered in English', async 
   await teacher.answer({
     learnerId: 'l1',
     question: 'Why does it matter?',
+    scope: 'general',
     history: [
       { role: 'user', content: banglaQuestion },
       { role: 'assistant', content: banglaAnswer },
@@ -98,6 +99,7 @@ test('a Bangla follow-up after an English answer is answered in Bangla', async (
   await teacher.answer({
     learnerId: 'l1',
     question: 'আরো বলো',
+    scope: 'general',
     history: [
       { role: 'user', content: 'What is an algorithm?' },
       { role: 'assistant', content: 'An algorithm is a finite sequence of steps.' },
@@ -111,6 +113,7 @@ test('Banglish stays Bangla even in an English conversation', async () => {
   await teacher.answer({
     learnerId: 'l1',
     question: 'aro bolo',
+    scope: 'general',
     history: [
       { role: 'user', content: 'What is an algorithm?' },
       { role: 'assistant', content: 'An algorithm is a finite sequence of steps.' },
@@ -124,6 +127,7 @@ test('a wordless follow-up keeps the language of the turn it continues', async (
   await teacher.answer({
     learnerId: 'l1',
     question: 'more',
+    scope: 'general',
     history: [
       { role: 'user', content: banglaQuestion },
       { role: 'assistant', content: banglaAnswer },

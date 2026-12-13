@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createHarness, SAMPLE_TEXT } from './helpers/harness.js';
-import { selectSpread, buildLocalSummary } from '../src/summary/service.js';
+import { selectSpread, buildLocalSummary, dedupeSummaryPages } from '../src/summary/service.js';
 import { extractKeyTerms } from '../src/ai/keyterms.js';
 
 function fakePassages(count) {
@@ -121,6 +121,18 @@ test('buildLocalSummary cites only supplied passages and covers the requested de
   );
   assert.ok(overview.length > 10, 'an overview is actually produced');
   assert.match(brief.markdown, /No AI model was used/);
+});
+
+test('repeated content is not shown on two summary pages, but headings are kept', () => {
+  const shared = 'The controller compares the measured value with the target and corrects the error every cycle.';
+  const pages = dedupeSummaryPages([
+    { page: 1, total: 2, summary: `**Overview**\n${shared}`, citations: [] },
+    { page: 2, total: 2, summary: `**Overview**\n${shared}\nA new fact about feedback appears here.`, citations: [] },
+  ]);
+
+  assert.match(pages[1].summary, /\*\*Overview\*\*/, 'structure is preserved');
+  assert.equal(pages[1].summary.includes(shared), false, 'the repeated sentence is dropped');
+  assert.match(pages[1].summary, /feedback/);
 });
 
 test('summary: an empty library is refused with a reason the UI can show', async (t) => {

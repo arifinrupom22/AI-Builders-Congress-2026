@@ -270,6 +270,17 @@ const QUERY_ALIASES = new Map([
   ['definaton', 'definition'],
   ['sensores', 'sensors'],
   ['sensor', 'sensor'],
+  // Common English synonyms a student uses instead of the note's wording.
+  ['movement', 'motion'],
+  ['movements', 'motion'],
+  ['moment', 'torque'],
+  ['electrical', 'electric'],
+  ['regulator', 'controller'],
+  ['detector', 'sensor'],
+  ['operate', 'work'],
+  ['operates', 'work'],
+  ['functioning', 'work'],
+  ['principle', 'work'],
   ['normalization', 'normalisation'],
   ['organization', 'organisation'],
   ['analyze', 'analyse'],
@@ -278,6 +289,108 @@ const QUERY_ALIASES = new Map([
   ['optimize', 'optimise'],
   ['characterize', 'characterise'],
 ]);
+
+/**
+ * Common technical terms, Bangla script and Latin spelling.
+ *
+ * Bangla study notes often write a technical term in Bangla script
+ * ("অ্যাকচুয়েটর") while an English chapter uses the Latin word ("actuator").
+ * Without a bridge the two never match and a question the material answers is
+ * refused. This is not a transliteration engine - it is a small, inspectable
+ * list of terms that appear in engineering and science notes. A term that is
+ * not listed is simply not expanded, so nothing is invented.
+ */
+export const BILINGUAL_TERM_ALIASES = [
+  ['actuator', ['অ্যাকচুয়েটর', 'অ্যাকুয়েটর', 'একচুয়েটর']],
+  ['sensor', ['সেন্সর']],
+  ['servo', ['সার্ভো']],
+  ['servo motor', ['সার্ভো মোটর']],
+  ['lead screw', ['লিড স্ক্রু']],
+  ['motor', ['মোটর']],
+  ['microcontroller', ['মাইক্রোকন্ট্রোলার']],
+  ['microprocessor', ['মাইক্রোপ্রসেসর']],
+  ['robot', ['রোবট']],
+  ['robotics', ['রোবোটিক্স']],
+  ['torque', ['টর্ক']],
+  ['gear', ['গিয়ার']],
+  ['piston', ['পিস্টন']],
+  ['valve', ['ভালভ']],
+  ['hydraulic', ['হাইড্রোলিক']],
+  ['pneumatic', ['নিউমেটিক']],
+  ['conveyor', ['কনভেয়ার']],
+  ['battery', ['ব্যাটারি']],
+  ['circuit', ['সার্কিট']],
+  ['voltage', ['ভোল্টেজ']],
+  ['capacitor', ['ক্যাপাসিটর']],
+  ['transistor', ['ট্রানজিস্টর']],
+  ['diode', ['ডায়োড']],
+  ['turbine', ['টারবাইন']],
+  ['engine', ['ইঞ্জিন']],
+  ['machine', ['মেশিন']],
+  ['pressure', ['চাপ']],
+  ['temperature', ['তাপমাত্রা']],
+  ['velocity', ['বেগ']],
+  ['acceleration', ['ত্বরণ']],
+  ['friction', ['ঘর্ষণ']],
+  ['energy', ['শক্তি']],
+  ['force', ['বল']],
+  ['robot arm', ['রোবট আর্ম']],
+];
+
+/**
+ * Extra search terms across scripts for a query.
+ *
+ * Returns the other-script spelling of any listed term in the query. The
+ * retrieval service keeps only expansions the corpus actually contains, so an
+ * alias can never invent a match or widen the query into unknown vocabulary
+ * that would trip the refusal logic.
+ */
+export function bilingualQueryAliases(query) {
+  const text = normaliseForSearch(query);
+  const out = new Set();
+  // A multi-word alias such as "lead screw" must be added as separate index
+  // tokens, never as one phrase: the index stores single words.
+  const addForm = (form) => {
+    for (const token of contentTokens(form)) out.add(token);
+  };
+  for (const [latin, banglaForms] of BILINGUAL_TERM_ALIASES) {
+    const latinPresent = new RegExp(`\\b${latin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`, 'i').test(text);
+    if (latinPresent) {
+      for (const form of banglaForms) addForm(form);
+    }
+    for (const form of banglaForms) {
+      // A Bangla form takes suffixes ("অ্যাকচুয়েটরটি", "অ্যাকচুয়েটরের"), so a
+      // substring test is correct here.
+      if (text.includes(form)) addForm(latin);
+    }
+  }
+  return [...out];
+}
+
+/**
+ * Alias vocabulary present in a query, in both scripts.
+ *
+ * A Bangla technical term such as "অ্যাকচুয়েটর" is understood even when the
+ * corpus writes "actuator": the query is not using an unknown word, it is using
+ * the same word in another script. The retrieval gate treats these tokens as
+ * known so a correct cross-language question is not refused as unknown
+ * vocabulary.
+ */
+export function bilingualAliasVocabulary(query) {
+  const text = normaliseForSearch(query);
+  const out = new Set();
+  for (const [latin, banglaForms] of BILINGUAL_TERM_ALIASES) {
+    const latinPresent = new RegExp(`\\b${latin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`, 'i').test(text);
+    if (latinPresent) {
+      for (const token of contentTokens(latin)) out.add(stem(token));
+    }
+    for (const form of banglaForms) {
+      if (!text.includes(form)) continue;
+      for (const token of contentTokens(form)) out.add(stem(token));
+    }
+  }
+  return out;
+}
 
 /**
  * Extra search terms for a query. Callers decide whether to use them (the

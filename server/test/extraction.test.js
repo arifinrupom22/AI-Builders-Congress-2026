@@ -39,8 +39,12 @@ test('PDF: a scanned/image-only PDF warns instead of silently returning nothing'
   const buffer = makePdf(['']);
   const result = await extractText({ buffer, filename: 'scan.pdf', mimeType: 'application/pdf' });
   assert.equal(result.pages.length, 0);
-  assert.equal(result.warnings[0]?.code, 'no_extractable_text');
-  assert.match(result.warnings[0].message, /scanned or image-only/);
+  const codes = result.warnings.map((warning) => warning.code);
+  // A page with neither text nor an image is blank. A real scan has an image
+  // and is reported as scanned/image-only instead (see documents.intelligence).
+  assert.ok(codes.includes('blank_page'), `expected blank_page, got ${codes.join(',')}`);
+  assert.ok(codes.includes('no_extractable_text'));
+  assert.match(result.warnings.at(-1).message, /no selectable text|blank/i);
 });
 
 test('PDF: corrupt bytes are rejected with a clear code, not a crash', async () => {

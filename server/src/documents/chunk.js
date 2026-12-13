@@ -62,7 +62,11 @@ function detectHeading(text) {
   const heading = cleanHeadingLine(firstLine);
   if (!heading || heading.length > 90) return null;
   if (/[.!?\u0964]\s/.test(heading)) return null; // prose, not a heading
-  if (/[.!?:;,]$/.test(heading)) return null;
+  // A line that ENDS in a full stop is a sentence, not a heading. The Bangla
+  // danda (\u0964) belongs in this test: without it, a one-line Bangla paragraph
+  // was recorded as a heading, so citations and quiz concepts repeated the whole
+  // sentence instead of naming the section.
+  if (/[.!?:;,\u0964\u06D4]$/.test(heading)) return null;
   if (heading.split(/\s+/).length > 12) return null;
   return heading;
 }
@@ -133,6 +137,11 @@ export function chunkPages(pages, { materialId, documentName, options = {} }) {
         heading: detectHeading(clean),
         text: clean,
         charCount: clean.length,
+        // 'ocr' marks text that was read from an image, so the UI and the
+        // citation can say the original page is the authority. 'text' is the
+        // PDF/Office text layer.
+        source: page.source === 'ocr' ? 'ocr' : 'text',
+        ...(Number.isFinite(page.ocrConfidence) ? { ocrConfidence: page.ocrConfidence } : {}),
       });
     });
   }

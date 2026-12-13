@@ -95,7 +95,7 @@ test('validation: a scanned PDF is stored, listed and explained rather than sile
   const upload = await h.api.upload('scan.pdf', makePdf(['']), { mimeType: 'application/pdf' });
   assert.equal(upload.status, 422);
   assert.equal(upload.body.material.status, 'empty');
-  assert.match(upload.body.error.message, /scanned|image-only|no selectable text/i);
+  assert.match(upload.body.error.message, /scanned|image-only|no selectable text|blank/i);
 
   const list = await h.api.get('/api/materials');
   assert.equal(list.body.materials.length, 1, 'the failed upload is visible so the student can act on it');

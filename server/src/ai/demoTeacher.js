@@ -29,6 +29,11 @@ const LABELS = {
     provisional: 'Local extractive answer: selected and quoted directly from your own material. No AI model was used.',
     notEnough: 'Your material does not appear to cover this.',
     step: 'Step',
+    inOtherWords: 'In other words',
+    checkPrompt: (term) =>
+      `In your own words, what does the material say about **${term}**? Answer from memory, then compare with`,
+    noSentences: 'The passages retrieved for this question contain no complete sentences to quote.',
+    statesDirectly: 'The material states this directly on',
   },
   bn: {
     direct: 'সরাসরি উত্তর',
@@ -41,6 +46,11 @@ const LABELS = {
     provisional: 'স্থানীয় extractive উত্তর: আপনার উপকরণ থেকে সরাসরি নির্বাচিত ও উদ্ধৃত। কোনো AI মডেল ব্যবহার করা হয়নি।',
     notEnough: 'আপনার উপকরণে এই বিষয়টি নেই বলে মনে হচ্ছে।',
     step: 'ধাপ',
+    inOtherWords: 'অন্য কথায়',
+    checkPrompt: (term) =>
+      `নিজের ভাষায় বলুন, আপনার উপকরণ **${term}** সম্পর্কে কী বলে? প্রথমে মনে থেকে উত্তর দিন, তারপর মিলিয়ে দেখুন`,
+    noSentences: 'এই প্রশ্নের জন্য যে প্যাসেজগুলো পাওয়া গেছে, সেগুলোতে উদ্ধার করার মতো সম্পূর্ণ বাক্য নেই।',
+    statesDirectly: 'উপকরণে এটি সরাসরি বলা আছে',
   },
 };
 
@@ -153,7 +163,7 @@ export function buildDemoAnswer({ question, passages, mode, length, language }) 
       mode: 'demo',
       picked: [],
       skippedAsInstruction,
-      markdown: `**${L.direct}**\n${L.notEnough}\n\n**${L.material}**\nThe passages retrieved for this question contain no complete sentences to quote.\n\n**${L.general}**\n${L.nothingElse}\n\n_${L.provisional}_`,
+      markdown: `**${L.direct}**\n${L.notEnough}\n\n**${L.material}**\n${L.noSentences}\n\n**${L.general}**\n${L.nothingElse}\n\n_${L.provisional}_`,
     };
   }
 
@@ -178,17 +188,18 @@ export function buildDemoAnswer({ question, passages, mode, length, language }) 
     const supporting = top.slice(1, 3);
     body = supporting.length > 0
       ? supporting.map((s) => `${s.text} ${cite(s)}`).join(' ')
-      : `The material states this directly on ${direct.passage.documentName} page ${direct.passage.pageNumber}. ${cite(direct)}`;
+      : `${L.statesDirectly} ${direct.passage.documentName} ${L.step === 'ধাপ' ? 'পৃষ্ঠা' : 'page'} ${direct.passage.pageNumber}. ${cite(direct)}`;
   } else {
     // simple: lead with the most relevant sentence, then support it.
     body = [direct.text + ' ' + cite(direct)].concat(
-      top.slice(1).map((s) => `In other words: ${s.text} ${cite(s)}`),
+      top.slice(1).map((s) => `${L.inOtherWords}: ${s.text} ${cite(s)}`),
     ).join('\n\n');
   }
 
   const term = keyTerm(top, queryTokens);
   const answerSentence = top[1] ?? top[0];
-  const check = `**${L.check}**\nIn your own words, what does the material say about **${term}**? Answer from memory, then compare with ${answerSentence.passage.documentName} page ${answerSentence.passage.pageNumber}. ${cite(answerSentence)}`;
+  const pageWord = L.step === 'ধাপ' ? 'পৃষ্ঠা' : 'page';
+  const check = `**${L.check}**\n${L.checkPrompt(term)} ${answerSentence.passage.documentName} ${pageWord} ${answerSentence.passage.pageNumber}. ${cite(answerSentence)}`;
 
   const markdown = [
     `**${L.direct}**`,
@@ -209,33 +220,36 @@ export function buildDemoAnswer({ question, passages, mode, length, language }) 
 }
 
 /** Honest message for a question the uploaded material genuinely does not cover. */
-export function buildInsufficientAnswer({ language, queryTerms = [], unknownTerms = [], availableTopics = [], reason = null }) {
+export function buildInsufficientAnswer({ language, availableTopics = [] }) {
   const L = LABELS[language] ?? LABELS.en;
-  const termList = queryTerms.slice(0, 8).join(', ');
-  // Naming the words the material has never seen is what turns a refusal into
-  // something the student can act on.
-  const unknownList = unknownTerms.slice(0, 8).join(', ');
   const topics = availableTopics.slice(0, 6);
+  const bn = language === 'bn';
 
+  // Never show the learner raw search tokens or BM25 diagnostics. Wording such
+  // as "your material never uses these words: amk, deu" reads like a debug log
+  // and blames the student for the tutor's own instruction handling. The useful
+  // parts are what was found and what to do next; the terms stay in the server
+  // log.
   const lines = [
     `**${L.direct}**`,
-    language === 'bn'
-      ? 'আপনার আপলোড করা উপকরণে এই প্রশ্নের উত্তর নেই।'
-      : 'Your uploaded material does not cover this question.',
+    bn
+      ? 'এই নোটে প্রশ্নটির সরাসরি উত্তর পাইনি।'
+      : 'I could not find a direct answer to this in your notes.',
     '',
     `**${L.material}**`,
-    queryTerms.length > 0
-      ? `I searched your material for: ${termList}. None of the retrieved passages contained enough of these terms to answer reliably, and I will not guess.`
-      : 'No passage in your material matched this question closely enough to answer reliably.',
-    reason === 'too_many_unknown_terms' && unknownList
-      ? `\nYour material never uses these words: ${unknownList}. That is why the question looks like it is about a different subject.`
-      : '',
+    bn
+      ? 'আপনার উপকরণের যে অংশগুলি পাওয়া গেছে, সেগুলি এই প্রশ্নটি নির্ভরযোগ্যভাবে সমর্থন করে না। তাই আমি অনুমান করছি না।'
+      : 'The parts of your material I could find do not reliably support an answer to this question, so I will not guess.',
     topics.length > 0
-      ? `\nYour material does appear to cover:\n${topics.map((t) => `- ${t}`).join('\n')}`
+      ? bn
+        ? `\nআপনার উপকরণে যে বিষয়গুলো আছে:\n${topics.map((t) => `- ${t}`).join('\n')}`
+        : `\nYour material does appear to cover:\n${topics.map((t) => `- ${t}`).join('\n')}`
       : '',
     '',
     `**${L.general}**`,
-    'Add the relevant chapter, lecture slides or notes to your library and ask again, or rephrase the question using wording that appears in your documents.',
+    bn
+      ? 'সাধারণ জ্ঞান থেকে ব্যাখ্যা চাইলে “সাধারণ ব্যাখ্যা” নির্বাচন করুন, অথবা উপকরণ থেকে একটি বিষয় বেছে নাও।'
+      : 'Choose "General explanation" to get an explanation from general knowledge, or pick a topic that is in your material.',
     '',
     `_${L.provisional}_`,
   ];

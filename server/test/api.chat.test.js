@@ -88,15 +88,16 @@ test('ask: an unsupported question falls back honestly instead of inventing an a
   assert.equal(res.status, 200);
   assert.equal(res.body.kind, 'insufficient_material');
   assert.equal(res.body.citations.length, 0);
-  assert.match(res.body.answer, /does not cover this question/i);
+  assert.match(res.body.answer, /could not find a direct answer/i);
   assert.match(res.body.provenance, /refused to answer rather than guess/);
 
-  // The refusal must say WHICH words the material has never seen, so it is
-  // actionable rather than a dead end.
+  // The diagnostics stay on the server. A learner reads a short, helpful
+  // message, not a BM25 token dump that blames their question.
   assert.equal(res.body.retrieval.reason, 'too_many_unknown_terms');
   assert.ok(res.body.retrieval.unknownTerms.includes('pgbouncer'));
-  assert.match(res.body.answer, /never uses these words/i);
-  assert.match(res.body.answer, /pgbouncer/);
+  assert.doesNotMatch(res.body.answer, /never uses these words/i);
+  assert.doesNotMatch(res.body.answer, /pgbouncer/i);
+  assert.match(res.body.answer, /General explanation/i);
 });
 
 test('ask: a topic the notes do cover is answered even when the wording differs', async (t) => {

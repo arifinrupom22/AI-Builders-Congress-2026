@@ -27,6 +27,7 @@ import { splitSentences, detectLanguage } from '../ai/extractive-utils.js';
 import { buildQuizMessages } from '../ai/prompts.js';
 import { screenPassage } from '../ai/grounding.js';
 import { parseModelJson } from '../ai/modelJson.js';
+import { GENERAL_TOPIC, topicLabelFor } from './topics.js';
 
 const MIN_OPTIONS = 4;
 
@@ -204,7 +205,7 @@ const QUESTION_TEMPLATES = {
     (term, doc) => `Which option best defines ${term} as it is used in "${doc}"?`,
   ],
   bn: [
-    (term, doc) => `"${doc}" অনুযায়ী ${term} বলতে কীবোঝায়?`,
+    (term, doc) => `"${doc}" অনুযায়ী ${term} বলতে কী বোঝায়?`,
     (term, doc) => `"${doc}" ফাইলে ${term} কী?`,
     (term, doc) => `"${doc}"-এ ব্যবহৃত অর্থ অনুযায়ী ${term}-এর সবচেয়ে উপযুক্ত সংজ্ঞা কোনটি?`,
   ],
@@ -257,11 +258,14 @@ function buildDefinitionQuestion({ candidate, pool, index, rng, language = 'en' 
         ].join(' ');
 
   return {
+    type: 'mcq',
     prompt: template(candidate.term, candidate.documentName),
     options: options.map((o) => o.text),
     answerIndex: options.findIndex((o) => o.correct),
     explanation,
-    topic: candidate.heading || candidate.documentName,
+    // The concept comes from the material's own heading. A document name is not
+    // a concept: it says nothing about what the question tests.
+    topic: topicLabelFor(candidate.heading),
     source: {
       materialId: candidate.materialId,
       documentName: candidate.documentName,
@@ -304,6 +308,7 @@ function buildSentenceQuestion({ passage, pool, index, rng, language = 'en' }) {
   );
 
   return {
+    type: 'mcq',
     prompt:
       language === 'bn'
         ? `"${passage.documentName}" নামক উপকরণে নিচের কোন বাক্যটি সত্যিই আছে?`
@@ -314,12 +319,99 @@ function buildSentenceQuestion({ passage, pool, index, rng, language = 'en' }) {
       language === 'bn'
         ? `সঠিক বিকল্পটি "${passage.documentName}"-এর ${passage.pageNumber} নম্বর পৃষ্ঠায় পাওয়া যায়। বাকি বাক্যগুলো আপনার লাইব্রেরির অন্য নথি থেকে নেওয়া, তাই সেগুলো অন্য জায়গায় সত্য হলেও এই নথিতে নেই।`
         : `The correct option appears on page ${passage.pageNumber} of "${passage.documentName}". The other statements are real sentences from other documents in your library, so they are true elsewhere but not here.`,
-    topic: passage.heading || passage.documentName,
+    topic: topicLabelFor(passage.heading),
     source: {
       materialId: passage.materialId,
       documentName: passage.documentName,
       pageNumber: passage.pageNumber,
       passageId: passage.passageId ?? passage.id,
+    },
+    generationMode: 'demo',
+  };
+}
+
+/** A true/false question about whether a real sentence appears in a document. */
+function buildTrueFalseQuestion({ passage, pool, index, rng, language = 'en' }) {
+  const sentences = splitSentences(passage.text)
+    .map((s) => s.replace(/\s+/g, ' ').trim())
+    .filter((s) => s.length >= 50 && s.length <= 300);
+  if (sentences.length === 0) return null;
+  const target = sentences[index % sentences.length];
+  const targetText = pool
+    .filter((p) => p.documentName === passage.documentName)
+    .map((p) => p.text)
+    .join(' ')
+    .replace(/\s+/g, ' ');
+  const foreign = pool
+    .filter((p) => p.documentName !== passage.documentName)
+    .flatMap((p) =>
+      splitSentences(p.text)
+        .map((text) => ({ text: text.replace(/\s+/g, ' ').trim(), passage: p }))
+        .filter((entry) => entry.text.length >= 50 && entry.text.length <= 300),
+    )
+    .filter((entry) => entry.text !== target && !targetText.includes(entry.text));
+
+  // Half true, half false when a genuine foreign sentence exists. A false
+  // statement is always a real sentence from another document, and we check it
+  // does not occur in this document, so the answer is verifiable.
+  const makeFalse = foreign.length > 0 && rng() < 0.5;
+  const statement = makeFalse ? foreign[0].text : target;
+  const sourcePassage = makeFalse ? foreign[0].passage : passage;
+  const labels = language === 'bn' ? ['সত্য', 'মিথ্যা'] : ['True', 'False'];
+
+  return {
+    type: 'true_false',
+    prompt:
+      language === 'bn'
+        ? `সত্য না মিথ্যা — এই বাক্যটি কি "${passage.documentName}" নথিতে আছে? "${clip(statement, 260)}"`
+        : `True or false — does this statement appear in "${passage.documentName}"? "${clip(statement, 260)}"`,
+    options: labels,
+    answerIndex: makeFalse ? 1 : 0,
+    explanation: makeFalse
+      ? language === 'bn'
+        ? `এই বাক্যটি "${sourcePassage.documentName}"-এর ${sourcePassage.pageNumber} নম্বর পৃষ্ঠা থেকে নেওয়া, তাই এটি "${passage.documentName}" নথিতে নেই।`
+        : `That sentence is quoted from page ${sourcePassage.pageNumber} of "${sourcePassage.documentName}", so it is not in "${passage.documentName}".`
+      : language === 'bn'
+        ? `বাক্যটি "${passage.documentName}"-এর ${passage.pageNumber} নম্বর পৃষ্ঠায় পাওয়া যায়।`
+        : `The sentence appears on page ${passage.pageNumber} of "${passage.documentName}".`,
+    topic: topicLabelFor(passage.heading),
+    source: {
+      materialId: sourcePassage.materialId,
+      documentName: sourcePassage.documentName,
+      pageNumber: sourcePassage.pageNumber,
+      passageId: sourcePassage.passageId ?? sourcePassage.id,
+    },
+    generationMode: 'demo',
+  };
+}
+
+/** A short-answer question whose answer is a term defined in the material. */
+function buildShortAnswerQuestion({ candidate, language = 'en' }) {
+  return {
+    type: 'short_answer',
+    prompt:
+      language === 'bn'
+        ? `"${candidate.documentName}"-এর ${candidate.pageNumber} নম্বর পৃষ্ঠায় কোন শব্দটি এভাবে সংজ্ঞায়িত হয়েছে? "${clip(
+            candidate.definition,
+            220,
+          )}"`
+        : `Which term is defined this way on page ${candidate.pageNumber} of "${candidate.documentName}"? "${clip(
+            candidate.definition,
+            220,
+          )}"`,
+    options: [],
+    answerIndex: null,
+    acceptedAnswers: [candidate.term],
+    explanation:
+      language === 'bn'
+        ? `সঠিক উত্তর: "${candidate.term}"। আপনার উপকরণে বলা হয়েছে: "${clip(candidate.definition, 200)}"`
+        : `The term is "${candidate.term}". Your material states: "${clip(candidate.definition, 200)}"`,
+    topic: topicLabelFor(candidate.heading),
+    source: {
+      materialId: candidate.materialId,
+      documentName: candidate.documentName,
+      pageNumber: candidate.pageNumber,
+      passageId: candidate.passageId,
     },
     generationMode: 'demo',
   };
@@ -340,10 +432,19 @@ function buildSentenceQuestion({ passage, pool, index, rng, language = 'en' }) {
  */
 export const QUIZ_STYLES = ['recall', 'mixed'];
 
-export function buildDeterministicQuiz({ passages, questionCount, seedText, language = 'en', style = 'mixed' }) {
+export const QUIZ_DIFFICULTIES = ['foundation', 'standard', 'challenge'];
+
+export function buildDeterministicQuiz({
+  passages,
+  questionCount,
+  seedText,
+  language = 'en',
+  style = 'mixed',
+  difficulty = 'standard',
+}) {
   const rng = mulberry32(seedFrom(seedText));
   const definitions = extractDefinitions(passages);
-  const questions = [];
+  let questions = [];
 
   // Only definitions whose sentence is not itself injection-like.
   const safeDefinitions = definitions.filter((d) => !screenPassage(d.definition).suspicious);
@@ -400,8 +501,41 @@ export function buildDeterministicQuiz({ passages, questionCount, seedText, lang
     }
   }
 
+  // Challenge sets mix all three supported formats. Standard and foundation
+  // stay four-option MCQs, so existing practice behaviour is unchanged unless
+  // the learner has earned (or explicitly asked for) the harder format.
+  if (difficulty === 'challenge' && questions.length >= 3) {
+    const usable = passages.filter((p) => !screenPassage(p.text).suspicious);
+    const trueFalse = [];
+    const shortAnswer = [];
+    for (let i = 0; i < usable.length; i += 1) {
+      const tf = buildTrueFalseQuestion({ passage: usable[i], pool: passages, index: i, rng, language });
+      if (tf) trueFalse.push(tf);
+    }
+    for (const candidate of safeDefinitions) {
+      shortAnswer.push(buildShortAnswerQuestion({ candidate, language }));
+    }
+    const sequence = [];
+    let mcqIndex = 0;
+    let tfIndex = 0;
+    let shortIndex = 0;
+    for (let i = 0; i < questionCount; i += 1) {
+      const wanted = i % 3 === 1 ? 'true_false' : i % 3 === 2 ? 'short_answer' : 'mcq';
+      if (wanted === 'true_false' && tfIndex < trueFalse.length) sequence.push(trueFalse[tfIndex++]);
+      else if (wanted === 'short_answer' && shortIndex < shortAnswer.length) sequence.push(shortAnswer[shortIndex++]);
+      else if (mcqIndex < questions.length) sequence.push(questions[mcqIndex++]);
+      else if (tfIndex < trueFalse.length) sequence.push(trueFalse[tfIndex++]);
+      else if (shortIndex < shortAnswer.length) sequence.push(shortAnswer[shortIndex++]);
+      else break;
+    }
+    // Do not silently drop questions in favour of a shorter set; only use the
+    // reordered set when it still reaches the requested count.
+    if (sequence.length >= questionCount) questions = sequence.slice(0, questionCount);
+  }
+
   questions.forEach((q, i) => {
     q.id = `q${i + 1}`;
+    q.type = q.type ?? 'mcq';
   });
 
   if (questions.length === 0) {
@@ -487,7 +621,7 @@ export function confidenceContext(level) {
   };
 }
 
-export function createQuizService({ retrieval, provider, config, logger, store }) {
+export function createQuizService({ retrieval, provider, config, logger, store, dnaService = null }) {
   const providerInfo = provider ? { id: provider.id, label: provider.label, model: provider.model } : null;
 
   /** Choose the passages a quiz will draw from. */
@@ -518,10 +652,59 @@ export function createQuizService({ retrieval, provider, config, logger, store }
     questionCount,
     language = null,
     style = 'mixed',
+    difficulty = 'auto',
     timeLimitSeconds = null,
   }) {
-    const resolvedStyle = QUIZ_STYLES.includes(style) ? style : 'mixed';
+    let resolvedStyle = QUIZ_STYLES.includes(style) ? style : 'mixed';
     const count = Math.max(1, Math.min(questionCount ?? 5, config.limits.maxQuizQuestions));
+
+    // Adaptive difficulty: `auto` reads only this learner's recorded attempts
+    // for the selected topic, with the all-topic record as the fallback. Thin
+    // evidence starts at foundation rather than guessing a high level.
+    let resolvedDifficulty = QUIZ_DIFFICULTIES.includes(difficulty) ? difficulty : 'standard';
+    let difficultyReason = null;
+    if (!QUIZ_DIFFICULTIES.includes(difficulty) && dnaService) {
+      try {
+        const dna = await dnaService.profile(learnerId);
+        const matching = topic
+          ? (dna.concepts ?? []).filter((concept) =>
+              concept.concept.toLowerCase().includes(topic.trim().toLowerCase()),
+            )
+          : [];
+        const evidence =
+          matching.length > 0
+            ? matching.reduce(
+                (sum, concept) => ({
+                  answered: sum.answered + concept.quiz.answered,
+                  correct: sum.correct + concept.quiz.correct,
+                  quizzes: sum.quizzes + concept.quiz.quizzes,
+                }),
+                { answered: 0, correct: 0, quizzes: 0 },
+              )
+            : {
+                answered: dna.totals?.questionsAnswered ?? 0,
+                correct: dna.totals?.questionsCorrect ?? 0,
+                quizzes: dna.totals?.quizzesAttempted ?? 0,
+              };
+        const accuracy = evidence.answered > 0 ? Math.round((evidence.correct / evidence.answered) * 100) : null;
+        const scope = matching.length > 0 && topic ? `"${topic}"` : 'your practice so far';
+        if (evidence.answered < 2) {
+          resolvedDifficulty = 'foundation';
+          difficultyReason = `No quiz evidence for ${scope} yet, so this starts at foundation. Answer a few questions and the next set can adapt.`;
+        } else if (accuracy < 60) {
+          resolvedDifficulty = 'foundation';
+          difficultyReason = `Auto: ${evidence.correct} of ${evidence.answered} correct (${accuracy}%) for ${scope} — foundation, with recall questions first.`;
+        } else if (evidence.answered >= 6 && accuracy >= 85 && evidence.quizzes >= 2) {
+          resolvedDifficulty = 'challenge';
+          difficultyReason = `Auto: ${evidence.correct} of ${evidence.answered} correct (${accuracy}%) across ${evidence.quizzes} quizzes for ${scope} — challenge, including true/false and short answer.`;
+        } else {
+          resolvedDifficulty = 'standard';
+          difficultyReason = `Auto: ${evidence.correct} of ${evidence.answered} correct (${accuracy}%) for ${scope} — standard multiple choice.`;
+        }
+      } catch {
+        resolvedDifficulty = 'foundation';
+      }
+    }
     const passages = await selectPassages({ learnerId, materialIds, topic });
 
     if (passages.length === 0) {
@@ -545,7 +728,9 @@ export function createQuizService({ retrieval, provider, config, logger, store }
     let fallback = null;
     const warnings = [];
 
-    if (provider && resolvedStyle === 'mixed') {
+    // Challenge sets are built locally so the three requested formats are
+    // guaranteed; the model path only writes four-option questions.
+    if (provider && resolvedStyle === 'mixed' && resolvedDifficulty !== 'challenge') {
       try {
         // Keep the prompt bounded: multi-question quizzes need breadth, not depth.
         const contextPassages = passages.slice(0, 14).map((p, i) => ({
@@ -587,7 +772,7 @@ export function createQuizService({ retrieval, provider, config, logger, store }
               options: raw.options,
               answerIndex: raw.answerIndex,
               explanation: raw.explanation,
-              topic: source.heading || source.documentName,
+              topic: topicLabelFor(source.heading),
               source: {
                 materialId: source.materialId ?? null,
                 documentName: source.documentName,
@@ -636,6 +821,7 @@ export function createQuizService({ retrieval, provider, config, logger, store }
         seedText: `${quizId}:topup`,
         language: lang,
         style: resolvedStyle,
+        difficulty: resolvedDifficulty,
       });
       const seenPrompts = new Set(questions.map((q) => q.prompt.toLowerCase()));
       let added = 0;
@@ -661,6 +847,7 @@ export function createQuizService({ retrieval, provider, config, logger, store }
         seedText: quizId,
         language: lang,
         style: resolvedStyle,
+        difficulty: resolvedDifficulty,
       });
       questions = local.questions;
       generationMode = 'demo';
@@ -685,7 +872,13 @@ export function createQuizService({ retrieval, provider, config, logger, store }
     const quiz = {
       id: quizId,
       learnerId,
-      title: topic ? `Practice: ${topic}` : `Practice quiz (${questions.length} questions)`,
+      title: topic
+        ? lang === 'bn'
+          ? `অনুশীলন: ${topic}`
+          : `Practice: ${topic}`
+        : lang === 'bn'
+          ? `অনুশীলন কুইজ (${questions.length}টি প্রশ্ন)`
+          : `Practice quiz (${questions.length} questions)`,
       topic: topic || null,
       materialIds: materialIds ?? [...new Set(passages.map((p) => p.materialId))],
       questions,
@@ -693,6 +886,8 @@ export function createQuizService({ retrieval, provider, config, logger, store }
       provider: providerInfo,
       language: lang,
       style: resolvedStyle,
+      difficulty: resolvedDifficulty,
+      difficultyReason,
       // Optional study timer (seconds). Stored so a reopened quiz keeps the same
       // limit. It is a self-study aid, not proctoring: the server never refuses
       // a late submission, and the UI states how much of the limit was used.
@@ -765,7 +960,7 @@ export function createQuizService({ retrieval, provider, config, logger, store }
       };
     }
 
-    const concept = question.topic || question.source?.documentName || 'General';
+    const concept = topicLabelFor(question.topic);
 
     // --- evidence on this concept, across the learner's real attempts -------
     let answersOnConcept = 0;

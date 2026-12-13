@@ -1,0 +1,45 @@
+{
+  "name": "LearnSphere AI",
+  "short_name": "LearnSphere",
+  "description": "Study from your own material with cited answers, practice and a personal plan.",
+  "start_url": "/#/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "lang": "en",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "AI Teacher",
+      "short_name": "Teacher",
+      "url": "/#/chat"
+    },
+    {
+      "name": "Study plan",
+      "short_name": "Plan",
+      "url": "/#/plan"
+    }
+  ]
+}

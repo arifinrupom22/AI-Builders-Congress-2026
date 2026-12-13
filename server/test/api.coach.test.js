@@ -10,6 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHarness } from './helpers/harness.js';
+import { GENERAL_TOPIC } from '../src/quiz/topics.js';
 
 const DATABASES = `A relational database is a collection of data organised as tables with rows and columns and related by keys.
 
@@ -95,10 +96,12 @@ test('coach: weak recorded accuracy moves the learner to basic recall, with the 
   assert.equal(plan.mode, 'adaptive');
   assert.equal(plan.hasEnoughData, true);
   assert.equal(plan.recommendation.baseline, false);
-  assert.equal(plan.recommendation.topic, 'databases.txt');
+  // The concept is the material's own heading, or the general label when the
+  // document has none. The file name is never a concept.
+  assert.equal(plan.recommendation.topic, GENERAL_TOPIC);
   assert.equal(plan.recommendation.style, 'recall');
   assert.equal(plan.recommendation.styleLabel, 'Basic recall');
-  assert.match(plan.recommendation.href, /topic=databases\.txt/);
+  assert.match(plan.recommendation.href, /topic=General[+%20]concepts/);
   assert.match(plan.recommendation.href, /style=recall/);
   // The drill is scoped to the document the concept was recorded from, so the
   // suggestion cannot drift into another upload — and the id must be the

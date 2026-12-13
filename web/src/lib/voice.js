@@ -23,6 +23,7 @@ const MIC_ACCESS_TIMEOUT_MS = 20000;
 
 /** Bumped by every spoken answer and every Stop, so a late start stays silent. */
 let speechSession = 0;
+let speechPaused = false;
 
 /** The recognition constructor, or null where the browser has none. */
 export function getSpeechRecognition() {
@@ -127,6 +128,31 @@ export function speechLanguageFor(text) {
   if (letters.length === 0) return 'en-US';
   const bangla = letters.filter((char) => /[\u0980-\u09FF]/.test(char)).length;
   return bangla / letters.length >= 0.2 ? 'bn-BD' : 'en-US';
+}
+
+// SpeechRecognition accepts one locale per recording. In Auto mode, recognize
+// a typed romanised-Bangla draft as Bengali so it does not choose en-US merely
+// because the draft uses Latin letters.
+const ROMANISED_BANGLA_HINTS = new Set([
+  'ami', 'amra', 'apni', 'tumi', 'ki', 'kii', 'kivabe', 'kibhabe', 'vabe', 'bhabe', 'keno', 'kano',
+  'kemon', 'kotha', 'kothay', 'koto', 'mane', 'bolo', 'bolun', 'dao', 'din', 'koro', 'korbo', 'kore',
+  'ache', 'achhe', 'hoy', 'hobe', 'holo', 'theke', 'jonno', 'sathe', 'nei', 'nai', 'bujhao', 'bujhte',
+  'likho', 'lagbe', 'dekhao', 'ekhon', 'ajke',
+]);
+const BANGLISH_QUESTION_HINTS = new Set([
+  'ki', 'kii', 'kivabe', 'kibhabe', 'keno', 'kano', 'kemon', 'kotha', 'kothay', 'koto', 'bujhao', 'bujhte', 'bolo', 'bolun',
+]);
+
+export function looksLikeBanglish(text) {
+  const words = String(text ?? '').toLowerCase().match(/[a-z]+/g) ?? [];
+  if (words.length === 0) return false;
+  const hits = words.filter((word) => ROMANISED_BANGLA_HINTS.has(word));
+  return words.some((word) => BANGLISH_QUESTION_HINTS.has(word)) || (hits.length >= 2 && hits.length / words.length >= 0.2);
+}
+
+/** Language hint for a transcript; romanised Bangla is still a Bangla question. */
+export function transcriptSpeechLanguage(text) {
+  return speechLanguageFor(text) === 'bn-BD' || looksLikeBanglish(text) ? 'bn-BD' : 'en-US';
 }
 
 /**
@@ -297,7 +323,7 @@ export function preferredSpeechLanguage({ chosen, draft, lastAnswer, appLanguage
 
   // Typed words are the strongest signal: the student is already writing in
   // that language and is about to speak in it.
-  if (draftText.length >= 2) return isBangla(draftText) ? 'bn-BD' : 'en-US';
+  if (draftText.length >= 2) return isBangla(draftText) || looksLikeBanglish(draftText) ? 'bn-BD' : 'en-US';
   const answer = String(lastAnswer ?? '').trim();
   if (answer.length >= 2) return isBangla(answer) ? 'bn-BD' : 'en-US';
   if (options.includes(chosen)) return chosen;
@@ -308,8 +334,8 @@ export function preferredSpeechLanguage({ chosen, draft, lastAnswer, appLanguage
  * Start dictation.
  *
  * Returns the recognizer so the caller can stop it, or null when the browser
- * cannot listen. `onEnd` always fires, with whatever was heard - that is what
- * lets the composer send a spoken question without a second tap.
+ * cannot listen. `onEnd` always fires with whatever was heard so the composer
+ * can show a transcript for the learner to review before sending it.
  */
 export function startDictation({ language = 'en-US', onInterim, onFinal, onError, onEnd } = {}) {
   const Recognition = getSpeechRecognition();
@@ -496,6 +522,7 @@ export function speakText(
 export function stopSpeaking() {
   // Ending the session first stops a waiting poll from starting the next chunk.
   speechSession += 1;
+  speechPaused = false;
   if (!speechSynthesisSupported()) return;
   try {
     window.speechSynthesis.cancel();
@@ -504,4 +531,36 @@ export function stopSpeaking() {
   }
 }
 
-export default { preferredSpeechLanguage, requestMicrophoneAccess, startDictation, speakText, stopSpeaking };
+/** Pause the current read-aloud. Returns false if nothing is playing. */
+export function pauseSpeaking() {
+  if (!speechSynthesisSupported() || !window.speechSynthesis.speaking) return false;
+  try {
+    window.speechSynthesis.pause();
+    speechPaused = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Resume a paused read-aloud. Returns false if it was not paused. */
+export function resumeSpeaking() {
+  if (!speechSynthesisSupported() || !speechPaused) return false;
+  try {
+    window.speechSynthesis.resume();
+    speechPaused = false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export default {
+  preferredSpeechLanguage,
+  requestMicrophoneAccess,
+  startDictation,
+  speakText,
+  stopSpeaking,
+  pauseSpeaking,
+  resumeSpeaking,
+};

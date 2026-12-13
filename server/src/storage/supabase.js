@@ -142,6 +142,18 @@ export function createSupabaseClient({ url, serviceRoleKey, fetchImpl = globalTh
     }).catch(() => {});
   }
 
+  /** Names directly under `prefix` (one folder level), for bulk cleanup. */
+  async function listObjects(prefix) {
+    const response = await fetchImpl(`${baseUrl}/storage/v1/object/list/${storageBucket}`, {
+      method: 'POST',
+      headers: headers({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ prefix, limit: 1000, offset: 0, sortBy: { column: 'name', order: 'asc' } }),
+    });
+    if (!response.ok) return [];
+    const items = await response.json().catch(() => []);
+    return Array.isArray(items) ? items.map((item) => item?.name).filter(Boolean) : [];
+  }
+
   return {
     configured,
     baseUrl,
@@ -153,6 +165,7 @@ export function createSupabaseClient({ url, serviceRoleKey, fetchImpl = globalTh
     uploadObject,
     downloadObject,
     removeObject,
+    listObjects,
   };
 }
 
@@ -288,12 +301,30 @@ export function createSupabaseCollection({ client, collection, scope = null, log
  */
 export function createSupabaseBlobs({ client }) {
   const objectPath = (materialId, ext) => `${materialId}${String(ext || '.bin').toLowerCase()}`;
+  const figureExt = (mimeType) => (mimeType === 'image/jpeg' ? '.jpg' : '.png');
+  const figureFolder = (materialId) => `${materialId}/figures`;
+  const figurePath = (materialId, figureId, mimeType) => `${figureFolder(materialId)}/${figureId}${figureExt(mimeType)}`;
 
   return {
     async savePassages(materialId, passages) {
       await client.deleteRows('material_passages', { material_id: materialId });
       const rows = (passages ?? []).map((passage, position) => ({ material_id: materialId, position, data: passage }));
       // Chunked so a large document cannot exceed a single request body limit.
+      for (let i = 0; i < rows.length; i += 200) {
+        await client.upsertRows('material_passages', rows.slice(i, i + 200), 'material_id,position');
+      }
+    },
+    /**
+     * Upsert only the rows that gained a vector. Unlike savePassages this does
+     * not delete the set first, so a backfill cannot open an empty window or
+     * lose text if the request fails halfway.
+     */
+    async savePassageVectors(materialId, entries) {
+      const rows = (entries ?? []).map((entry) => ({
+        material_id: materialId,
+        position: entry.position,
+        data: entry.passage,
+      }));
       for (let i = 0; i < rows.length; i += 200) {
         await client.upsertRows('material_passages', rows.slice(i, i + 200), 'material_id,position');
       }
@@ -321,6 +352,26 @@ export function createSupabaseBlobs({ client }) {
     },
     async deleteRaw(materialId, ext) {
       await client.removeObject(objectPath(materialId, ext));
+    },
+    // Figure crops: durable object storage, never the local disk.
+    async saveFigure(materialId, figureId, buffer, mimeType) {
+      const path = figurePath(materialId, figureId, mimeType);
+      await client.uploadObject(path, buffer, mimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png');
+      return path;
+    },
+    async readFigure(materialId, figureId, mimeType) {
+      return client.downloadObject(figurePath(materialId, figureId, mimeType));
+    },
+    async deleteFigure(materialId, figureId) {
+      for (const ext of ['.png', '.jpg']) {
+        await client.removeObject(`${figureFolder(materialId)}/${figureId}${ext}`);
+      }
+    },
+    async deleteFiguresForMaterial(materialId) {
+      const names = await client.listObjects(figureFolder(materialId));
+      for (const name of names) {
+        await client.removeObject(`${figureFolder(materialId)}/${name}`);
+      }
     },
   };
 }

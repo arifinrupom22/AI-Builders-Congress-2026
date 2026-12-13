@@ -65,6 +65,7 @@ export const CSRF_HEADER = 'x-csrf-token';
 /** Paths that stay reachable without an account (health probe, config, auth). */
 export const PUBLIC_API_PATHS = new Set([
   '/api/health',
+  '/api/ready',
   '/api/config',
   '/api/auth/register',
   '/api/auth/login',

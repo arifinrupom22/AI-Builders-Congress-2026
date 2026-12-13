@@ -53,6 +53,7 @@ export function summaryRouter({ summaryService }) {
 
     return res.json({
       summary: result.summary,
+      pages: result.pages,
       generationMode: result.generationMode,
       provider: result.provider,
       fallback: result.fallback,

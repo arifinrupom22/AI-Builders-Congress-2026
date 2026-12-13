@@ -28,10 +28,10 @@ import {
 import { formatNumber, formatPercent, formatRelative, pluralise } from '../lib/format.js';
 
 const GRADES = [
-  ['again', 'Again'],
-  ['hard', 'Hard'],
-  ['good', 'Good'],
-  ['easy', 'Easy'],
+  ['again', 'Again', 'আবার'],
+  ['hard', 'Hard', 'কঠিন'],
+  ['good', 'Good', 'ভালো'],
+  ['easy', 'Easy', 'সহজ'],
 ];
 
 /** The server's own phrase, so thin evidence reads the same across the app. */
@@ -59,6 +59,8 @@ function EvidenceMarks({ quizAnswers, ratings, cap = 24 }) {
 }
 
 function ConceptCard({ concept }) {
+  const { language } = useApp();
+  const bn = language === 'bn';
   const { quiz, flashcards, morePractice } = concept;
   const accuracy = quiz.accuracy;
   // Only "suggested" gets a warning tone; a concept with no practice signal is
@@ -67,10 +69,16 @@ function ConceptCard({ concept }) {
 
   const label =
     morePractice.state === 'suggested'
-      ? 'More practice suggested'
+      ? bn
+        ? 'আরও অনুশীলনের পরামর্শ'
+        : 'More practice suggested'
       : morePractice.state === 'not-enough-data'
-        ? INSUFFICIENT
-        : 'No practice signal recorded';
+        ? bn
+          ? 'এখনও যথেষ্ট অনুশীলনের তথ্য নেই'
+          : INSUFFICIENT
+        : bn
+          ? 'কোনো অনুশীলনের সংকেত নেই'
+          : 'No practice signal recorded';
 
   const sources = concept.documents ?? [];
 
@@ -85,63 +93,82 @@ function ConceptCard({ concept }) {
 
       <div className="dna-card__evidence">
         <div className="dna-stat">
-          <span className="dna-stat__label">Quiz evidence</span>
+          <span className="dna-stat__label">{bn ? 'কুইজের প্রমাণ' : 'Quiz evidence'}</span>
           {quiz.answered > 0 ? (
             <>
               <span className="dna-stat__value">
                 {formatPercent(accuracy)}
                 <span className="dna-stat__unit">
                   {' '}
-                  · {quiz.correct} of {quiz.answered} answered correctly
+                  {bn ? ` · ${quiz.answered}টির মধ্যে ${quiz.correct}টি সঠিক` : ` · ${quiz.correct} of ${quiz.answered} answered correctly`}
                 </span>
               </span>
               <ProgressBar
-                label={`${quiz.correct} of ${quiz.answered} questions correct on ${concept.concept}`}
+                label={
+                  bn
+                    ? `${concept.concept} বিষয়ে ${quiz.answered}টি প্রশ্নের মধ্যে ${quiz.correct}টি সঠিক`
+                    : `${quiz.correct} of ${quiz.answered} questions correct on ${concept.concept}`
+                }
                 value={accuracy}
                 max={100}
               />
             </>
           ) : (
-            <span className="dna-stat__empty">No quiz answers recorded</span>
+            <span className="dna-stat__empty">{bn ? 'কোনো কুইজ উত্তর রেকর্ড হয়নি' : 'No quiz answers recorded'}</span>
           )}
           {quiz.skipped > 0 ? (
             <span className="dna-stat__meta">
-              {formatNumber(quiz.skipped)} skipped question{pluralise(quiz.skipped, '', 's')} recorded — skipped is not
-              the same as answered.
+              {bn
+                ? `${formatNumber(quiz.skipped)}টি এড়ানো প্রশ্ন রেকর্ড হয়েছে — এড়ানো আর উত্তর দেওয়া এক নয়।`
+                : `${formatNumber(quiz.skipped)} skipped question${pluralise(quiz.skipped, '', 's')} recorded — skipped is not the same as answered.`}
             </span>
           ) : null}
           {quiz.quizzes > 0 ? (
             <span className="dna-stat__meta">
-              {quiz.quizzes} quiz attempt{pluralise(quiz.quizzes, '', 's')}
-              {quiz.lastPractisedAt ? ` · last practised ${formatRelative(quiz.lastPractisedAt)}` : ''}
+              {bn ? `${quiz.quizzes}টি কুইজ প্রচেষ্টা` : `${quiz.quizzes} quiz attempt${pluralise(quiz.quizzes, '', 's')}`}
+              {quiz.lastPractisedAt
+                ? bn
+                  ? ` · শেষ অনুশীলন ${formatRelative(quiz.lastPractisedAt)}`
+                  : ` · last practised ${formatRelative(quiz.lastPractisedAt)}`
+                : ''}
             </span>
           ) : null}
         </div>
 
         <div className="dna-stat">
-          <span className="dna-stat__label">Flashcard evidence (your own ratings)</span>
+          <span className="dna-stat__label">
+            {bn ? 'ফ্ল্যাশকার্ডের প্রমাণ (আপনার নিজের রেটিং)' : 'Flashcard evidence (your own ratings)'}
+          </span>
           {flashcards.ratings > 0 ? (
             <>
               <span className="dna-stat__value">
-                {formatNumber(flashcards.ratings)} rating{pluralise(flashcards.ratings, '', 's')}
+                {bn ? `${formatNumber(flashcards.ratings)}টি রেটিং` : `${formatNumber(flashcards.ratings)} rating${pluralise(flashcards.ratings, '', 's')}`}
                 <span className="dna-stat__unit">
                   {' '}
-                  · {flashcards.reviewedCards} card{pluralise(flashcards.reviewedCards, '', 's')} reviewed
+                  {bn
+                    ? ` · ${flashcards.reviewedCards}টি কার্ড দেখা হয়েছে`
+                    : ` · ${flashcards.reviewedCards} card${pluralise(flashcards.reviewedCards, '', 's')} reviewed`}
                 </span>
               </span>
               <div className="dna-grades">
-                {GRADES.map(([key, gradeLabel]) => (
-                  <span key={key} className={`dna-grade dna-grade--${key}`} title={`${gradeLabel} ratings`}>
-                    {gradeLabel} <strong>{flashcards.grades?.[key] ?? 0}</strong>
-                  </span>
-                ))}
+                {GRADES.map(([key, gradeEnglish, gradeBangla]) => {
+                  const gradeLabel = bn ? gradeBangla : gradeEnglish;
+                  return (
+                    <span key={key} className={`dna-grade dna-grade--${key}`} title={bn ? `${gradeLabel} রেটিং` : `${gradeLabel} ratings`}>
+                      {gradeLabel} <strong>{flashcards.grades?.[key] ?? 0}</strong>
+                    </span>
+                  );
+                })}
               </div>
               {flashcards.lastPractisedAt ? (
-                <span className="dna-stat__meta">Last rated {formatRelative(flashcards.lastPractisedAt)}</span>
+                <span className="dna-stat__meta">
+                  {bn ? 'শেষ রেটিং ' : 'Last rated '}
+                  {formatRelative(flashcards.lastPractisedAt)}
+                </span>
               ) : null}
             </>
           ) : (
-            <span className="dna-stat__empty">No flashcard ratings recorded</span>
+            <span className="dna-stat__empty">{bn ? 'কোনো ফ্ল্যাশকার্ড রেটিং রেকর্ড হয়নি' : 'No flashcard ratings recorded'}</span>
           )}
         </div>
 
@@ -159,34 +186,47 @@ function ConceptCard({ concept }) {
               href={`#/materials?id=${encodeURIComponent(source.materialId ?? '')}`}
               title={
                 source.pages?.length
-                  ? `${source.documentName} — page ${source.pages.join(', ')}`
+                  ? bn
+                    ? `${source.documentName} — পৃষ্ঠা ${source.pages.join(', ')}`
+                    : `${source.documentName} — page ${source.pages.join(', ')}`
                   : source.documentName
               }
             >
               <Icon name="file" size={14} />
               <span>
                 {source.documentName}
-                {source.pages?.length ? ` · p. ${source.pages.join(', ')}` : ''}
+                {source.pages?.length ? (bn ? ` · পৃ. ${source.pages.join(', ')}` : ` · p. ${source.pages.join(', ')}`) : ''}
               </span>
             </a>
           ))}
-          <a className="dna-link" href="#/quiz" title="Generate a grounded quiz from your material">
+          <a
+            className="dna-link"
+            href="#/quiz"
+            title={bn ? 'নিজের উপকরণ থেকে উৎসভিত্তিক কুইজ তৈরি করুন' : 'Generate a grounded quiz from your material'}
+          >
             <Icon name="quiz" size={14} />
-            <span>Practise with a quiz</span>
+            <span>{bn ? 'কুইজ দিয়ে অনুশীলন' : 'Practise with a quiz'}</span>
           </a>
-          <a className="dna-link" href="#/flashcards" title="Build active-recall cards from your material">
+          <a
+            className="dna-link"
+            href="#/flashcards"
+            title={bn ? 'নিজের উপকরণ থেকে স্মরণ-কার্ড তৈরি করুন' : 'Build active-recall cards from your material'}
+          >
             <Icon name="cards" size={14} />
-            <span>Practise with flashcards</span>
+            <span>{bn ? 'ফ্ল্যাশকার্ড দিয়ে অনুশীলন' : 'Practise with flashcards'}</span>
           </a>
         </div>
         {sources.length > 1 ? (
           <span className="dna-card__meta">
-            {sources.length} source documents · {concept.evidenceCount} recorded piece
-            {pluralise(concept.evidenceCount, '', 's')} of evidence
+            {bn
+              ? `${sources.length}টি উৎস নথি · ${concept.evidenceCount}টি প্রমাণ রেকর্ড`
+              : `${sources.length} source documents · ${concept.evidenceCount} recorded piece${pluralise(concept.evidenceCount, '', 's')} of evidence`}
           </span>
         ) : (
           <span className="dna-card__meta">
-            {concept.evidenceCount} recorded piece{pluralise(concept.evidenceCount, '', 's')} of evidence
+            {bn
+              ? `${concept.evidenceCount}টি প্রমাণ রেকর্ড`
+              : `${concept.evidenceCount} recorded piece${pluralise(concept.evidenceCount, '', 's')} of evidence`}
           </span>
         )}
       </footer>
@@ -195,7 +235,8 @@ function ConceptCard({ concept }) {
 }
 
 export default function LearningDnaPage() {
-  const { learnerId } = useApp();
+  const { learnerId, language } = useApp();
+  const bn = language === 'bn';
   const [profile, setProfile] = useState(null);
   const [state, setState] = useState('loading');
   const [error, setError] = useState(null);
@@ -224,8 +265,8 @@ export default function LearningDnaPage() {
   if (state === 'loading') {
     return (
       <div className="page">
-        <Card title="Learning DNA">
-          <LoadingPanel label="Reading your recorded practice" rows={4} />
+        <Card title={bn ? 'লার্নিং ডিএনএ' : 'Learning DNA'}>
+          <LoadingPanel label={bn ? 'আপনার রেকর্ড করা অনুশীলন পড়া হচ্ছে' : 'Reading your recorded practice'} rows={4} />
         </Card>
       </div>
     );
@@ -234,7 +275,11 @@ export default function LearningDnaPage() {
   if (state === 'error') {
     return (
       <div className="page">
-        <ErrorPanel error={error} onRetry={() => load()} title="Could not load your Learning DNA" />
+        <ErrorPanel
+          error={error}
+          onRetry={() => load()}
+          title={bn ? 'আপনার লার্নিং ডিএনএ লোড করা যায়নি' : 'Could not load your Learning DNA'}
+        />
       </div>
     );
   }
@@ -246,54 +291,78 @@ export default function LearningDnaPage() {
   return (
     <div className="page">
       <Card
-        title="Learning DNA"
-        subtitle="An evidence profile of the concepts you have practised, built only from quiz attempts and flashcard ratings saved under this study profile."
+        title={bn ? 'লার্নিং ডিএনএ' : 'Learning DNA'}
+        subtitle={
+          bn
+            ? 'আপনি যে ধারণাগুলো অনুশীলন করেছেন তার প্রমাণভিত্তিক প্রোফাইল, শুধু এই পড়ার প্রোফাইলে রাখা কুইজ প্রচেষ্টা ও ফ্ল্যাশকার্ড রেটিং থেকে তৈরি।'
+            : 'An evidence profile of the concepts you have practised, built only from quiz attempts and flashcard ratings saved under this study profile.'
+        }
       >
         <div className="dna-summary">
           <StatTile
-            label="Concepts practised"
+            label={bn ? 'অনুশীলন করা ধারণা' : 'Concepts practised'}
             value={formatNumber(totals.conceptsPractised ?? 0)}
             hint={
               hasConcepts
-                ? `${concepts.filter((c) => c.morePractice.state === 'suggested').length} with a practice signal`
-                : 'Nothing recorded yet'
+                ? bn
+                  ? `${concepts.filter((c) => c.morePractice.state === 'suggested').length}টিতে অনুশীলনের সংকেত`
+                  : `${concepts.filter((c) => c.morePractice.state === 'suggested').length} with a practice signal`
+                : bn
+                  ? 'এখনও কিছু রেকর্ড হয়নি'
+                  : 'Nothing recorded yet'
             }
             icon="dna"
           />
           <StatTile
-            label="Questions answered"
+            label={bn ? 'উত্তর দেওয়া প্রশ্ন' : 'Questions answered'}
             value={formatNumber(totals.questionsAnswered ?? 0)}
             hint={
               totals.overallAccuracy == null
-                ? 'No quiz answers recorded'
-                : `${formatPercent(totals.overallAccuracy)} correct overall`
+                ? bn
+                  ? 'কোনো কুইজ উত্তর রেকর্ড হয়নি'
+                  : 'No quiz answers recorded'
+                : bn
+                  ? `সামগ্রিকভাবে ${formatPercent(totals.overallAccuracy)} সঠিক`
+                  : `${formatPercent(totals.overallAccuracy)} correct overall`
             }
             icon="quiz"
           />
           <StatTile
-            label="Flashcard ratings"
+            label={bn ? 'ফ্ল্যাশকার্ড রেটিং' : 'Flashcard ratings'}
             value={formatNumber(totals.ratings ?? 0)}
-            hint={`${formatNumber(totals.cardsReviewed ?? 0)} card${pluralise(totals.cardsReviewed ?? 0, '', 's')} reviewed`}
+            hint={
+              bn
+                ? `${formatNumber(totals.cardsReviewed ?? 0)}টি কার্ড দেখা হয়েছে`
+                : `${formatNumber(totals.cardsReviewed ?? 0)} card${pluralise(totals.cardsReviewed ?? 0, '', 's')} reviewed`
+            }
             icon="cards"
           />
           <StatTile
-            label="Source documents"
+            label={bn ? 'উৎস নথি' : 'Source documents'}
             value={formatNumber(totals.materialsPractised ?? 0)}
-            hint={`of ${formatNumber(totals.materialsInLibrary ?? 0)} in your library`}
+            hint={
+              bn
+                ? `লাইব্রেরির ${formatNumber(totals.materialsInLibrary ?? 0)}টির মধ্যে`
+                : `of ${formatNumber(totals.materialsInLibrary ?? 0)} in your library`
+            }
             icon="library"
           />
         </div>
 
-        <Alert tone="info" title="What this profile is">
+        <Alert tone="info" title={bn ? 'এই প্রোফাইল কী' : 'What this profile is'}>
           <p>{profile.disclaimer}</p>
         </Alert>
 
         {!profile.hasEnoughData ? (
-          <Alert tone="warning" title={INSUFFICIENT} icon="info">
+          <Alert tone="warning" title={bn ? 'এখনও যথেষ্ট অনুশীলনের তথ্য নেই' : INSUFFICIENT} icon="info">
             <p>
               {hasConcepts
-                ? 'There is some activity recorded, but not enough of it to say whether any concept needs more practice. Answer a few more questions or rate a few more cards and this page will have something to compare.'
-                : 'No quiz answers or flashcard ratings have been recorded under this study profile yet. Take a quiz or build a deck, and your concepts will appear here with the evidence behind them.'}
+                ? bn
+                  ? 'কিছু কাজ রেকর্ড হয়েছে, কিন্তু কোনো ধারণার আরও অনুশীলন দরকার কি না বলার মতো যথেষ্ট নয়। আর কয়েকটি প্রশ্নের উত্তর দিন বা কয়েকটি কার্ড রেট করুন; এই পৃষ্ঠায় তুলনার তথ্য থাকবে।'
+                  : 'There is some activity recorded, but not enough of it to say whether any concept needs more practice. Answer a few more questions or rate a few more cards and this page will have something to compare.'
+                : bn
+                  ? 'এই পড়ার প্রোফাইলে এখনও কোনো কুইজ উত্তর বা ফ্ল্যাশকার্ড রেটিং রেকর্ড হয়নি। কুইজ দিন বা একটি ডেক তৈরি করুন; আপনার ধারণাগুলো প্রমাণসহ এখানে দেখাবে।'
+                  : 'No quiz answers or flashcard ratings have been recorded under this study profile yet. Take a quiz or build a deck, and your concepts will appear here with the evidence behind them.'}
             </p>
           </Alert>
         ) : null}
@@ -302,32 +371,40 @@ export default function LearningDnaPage() {
       {!hasConcepts ? (
         <EmptyState
           icon="dna"
-          title={INSUFFICIENT}
-          description="Learning DNA is a record of what you have practised, so it stays empty until you answer quiz questions or rate flashcards. Nothing is estimated to fill the gap."
+          title={bn ? 'এখনও যথেষ্ট অনুশীলনের তথ্য নেই' : INSUFFICIENT}
+          description={
+            bn
+              ? 'লার্নিং ডিএনএ আপনার অনুশীলনের রেকর্ড, তাই কুইজের উত্তর না দেওয়া বা ফ্ল্যাশকার্ড রেট না করা পর্যন্ত এটি খালি থাকে। ঘাটতি ভরাতে কিছু অনুমান করা হয় না।'
+              : 'Learning DNA is a record of what you have practised, so it stays empty until you answer quiz questions or rate flashcards. Nothing is estimated to fill the gap.'
+          }
           action={
             <div className="row-actions">
               <a className="ls-btn ls-btn--primary ls-btn--md" href="#/quiz">
                 <Icon name="quiz" size={17} />
-                <span>Take a practice quiz</span>
+                <span>{bn ? 'একটি অনুশীলন কুইজ দিন' : 'Take a practice quiz'}</span>
               </a>
               <a className="ls-btn ls-btn--secondary ls-btn--md" href="#/flashcards">
                 <Icon name="cards" size={17} />
-                <span>Build a flashcard deck</span>
+                <span>{bn ? 'একটি ফ্ল্যাশকার্ড ডেক তৈরি করুন' : 'Build a flashcard deck'}</span>
               </a>
             </div>
           }
         />
       ) : (
         <Card
-          title="Concepts in your record"
-          subtitle="Each card counts the evidence recorded for one concept. Accuracy comes from quiz answers; flashcard grades are your own ratings and are never turned into a percentage."
+          title={bn ? 'আপনার রেকর্ডের ধারণা' : 'Concepts in your record'}
+          subtitle={
+            bn
+              ? 'প্রতিটি কার্ড একটি ধারণার রেকর্ড করা প্রমাণ গোনে। সঠিকতা আসে কুইজ উত্তর থেকে; ফ্ল্যাশকার্ডের গ্রেড আপনার নিজের রেটিং, কখনও শতাংশে বদলানো হয় না।'
+              : 'Each card counts the evidence recorded for one concept. Accuracy comes from quiz answers; flashcard grades are your own ratings and are never turned into a percentage.'
+          }
           actions={
             <div className="dna-legend">
               <span className="legend__item">
-                <i className="legend__dot dna-legend__dot--quiz" /> quiz answers
+                <i className="legend__dot dna-legend__dot--quiz" /> {bn ? 'কুইজ উত্তর' : 'quiz answers'}
               </span>
               <span className="legend__item">
-                <i className="legend__dot dna-legend__dot--rating" /> flashcard ratings
+                <i className="legend__dot dna-legend__dot--rating" /> {bn ? 'ফ্ল্যাশকার্ড রেটিং' : 'flashcard ratings'}
               </span>
             </div>
           }
@@ -340,16 +417,27 @@ export default function LearningDnaPage() {
         </Card>
       )}
 
-      <Alert tone="info" title="How to read this">
+      <Alert tone="info" title={bn ? 'এটি কীভাবে পড়বেন' : 'How to read this'}>
         <p>
-          A concept appears here only because something was recorded for it. “More practice suggested” means either your
-          quiz accuracy is below {profile.practiceAccuracyThreshold ?? 80}% on at least two answered questions, or at
-          least half your card ratings on it were “Again” or “Hard”. It is a prompt to revisit, never a judgement about
-          you.
+          {bn ? (
+            <>
+              কোনো ধারণা এখানে আসে শুধু কারণ তার জন্য কিছু রেকর্ড হয়েছে। “আরও অনুশীলনের পরামর্শ” মানে কমপক্ষে দুইটি উত্তর দেওয়া
+              প্রশ্নে আপনার সঠিকতা {profile.practiceAccuracyThreshold ?? 80}%-এর নিচে, অথবা তার কমপক্ষে অর্ধেক কার্ড রেটিং
+              “আবার” বা “কঠিন” ছিল। এটি আবার দেখার ইঙ্গিত, আপনার সম্পর্কে কোনো বিচার নয়।
+            </>
+          ) : (
+            <>
+              A concept appears here only because something was recorded for it. “More practice suggested” means either
+              your quiz accuracy is below {profile.practiceAccuracyThreshold ?? 80}% on at least two answered questions,
+              or at least half your card ratings on it were “Again” or “Hard”. It is a prompt to revisit, never a
+              judgement about you.
+            </>
+          )}
         </p>
         <p>
-          All figures come from the same local data as the rest of the app and stay under this study profile — another
-          profile on this machine sees a different record.
+          {bn
+            ? 'সব সংখ্যা অ্যাপের বাকি অংশের মতো একই লোকাল ডেটা থেকে আসে এবং এই পড়ার প্রোফাইলের মধ্যেই থাকে — এই মেশিনের অন্য প্রোফাইল আলাদা রেকর্ড দেখে।'
+            : 'All figures come from the same local data as the rest of the app and stay under this study profile — another profile on this machine sees a different record.'}
         </p>
       </Alert>
     </div>

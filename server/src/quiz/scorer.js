@@ -1,11 +1,11 @@
 /**
  * Quiz scoring.
  *
- * Scoring is exact-answer multiple choice, which means the only honest claim we
- * can make is "you answered N of M correctly". There is no mastery model, no
- * ability estimate and no weighting by question difficulty, and the progress
- * screen says so. Correct answers, explanations and sources are revealed only
- * here - never in the quiz payload sent to the client.
+ * Scoring is exact-answer across multiple choice, true/false and short answer,
+ * which means the only honest claim we can make is "you answered N of M
+ * correctly". There is no ability estimate and no weighting by question
+ * difficulty. Correct answers, explanations and sources are revealed only here
+ * - never in the quiz payload sent to the client.
  */
 
 /** Strip everything that would let a student see the answer before submitting. */
@@ -23,13 +23,18 @@ export function toPublicQuiz(quiz) {
     // 'recall' drills ask only what concepts mean; 'mixed' adds statement
     // recognition. Older quizzes have no stored style and read as mixed.
     style: quiz.style ?? 'mixed',
+    difficulty: quiz.difficulty ?? 'standard',
+    difficultyReason: quiz.difficultyReason ?? null,
     // Optional study timer. The answer key is still withheld until submission.
     timeLimitSeconds: quiz.timeLimitSeconds ?? null,
     createdAt: quiz.createdAt,
     questionCount: quiz.questions.length,
     questions: quiz.questions.map((q) => ({
       id: q.id,
+      type: q.type ?? 'mcq',
       prompt: q.prompt,
+      // Short-answer questions deliberately carry no options and no accepted
+      // answer here; an empty list tells the UI to render a text box.
       options: q.options,
       sourceDocument: q.source?.documentName ?? null,
       sourcePage: q.source?.pageNumber ?? null,
@@ -44,10 +49,21 @@ export function toQuizSummary(quiz) {
     topic: quiz.topic,
     generationMode: quiz.generationMode,
     style: quiz.style ?? 'mixed',
+    difficulty: quiz.difficulty ?? 'standard',
     timeLimitSeconds: quiz.timeLimitSeconds ?? null,
     createdAt: quiz.createdAt,
     questionCount: quiz.questions.length,
   };
+}
+
+/** Case- and punctuation-insensitive comparison for short answers. */
+export function normaliseShortAnswer(value) {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\p{P}\p{S}]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /**
@@ -56,11 +72,35 @@ export function toQuizSummary(quiz) {
  */
 export function scoreAttempt(quiz, answers) {
   const results = quiz.questions.map((question, index) => {
-    const selectedIndex = Number.isInteger(answers?.[index]) ? answers[index] : null;
+    const type = question.type ?? 'mcq';
+    const given = answers?.[index] ?? null;
+    if (type === 'short_answer') {
+      const givenText = typeof given === 'string' ? given.trim() : '';
+      const accepted = question.acceptedAnswers ?? [];
+      const normalised = normaliseShortAnswer(givenText);
+      const correct = normalised.length > 0 && accepted.some((answer) => normaliseShortAnswer(answer) === normalised);
+      return {
+        questionId: question.id,
+        type,
+        prompt: question.prompt,
+        options: [],
+        selectedIndex: null,
+        correctIndex: null,
+        correct,
+        skipped: normalised.length === 0,
+        givenAnswer: givenText || null,
+        acceptedAnswer: accepted[0] ?? null,
+        explanation: question.explanation,
+        topic: question.topic,
+        source: question.source,
+      };
+    }
+    const selectedIndex = Number.isInteger(given) ? given : null;
     const correctIndex = question.answerIndex;
     const correct = selectedIndex !== null && selectedIndex === correctIndex;
     return {
       questionId: question.id,
+      type,
       prompt: question.prompt,
       options: question.options,
       selectedIndex,

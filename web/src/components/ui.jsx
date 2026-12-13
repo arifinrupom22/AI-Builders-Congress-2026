@@ -4,6 +4,7 @@
  */
 import { useId } from 'react';
 import { Icon } from './Icons.jsx';
+import { bilingual } from '../lib/i18n.js';
 
 export function Button({
   children,
@@ -34,7 +35,12 @@ export function Button({
 
 export function Spinner({ size = 18, label }) {
   return (
-    <span className="ls-spinner" style={{ width: size, height: size }} role="status" aria-label={label ?? 'Loading'}>
+    <span
+      className="ls-spinner"
+      style={{ width: size, height: size }}
+      role="status"
+      aria-label={label ?? bilingual('Loading', 'লোড হচ্ছে')}
+    >
       <span className="ls-spinner__ring" />
     </span>
   );
@@ -159,14 +165,18 @@ export function SkeletonRows({ rows = 3 }) {
 }
 
 /** Standard "this could not load" panel with an optional retry. */
-export function ErrorPanel({ error, onRetry, title = 'Something went wrong', hint }) {
-  const message = error?.message ?? 'Unknown error.';
+export function ErrorPanel({ error, onRetry, title = bilingual('Something went wrong', 'কিছু একটা ভুল হয়েছে'), hint }) {
+  const message = error?.message ?? bilingual('Unknown error.', 'অজানা ত্রুটি।');
   const isOffline = error?.isOffline;
   return (
     <Alert tone={isOffline ? 'warning' : 'danger'} title={title}>
       <p>{message}</p>
       {hint ? <p>{hint}</p> : null}
-      {error?.requestId ? <p className="muted-xs">Request id: {error.requestId}</p> : null}
+      {error?.requestId ? (
+        <p className="muted-xs">
+          {bilingual('Request id', 'রিকোয়েস্ট আইডি')}: {error.requestId}
+        </p>
+      ) : null}
       {error?.fields?.length ? (
         <ul className="ls-list ls-list--compact">
           {error.fields.map((field) => (
@@ -179,7 +189,7 @@ export function ErrorPanel({ error, onRetry, title = 'Something went wrong', hin
       {onRetry ? (
         <div className="ls-alert__actions">
           <Button variant="secondary" size="sm" icon="refresh" onClick={onRetry}>
-            Try again
+            {bilingual('Try again', 'আবার চেষ্টা করুন')}
           </Button>
         </div>
       ) : null}
@@ -187,7 +197,7 @@ export function ErrorPanel({ error, onRetry, title = 'Something went wrong', hin
   );
 }
 
-export function LoadingPanel({ label = 'Loading…', rows = 3 }) {
+export function LoadingPanel({ label = bilingual('Loading…', 'লোড হচ্ছে…'), rows = 3 }) {
   return (
     <div className="ls-loading" aria-live="polite">
       <p className="ls-loading__label">
@@ -207,17 +217,21 @@ export function SourceCard({ citation, onInspect }) {
         <span className="source-card__file" title={citation.documentName}>
           {citation.documentName}
         </span>
-        <span className="source-card__page">p. {citation.pageNumber}</span>
+        <span className="source-card__page">
+          {bilingual('p.', 'পৃ.')} {citation.pageNumber}
+        </span>
       </div>
       {citation.heading ? <p className="source-card__heading">{citation.heading}</p> : null}
       <p className="source-card__snippet">{citation.snippet}</p>
       <div className="source-card__foot">
         {typeof citation.relevance === 'number' ? (
-          <span className="source-card__score">relevance {citation.relevance.toFixed(2)}</span>
+          <span className="source-card__score">
+            {bilingual('relevance', 'প্রাসঙ্গিকতা')} {citation.relevance.toFixed(2)}
+          </span>
         ) : null}
         {onInspect ? (
           <Button variant="ghost" size="sm" icon="external" onClick={() => onInspect(citation)}>
-            Open passage
+            {bilingual('Open passage', 'অংশটি খুলুন')}
           </Button>
         ) : null}
       </div>

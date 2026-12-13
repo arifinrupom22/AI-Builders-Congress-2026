@@ -2997,6 +2997,82 @@ select.ls-input {
   margin-bottom: var(--s4);
 }
 
+/* Citation viewer: the original PDF at the cited page. */
+.modal--viewer {
+  padding: var(--s3);
+}
+
+.modal__panel--viewer {
+  width: min(1180px, 100%);
+  height: min(92dvh, 100%);
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  overflow: hidden;
+}
+
+.modal__panel--viewer .modal__head {
+  flex: none;
+  flex-wrap: wrap;
+  margin-bottom: 0;
+}
+
+.modal__panel--viewer .row-actions {
+  flex-wrap: wrap;
+}
+
+.modal__panel--viewer.is-maximised {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+  z-index: 1;
+}
+
+.viewer-page__input {
+  width: 5rem;
+}
+
+.viewer-zoom {
+  width: auto;
+}
+
+.source-viewer__frame {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 55dvh;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: var(--c-surface-2);
+}
+
+.modal__panel--viewer .modal__text {
+  flex: none;
+  max-height: 18dvh;
+  overflow-y: auto;
+  margin-bottom: 0;
+}
+
+@media (max-width: 640px) {
+  .modal--viewer {
+    padding: 0;
+  }
+
+  .modal__panel--viewer {
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+  }
+
+  .source-viewer__frame {
+    min-height: 45dvh;
+  }
+}
+
 /* ---- 14. QUIZ ---------------------------------------------------------- */
 .quiz-form__row {
   display: grid;
@@ -3648,6 +3724,20 @@ select.ls-input {
   white-space: nowrap;
   transform: rotate(-38deg);
   transform-origin: center;
+}
+
+/* A 14-day chart leaves about 15px per day on a phone. Two rotated date
+   labels cannot share that width, so the labels are level and only every
+   fourth day is named: the other labels would overlap their neighbour. */
+@media (max-width: 640px) {
+  .activity__label {
+    transform: none;
+    font-size: 9px;
+  }
+
+  .activity__col:not(:nth-child(4n + 1)) .activity__label {
+    display: none;
+  }
 }
 
 .activity__legend {
@@ -4721,6 +4811,35 @@ select.ls-input {
 @media (max-width: 560px) {
   .stat-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The heading owns the first line; long action rows (for example
+     "Refresh from evidence" + "Delete") move below it instead of squeezing the
+     title into a one-character column. */
+  .ls-card__head {
+    flex-wrap: wrap;
+    gap: var(--s3);
+  }
+
+  .ls-card__heading {
+    flex: 1 1 100%;
+  }
+
+  .ls-card__actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .plan-task__actions {
+    flex-direction: column;
+    align-items: stretch;
+    padding-left: 26px;
+  }
+
+  .plan-task__actions .ls-input,
+  .plan-task__actions .ls-btn {
+    width: 100%;
   }
 
   .entry-grid {
@@ -8300,5 +8419,141 @@ html.cursor-arrow * {
     opacity: 0;
     pointer-events: none;
     border-right: none;
+  }
+}
+
+/* --- Practice questions inside an AI Teacher answer ---------------------- */
+.practice-card { display: grid; gap: 14px; margin-top: 18px; }
+.practice-card__item { border: 1px solid var(--line, #d8dce5); border-radius: 12px; padding: 14px 16px; }
+.practice-card__count { margin: 0 0 4px; font-size: 12px; color: var(--muted, #5b6474); text-transform: uppercase; letter-spacing: .04em; }
+.practice-card__prompt { margin: 0 0 10px; font-size: 16px; line-height: 1.45; }
+.practice-card__options { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
+.practice-card__option { width: 100%; display: flex; gap: 10px; text-align: left; padding: 9px 11px; border: 1px solid var(--line, #d8dce5); border-radius: 9px; background: transparent; color: inherit; cursor: pointer; }
+.practice-card__option[disabled] { cursor: default; }
+.practice-card__option.is-correct { border-color: #2f855a; background: rgba(47, 133, 90, .1); }
+.practice-card__option.is-wrong { border-color: #c53030; background: rgba(197, 48, 48, .08); }
+.practice-card__letter { font-weight: 600; }
+.practice-card__answer { margin-top: 10px; display: grid; gap: 6px; font-size: 14px; }
+.practice-card__answer p { margin: 0; }
+.source-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line, #d8dce5); border-radius: 999px; background: transparent; color: inherit; padding: 4px 10px; font-size: 12px; cursor: pointer; width: fit-content; }
+
+/* Phase 5: online/offline and install status. The banner is inside the main
+   column so it never overlaps navigation or the reading column. */
+.offline-banner,
+.install-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin: var(--s4) var(--s6) 0;
+  padding: var(--s3) var(--s4);
+  border-radius: var(--r2);
+  border: 1px solid color-mix(in srgb, var(--warning) 38%, transparent);
+  background: color-mix(in srgb, var(--warning) 12%, var(--surface));
+  color: var(--text);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.offline-banner svg,
+.install-banner svg {
+  flex: none;
+  color: var(--warning);
+}
+
+.offline-banner span,
+.install-banner span {
+  flex: 1;
+}
+
+.install-banner {
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+
+.install-banner svg {
+  color: var(--accent);
+}
+
+@media (max-width: 720px) {
+  .offline-banner,
+  .install-banner {
+    margin: var(--s3) var(--s4) 0;
+  }
+}
+
+/* --- Phase 6: figures extracted from a document ------------------------- */
+.figure-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.figure-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.figure-list__button {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.figure-list__button.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+
+.figure-list__button:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.figure-list__page,
+.figure-list__reason {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.figure-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.figure-viewer__image {
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.figure-viewer__caption {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.86rem;
+}
+
+@media (max-width: 720px) {
+  .figure-list__button {
+    width: 100%;
   }
 }

@@ -16,10 +16,18 @@ export function systemRouter({ store, retrieval, teacher, config, startedAt = Da
   const router = express.Router();
 
   router.get('/health', async (req, res) => {
-    const [storeStats, retrievalStats] = await Promise.all([
-      store.stats(req.learnerId).catch(() => null),
-      retrieval.stats(req.learnerId).catch(() => null),
-    ]);
+    // Counts describe an account's library. They are read only for an identity
+    // the server already verified, or in local demo mode where the profile
+    // header is the documented (non-security) identity. Before this gate, a
+    // signed-out caller could name any account id in `X-Learner-Id` and read
+    // its material, passage and attempt counts from this public route.
+    const scoped = config.auth.mode === 'local' || req.auth?.authenticated === true;
+    const [storeStats, retrievalStats] = scoped
+      ? await Promise.all([
+          store.stats(req.learnerId).catch(() => null),
+          retrieval.stats(req.learnerId).catch(() => null),
+        ])
+      : [null, null];
 
     res.json({
       status: 'ok',
@@ -47,7 +55,10 @@ export function systemRouter({ store, retrieval, teacher, config, startedAt = Da
         authenticated: Boolean(req.auth?.authenticated),
       },
       learner: {
-        id: req.learnerId,
+        // A signed-out caller gets no profile id echoed back. Nothing here is
+        // a credential; the point is to stop the id being treated as a handle
+        // for another account's data on a public route.
+        id: scoped ? req.learnerId : null,
         scopingNote:
           config.auth.mode === 'local'
             ? 'The study profile is asserted by the browser and only scopes data ownership. It is not authentication; use AUTH_MODE=required with an account before exposing this deployment.'
@@ -67,6 +78,47 @@ export function systemRouter({ store, retrieval, teacher, config, startedAt = Da
                 ? 'Storage is Supabase PostgreSQL, with uploaded originals in a private object bucket.'
                 : 'Storage is local disk. A single instance with a persistent disk is supported; multiple instances need shared storage and a shared rate-limit store.',
             ],
+    });
+  });
+
+  /**
+   * Readiness probe.
+   *
+   * `/health` answers while the process is alive, which is what a liveness
+   * check wants. Readiness is different: a process whose data store is
+   * unreachable cannot answer a single learner request, and a probe should say
+   * so with 503 instead of reporting a healthy app. No learner data is read: an
+   * empty, non-existent profile is probed, so the check reveals only whether the
+   * store and the retrieval index can be opened.
+   */
+  router.get('/ready', async (req, res) => {
+    const checks = { store: false, retrieval: false };
+    let failure = null;
+    try {
+      await store.listMaterials('__readiness_probe__');
+      checks.store = true;
+    } catch (err) {
+      failure = err?.message ?? 'The data store did not answer.';
+    }
+    if (checks.store) {
+      try {
+        await retrieval.stats('__readiness_probe__');
+        checks.retrieval = true;
+      } catch (err) {
+        failure = err?.message ?? 'The retrieval index did not answer.';
+      }
+    }
+
+    const ready = checks.store && checks.retrieval;
+    // The failure text is a short reason ("connection refused"), never a stack,
+    // a key or a learner's data.
+    res.status(ready ? 200 : 503).json({
+      status: ready ? 'ready' : 'not_ready',
+      checks,
+      ...(failure ? { reason: String(failure).slice(0, 200) } : {}),
+      version: config.version,
+      environment: config.env,
+      timestamp: new Date().toISOString(),
     });
   });
 

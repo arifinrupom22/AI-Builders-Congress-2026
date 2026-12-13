@@ -51,6 +51,7 @@ const { createProgressService } = await import('../../src/progress/service.js');
 const { createDnaService } = await import('../../src/dna/service.js');
 const { createCoachService } = await import('../../src/coach/service.js');
 const { createPlannerService } = await import('../../src/planner/service.js');
+const { createLearningService } = await import('../../src/learning/service.js');
 const { createTeachbackService } = await import('../../src/teachback/service.js');
 const { createApp } = await import('../../src/app.js');
 
@@ -84,6 +85,15 @@ function makeClient(baseUrl) {
         }),
       );
     },
+    async put(pathname, body, learnerId = DEFAULT_LEARNER) {
+      return json(
+        await fetch(`${baseUrl}${pathname}`, {
+          method: 'PUT',
+          headers: headers(learnerId, { 'content-type': 'application/json' }),
+          body: JSON.stringify(body ?? {}),
+        }),
+      );
+    },
     async patch(pathname, body, learnerId = DEFAULT_LEARNER) {
       return json(
         await fetch(`${baseUrl}${pathname}`, {
@@ -111,7 +121,7 @@ function makeClient(baseUrl) {
  * Build the service graph without an HTTP server. Used by unit tests that need
  * the real store and the real BM25 index but not the network.
  */
-export async function createCore({ env = {} } = {}) {
+export async function createCore({ env = {}, embedder = null, ocr = null } = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'learnsphere-core-'));
   const testConfig = {
     ...config,
@@ -131,11 +141,10 @@ export async function createCore({ env = {} } = {}) {
 
   const logger = createLogger({ level: 'silent' });
   const store = await createStore({ dataDir: dir, logger });
-  const retrieval = createRetrievalService({ store, config: testConfig, logger });
+  const retrieval = createRetrievalService({ store, config: testConfig, logger, embedder });
   const provider = createProvider(testConfig.ai, logger);
   const liveWeb = createLiveWeb({ config: testConfig, logger });
   const teacher = createTeacher({ retrieval, provider, config: testConfig, logger, liveWeb });
-  const quizService = createQuizService({ retrieval, provider, config: testConfig, logger, store });
   const flashcardService = createFlashcardService({ retrieval, provider, config: testConfig, logger, store });
   const summaryService = createSummaryService({ store, retrieval, provider, config: testConfig, logger });
   const visualsService = createVisualsService({ retrieval, provider, config: testConfig, logger, store });
@@ -149,7 +158,9 @@ export async function createCore({ env = {} } = {}) {
   });
   const progressService = createProgressService({ store });
   const dnaService = createDnaService({ store });
+  const quizService = createQuizService({ retrieval, provider, config: testConfig, logger, store, dnaService });
   const plannerService = createPlannerService({ store, retrieval, dnaService, flashcardService, config: testConfig });
+  const learningService = createLearningService({ store, dnaService, flashcardService });
   const teachbackService = createTeachbackService({ retrieval, config: testConfig });
   const coachService = createCoachService({ store, dnaService, flashcardService, plannerService });
 
@@ -159,6 +170,8 @@ export async function createCore({ env = {} } = {}) {
     logger,
     store,
     retrieval,
+    embedder,
+    ocr,
     provider,
     teacher,
     quizService,
@@ -170,6 +183,7 @@ export async function createCore({ env = {} } = {}) {
     dnaService,
     coachService,
     plannerService,
+    learningService,
     teachbackService,
     async close() {
       await fs.rm(dir, { recursive: true, force: true });
@@ -177,8 +191,8 @@ export async function createCore({ env = {} } = {}) {
   };
 }
 
-export async function createHarness({ env = {} } = {}) {
-  const core = await createCore({ env });
+export async function createHarness({ env = {}, embedder = null, ocr = null } = {}) {
+  const core = await createCore({ env, embedder, ocr });
   const {
     config: testConfig,
     logger,
@@ -194,7 +208,10 @@ export async function createHarness({ env = {} } = {}) {
     dnaService,
     coachService,
     plannerService,
+    learningService,
     teachbackService,
+    embedder: coreEmbedder,
+    ocr: coreOcr,
   } = core;
 
   const app = createApp({
@@ -212,7 +229,10 @@ export async function createHarness({ env = {} } = {}) {
     dnaService,
     coachService,
     plannerService,
+    learningService,
     teachbackService,
+    embedder: coreEmbedder,
+    ocr: coreOcr,
   });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');

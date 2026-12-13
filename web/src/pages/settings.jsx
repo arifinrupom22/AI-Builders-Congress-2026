@@ -9,7 +9,7 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../store/AppContext.jsx';
 import { Icon } from '../components/Icons.jsx';
-import { Alert, Badge, Button, Card, ErrorPanel, Field, StatTile } from '../components/ui.jsx';
+import { Alert, Badge, Button, Card, ErrorPanel, Field, LoadingPanel, StatTile } from '../components/ui.jsx';
 import { PreferencesControls } from '../components/PublicChrome.jsx';
 import { api } from '../lib/api.js';
 import { formatBytes, formatNumber, pluralise } from '../lib/format.js';
@@ -22,7 +22,8 @@ LEARNSPHERE_AI_API_KEY=your-key-here
 # optional: LEARNSPHERE_AI_MODEL=openai/gpt-oss-20b`;
 
 function StudyProfileCard() {
-  const { learnerId, setProfile, notify } = useApp();
+  const { learnerId, setProfile, notify, language } = useApp();
+  const bn = language === 'bn';
   const [draft, setDraft] = useState(learnerId);
 
   useEffect(() => {
@@ -32,11 +33,24 @@ function StudyProfileCard() {
   const valid = /^[A-Za-z0-9_-]{1,64}$/.test(draft.trim());
 
   return (
-    <Card title="Study profile" subtitle="Keeps separate libraries side by side on this machine.">
+    <Card
+      title={bn ? 'পড়ার প্রোফাইল' : 'Study profile'}
+      subtitle={bn ? 'এই মেশিনে আলাদা লাইব্রেরি পাশাপাশি রাখে।' : 'Keeps separate libraries side by side on this machine.'}
+    >
       <Field
-        label="Profile id"
-        hint="Letters, numbers, dash and underscore. Switching profile switches which materials, sessions and quizzes you see."
-        error={valid ? null : 'Use 1–64 characters: letters, numbers, dash or underscore only.'}
+        label={bn ? 'প্রোফাইল আইডি' : 'Profile id'}
+        hint={
+          bn
+            ? 'অক্ষর, সংখ্যা, ড্যাশ ও আন্ডারস্কোর। প্রোফাইল বদলালে কোন উপকরণ, সেশন ও কুইজ দেখবেন সেটিও বদলায়।'
+            : 'Letters, numbers, dash and underscore. Switching profile switches which materials, sessions and quizzes you see.'
+        }
+        error={
+          valid
+            ? null
+            : bn
+              ? '১–৬৪ অক্ষর ব্যবহার করুন: শুধু অক্ষর, সংখ্যা, ড্যাশ বা আন্ডারস্কোর।'
+              : 'Use 1–64 characters: letters, numbers, dash or underscore only.'
+        }
       >
         {({ id, ...aria }) => (
           <input
@@ -56,20 +70,26 @@ function StudyProfileCard() {
           disabled={!valid || draft.trim() === learnerId}
           onClick={() => {
             setProfile(draft);
-            notify(`Switched to profile “${draft.trim()}”.`, 'success');
+            notify(
+              bn ? `“${draft.trim()}” প্রোফাইলে যাওয়া হয়েছে।` : `Switched to profile “${draft.trim()}”.`,
+              'success',
+            );
           }}
         >
-          Switch profile
+          {bn ? 'প্রোফাইল বদলান' : 'Switch profile'}
         </Button>
-        <span className="muted-xs">Current profile: {learnerId}</span>
+        <span className="muted-xs">
+          {bn ? `বর্তমান প্রোফাইল: ${learnerId}` : `Current profile: ${learnerId}`}
+        </span>
       </div>
 
-      <Alert tone="warning" title="This is not authentication">
+      <Alert tone="warning" title={bn ? 'এটি authentication নয়' : 'This is not authentication'}>
         <p>
-          The profile id is asserted by this browser and used only to scope which rows the server reads
-          and writes. It does not protect data from anyone else who can reach the server. This deployment runs
-          with <code className="md-code">AUTH_MODE=local</code>; set <code className="md-code">AUTH_MODE=required</code>
-          {' '}to require server-verified accounts instead.
+          {bn ? 'প্রোফাইল আইডি এই ব্রাউজারই ঠিক করে, আর শুধু সার্ভার কোন সারি পড়বে ও লিখবে তা নির্ধারণে ব্যবহার হয়। সার্ভারে পৌঁছাতে পারে এমন অন্য কারোর থেকে এটি ডেটা রক্ষা করে না। এই ডিপ্লয়মেন্ট ' : 'The profile id is asserted by this browser and used only to scope which rows the server reads and writes. It does not protect data from anyone else who can reach the server. This deployment runs with '}
+          <code className="md-code">AUTH_MODE=local</code>
+          {bn ? ' দিয়ে চলে; সার্ভার-যাচাইকৃত অ্যাকাউন্ট চাইলে ' : '; set '}
+          <code className="md-code">AUTH_MODE=required</code>
+          {bn ? ' সেট করুন।' : ' to require server-verified accounts instead.'}
         </p>
       </Alert>
     </Card>
@@ -78,27 +98,35 @@ function StudyProfileCard() {
 
 /** Shown only when the server verifies identity (AUTH_MODE=required). */
 function AccountCard() {
-  const { auth, signOut, notify } = useApp();
+  const { auth, signOut, notify, language } = useApp();
+  const bn = language === 'bn';
   const [busy, setBusy] = useState(false);
   const user = auth?.user;
   if (!user) return null;
 
   return (
-    <Card title="Account" subtitle="Documents, quizzes, sessions, flashcards and plans are scoped to this verified account.">
+    <Card
+      title={bn ? 'অ্যাকাউন্ট' : 'Account'}
+      subtitle={
+        bn
+          ? 'নথি, কুইজ, সেশন, ফ্ল্যাশকার্ড ও পরিকল্পনা এই যাচাইকৃত অ্যাকাউন্টের আওতায় থাকে।'
+          : 'Documents, quizzes, sessions, flashcards and plans are scoped to this verified account.'
+      }
+    >
       <div className="kv-grid kv-grid--three">
         <div className="kv">
-          <span className="kv__k">Email</span>
+          <span className="kv__k">{bn ? 'ইমেইল' : 'Email'}</span>
           <span className="kv__v">{user.email}</span>
         </div>
         <div className="kv">
-          <span className="kv__k">Display name</span>
+          <span className="kv__k">{bn ? 'প্রদর্শিত নাম' : 'Display name'}</span>
           <span className="kv__v">{user.displayName || '—'}</span>
         </div>
         <div className="kv">
-          <span className="kv__k">Identity</span>
+          <span className="kv__k">{bn ? 'পরিচয়' : 'Identity'}</span>
           <span className="kv__v">
             <Badge tone="success" icon="shield">
-              Server-verified session
+              {bn ? 'সার্ভার-যাচাইকৃত সেশন' : 'Server-verified session'}
             </Badge>
           </span>
         </div>
@@ -113,16 +141,18 @@ function AccountCard() {
             try {
               await signOut();
             } catch (err) {
-              notify(err.message ?? 'Could not sign out.', 'error');
+              notify(err.message ?? (bn ? 'সাইন আউট করা যায়নি।' : 'Could not sign out.'), 'error');
             } finally {
               setBusy(false);
             }
           }}
         >
-          Sign out
+          {bn ? 'সাইন আউট' : 'Sign out'}
         </Button>
         <span className="muted-xs">
-          The session cookie is HttpOnly and SameSite=Lax. Signing out deletes the session on the server.
+          {bn
+            ? 'সেশন কুকি HttpOnly ও SameSite=Lax। সাইন আউট করলে সার্ভারের সেশন মুছে যায়।'
+            : 'The session cookie is HttpOnly and SameSite=Lax. Signing out deletes the session on the server.'}
         </span>
       </div>
     </Card>
@@ -218,6 +248,118 @@ function ProfileDetailsCard() {
           }
         >
           {busy ? t('common.saving') : t('common.save')}
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * Phase 4 learning profile. It pre-fills plans and practice defaults; it never
+ * alters recorded evidence. Until it is saved, the account profile supplies
+ * starting values so the form is not blank for an existing learner.
+ */
+function LearningProfileCard() {
+  const { auth, notify } = useApp();
+  const account = auth?.user?.profile ?? {};
+  const [subjects, setSubjects] = useState('');
+  const [goals, setGoals] = useState('');
+  const [examDate, setExamDate] = useState('');
+  const [minutes, setMinutes] = useState('');
+  const [days, setDays] = useState('');
+  const [language, setLanguage] = useState('auto');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .learningProfile()
+      .then(({ profile }) => {
+        if (!alive) return;
+        setSubjects((profile.subjects?.length ? profile.subjects : account.subjects ?? []).join(', '));
+        setGoals(profile.goals ?? '');
+        setExamDate(profile.examDate ?? account.examDate ?? '');
+        setMinutes(String(profile.minutesPerDay ?? account.minutesPerDay ?? 40));
+        setDays(String(profile.daysPerWeek ?? account.daysPerWeek ?? 5));
+        setLanguage(profile.language ?? 'auto');
+        setLoaded(true);
+      })
+      .catch((err) => {
+        if (alive) setError(err);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [account.subjects, account.examDate, account.minutesPerDay, account.daysPerWeek]);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.saveLearningProfile({
+        subjects: subjects.split(',').map((subject) => subject.trim()).filter(Boolean),
+        goals,
+        examDate: examDate || null,
+        minutesPerDay: Number(minutes) || 40,
+        daysPerWeek: Number(days) || 5,
+        language,
+      });
+      notify('Learning profile saved. Plans and practice can use these defaults.', 'success');
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card
+      title="Learning profile"
+      subtitle="Your subjects, goal, exam date and study preferences. These pre-fill a plan; they do not change quiz or review evidence."
+    >
+      {error ? <ErrorPanel error={error} title="Could not load or save the learning profile" /> : null}
+      {!loaded && !error ? <LoadingPanel label="Loading your learning profile" rows={2} /> : null}
+      <div className="settings-grid">
+        <Field label="Subjects" hint="Comma separated, up to 12.">
+          {({ id, ...aria }) => (
+            <input id={id} className="ls-input" value={subjects} onChange={(event) => setSubjects(event.target.value)} {...aria} />
+          )}
+        </Field>
+        <Field label="Exam date">
+          {({ id, ...aria }) => (
+            <input id={id} type="date" className="ls-input" value={examDate} onChange={(event) => setExamDate(event.target.value)} {...aria} />
+          )}
+        </Field>
+        <Field label="Minutes per study day">
+          {({ id, ...aria }) => (
+            <input id={id} type="number" min={10} max={240} step={5} className="ls-input" value={minutes} onChange={(event) => setMinutes(event.target.value)} {...aria} />
+          )}
+        </Field>
+        <Field label="Study days per week">
+          {({ id, ...aria }) => (
+            <input id={id} type="number" min={1} max={7} className="ls-input" value={days} onChange={(event) => setDays(event.target.value)} {...aria} />
+          )}
+        </Field>
+        <Field label="Practice language">
+          {({ id, ...aria }) => (
+            <select id={id} className="ls-input" value={language} onChange={(event) => setLanguage(event.target.value)} {...aria}>
+              <option value="auto">Follow the material</option>
+              <option value="en">English</option>
+              <option value="bn">বাংলা (Bangla)</option>
+            </select>
+          )}
+        </Field>
+        <Field label="Learning goal" hint="Optional. Describe what you are preparing for.">
+          {({ id, ...aria }) => (
+            <textarea id={id} className="ls-input" rows={2} maxLength={600} value={goals} onChange={(event) => setGoals(event.target.value)} {...aria} />
+          )}
+        </Field>
+      </div>
+      <div className="row-actions">
+        <Button icon="check" loading={busy} onClick={save} disabled={!loaded}>
+          Save learning profile
         </Button>
       </div>
     </Card>
@@ -335,7 +477,8 @@ function DataRightsCard() {
 }
 
 export default function SettingsPage() {
-  const { ai, config, health, materials, reload, notify, learnerId, auth } = useApp();
+  const { ai, config, health, materials, reload, notify, learnerId, auth, language } = useApp();
+  const bn = language === 'bn';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -346,8 +489,12 @@ export default function SettingsPage() {
       // Report what actually happened: a reload that could not reach the API
       // used to announce success and leave the stale values on screen.
       const status = await reload();
-      if (status === 'ready') notify('Configuration reloaded.', 'success');
-      else if (status === 'offline') notify('The API is still unreachable. Try again in a moment.', 'error');
+      if (status === 'ready') notify(bn ? 'কনফিগারেশন আবার লোড হয়েছে।' : 'Configuration reloaded.', 'success');
+      else if (status === 'offline')
+        notify(
+          bn ? 'API এখনো পাওয়া যাচ্ছে না। একটু পরে আবার চেষ্টা করুন।' : 'The API is still unreachable. Try again in a moment.',
+          'error',
+        );
     } catch (err) {
       setError(err);
     } finally {
@@ -361,48 +508,66 @@ export default function SettingsPage() {
   return (
     <div className="page">
       <Card
-        title="Answer engine"
-        subtitle="Whether answers come from a live model or the local extractive teacher."
+        title={bn ? 'উত্তর ইঞ্জিন' : 'Answer engine'}
+        subtitle={
+          bn
+            ? 'উত্তর লাইভ মডেল থেকে আসে, নাকি স্থানীয় extractive শিক্ষক থেকে।'
+            : 'Whether answers come from a live model or the local extractive teacher.'
+        }
         actions={
           <Button variant="ghost" size="sm" icon="refresh" loading={busy} onClick={refresh}>
-            Reload
+            {bn ? 'আবার লোড' : 'Reload'}
           </Button>
         }
       >
-        {error ? <ErrorPanel error={error} title="Could not reload configuration" /> : null}
+        {error ? (
+          <ErrorPanel error={error} title={bn ? 'কনফিগারেশন আবার লোড করা যায়নি' : 'Could not reload configuration'} />
+        ) : null}
 
         <div className="kv-grid kv-grid--three">
           <div className="kv">
-            <span className="kv__k">Mode</span>
+            <span className="kv__k">{bn ? 'মোড' : 'Mode'}</span>
             <span className="kv__v">
               <Badge tone={ai?.mode === 'live' ? 'success' : 'warning'} icon={ai?.mode === 'live' ? 'sparkles' : 'shield'}>
-                {ai?.mode === 'live' ? 'Live AI' : 'Local only'}
+                {ai?.mode === 'live' ? (bn ? 'লাইভ এআই' : 'Live AI') : bn ? 'শুধু স্থানীয়' : 'Local only'}
               </Badge>
             </span>
           </div>
           <div className="kv">
-            <span className="kv__k">Provider</span>
+            <span className="kv__k">{bn ? 'প্রোভাইডার' : 'Provider'}</span>
             <span className="kv__v">{ai?.label ?? '—'}</span>
           </div>
           <div className="kv">
-            <span className="kv__k">Model</span>
-            <span className="kv__v">{ai?.model || 'none configured'}</span>
+            <span className="kv__k">{bn ? 'মডেল' : 'Model'}</span>
+            <span className="kv__v">{ai?.model || (bn ? 'কিছু কনফিগার করা নেই' : 'none configured')}</span>
           </div>
         </div>
 
-        <Alert tone={ai?.mode === 'live' ? 'info' : 'success'} title="Data handling">
-          <p>{ai?.privacy ?? 'No document text leaves this machine.'}</p>
+        <Alert tone={ai?.mode === 'live' ? 'info' : 'success'} title={bn ? 'ডেটা কীভাবে সামলানো হয়' : 'Data handling'}>
+          <p>{bn ? 'কোনো নথির লেখা এই মেশিন ছাড়ে না।' : ai?.privacy ?? 'No document text leaves this machine.'}</p>
           {ai?.providerTrainsOnData === false ? (
-            <p className="muted-xs">This provider states that it does not train on your inputs or outputs.</p>
+            <p className="muted-xs">
+              {bn
+                ? 'এই প্রোভাইডার জানায় যে তারা আপনার ইনপুট বা আউটপুট দিয়ে মডেল প্রশিক্ষণ দেয় না।'
+                : 'This provider states that it does not train on your inputs or outputs.'}
+            </p>
           ) : null}
           {ai?.providerTrainsOnData === true ? (
-            <p className="muted-xs">This provider may use free-tier inputs to improve its models — avoid private material.</p>
+            <p className="muted-xs">
+              {bn
+                ? 'এই প্রোভাইডার ফ্রি-টিয়ার ইনপুট তার মডেল উন্নত করতে ব্যবহার করতে পারে — ব্যক্তিগত উপকরণ এড়িয়ে চলুন।'
+                : 'This provider may use free-tier inputs to improve its models — avoid private material.'}
+            </p>
           ) : null}
         </Alert>
 
         {ai?.missingEnvVars?.length ? (
-          <Alert tone="warning" title="Live AI is not fully configured">
-            <p>Set these environment variables in the project <code className="md-code">.env</code> file, then restart the server:</p>
+          <Alert tone="warning" title={bn ? 'লাইভ এআই পুরোপুরি কনফিগার করা নেই' : 'Live AI is not fully configured'}>
+            <p>
+              {bn ? 'প্রকল্পের ' : 'Set these environment variables in the project '}
+              <code className="md-code">.env</code>
+              {bn ? ' ফাইলে এগুলো সেট করুন, তারপর সার্ভার আবার চালু করুন:' : ' file, then restart the server:'}
+            </p>
             <ul className="ls-list ls-list--compact">
               {ai.missingEnvVars.map((name) => (
                 <li key={name}>
@@ -417,14 +582,15 @@ export default function SettingsPage() {
             "adding a key" instructions read like the key is missing. */}
         {ai?.mode === 'live' ? null : (
           <>
-            <h3 className="subhead">Optional: enable a live model</h3>
+            <h3 className="subhead">{bn ? 'ঐচ্ছিক: লাইভ মডেল চালু করুন' : 'Optional: enable a live model'}</h3>
             <p className="muted">
-              The app is fully usable without a key. Adding one upgrades the wording of answers and quizzes;
-              retrieval, citations and the quiz fallback stay exactly the same.
+              {bn
+                ? 'কী ছাড়াও অ্যাপ পুরোপুরি ব্যবহার করা যায়। কী যোগ করলে উত্তর ও কুইজের ভাষা উন্নত হয়; retrieval, citation ও কুইজ fallback একই থাকে।'
+                : 'The app is fully usable without a key. Adding one upgrades the wording of answers and quizzes; retrieval, citations and the quiz fallback stay exactly the same.'}
             </p>
             <pre className="code-block">{ENV_SNIPPET}</pre>
             <p className="muted-xs">
-              Supported provider ids:{' '}
+              {bn ? 'সমর্থিত provider আইডি:' : 'Supported provider ids:'}{' '}
               {PROVIDER_IDS.map((id) => (
                 <span key={id} className="term-chip">
                   {id}
@@ -432,8 +598,11 @@ export default function SettingsPage() {
               ))}
             </p>
             <p className="muted-xs">
-              See <code className="md-code">.env.example</code> in the project root for the full list, including
-              per-provider privacy notes. The API key is read only by the server and is never sent to this page.
+              {bn ? 'সম্পূর্ণ তালিকা ও প্রতিটি provider-এর privacy নোটের জন্য প্রকল্পের মূলে ' : 'See '}
+              <code className="md-code">.env.example</code>
+              {bn
+                ? ' দেখুন। API কী শুধু সার্ভার পড়ে, এই পেজে কখনো পাঠানো হয় না।'
+                : ' in the project root for the full list, including per-provider privacy notes. The API key is read only by the server and is never sent to this page.'}
             </p>
           </>
         )}
@@ -441,53 +610,101 @@ export default function SettingsPage() {
 
       {config?.auth?.accounts ? <AccountCard /> : <StudyProfileCard />}
       {config?.auth?.accounts ? <ProfileDetailsCard /> : null}
+      <LearningProfileCard />
       <PreferencesCard />
       <DataRightsCard />
 
-      <Card title="Retrieval and limits" subtitle="What the server enforces for this profile.">
+      <Card
+        title={bn ? 'Retrieval ও সীমা' : 'Retrieval and limits'}
+        subtitle={bn ? 'এই প্রোফাইলের জন্য সার্ভার যা নিশ্চিত করে।' : 'What the server enforces for this profile.'}
+      >
         <div className="kv-grid kv-grid--three">
           <div className="kv">
-            <span className="kv__k">Passages per answer</span>
+            <span className="kv__k">{bn ? 'প্রতি উত্তরে প্যাসেজ' : 'Passages per answer'}</span>
             <span className="kv__v">{config?.retrieval?.topK ?? '—'}</span>
           </div>
           <div className="kv">
-            <span className="kv__k">Confidence threshold</span>
+            <span className="kv__k">{bn ? 'আস্থার সীমা' : 'Confidence threshold'}</span>
             <span className="kv__v">{config?.retrieval?.minScore ?? '—'}</span>
           </div>
           <div className="kv">
-            <span className="kv__k">Max upload size</span>
+            <span className="kv__k">{bn ? 'OCR' : 'OCR'}</span>
+            <span className="kv__v">
+              {config?.ocr?.enabled
+                ? `${config.ocr.languages ?? 'eng'} · ${bn ? 'সর্বোচ্চ' : 'up to'} ${config.ocr.maxPages ?? 10} ${bn ? 'পৃষ্ঠা' : 'pages'}`
+                : bn
+                  ? 'বন্ধ'
+                  : 'Off'}
+            </span>
+          </div>
+          <div className="kv">
+            <span className="kv__k">{bn ? 'সর্বোচ্চ আপলোড আকার' : 'Max upload size'}</span>
             <span className="kv__v">{formatBytes(limits?.maxUploadBytes ?? 0)}</span>
           </div>
           <div className="kv">
-            <span className="kv__k">Documents per profile</span>
+            <span className="kv__k">{bn ? 'প্রোফাইলপ্রতি নথি' : 'Documents per profile'}</span>
             <span className="kv__v">{limits?.maxDocuments ?? '—'}</span>
           </div>
           <div className="kv">
-            <span className="kv__k">Accepted file types</span>
+            <span className="kv__k">{bn ? 'গ্রহণযোগ্য ফাইল ধরন' : 'Accepted file types'}</span>
             <span className="kv__v">{(limits?.allowedExtensions ?? []).join(' · ') || '—'}</span>
           </div>
           <div className="kv">
-            <span className="kv__k">Max quiz questions</span>
+            <span className="kv__k">{bn ? 'সর্বোচ্চ কুইজ প্রশ্ন' : 'Max quiz questions'}</span>
             <span className="kv__v">{limits?.maxQuizQuestions ?? '—'}</span>
+          </div>
+          {config?.retrieval?.semantic ? (
+            <div className="kv">
+              <span className="kv__k">{bn ? 'এমবেডিং মডেল' : 'Embedding model'}</span>
+              <span className="kv__v">{config?.retrieval?.embeddingModel || '—'}</span>
+            </div>
+          ) : null}
+          <div className="kv">
+            <span className="kv__k">{bn ? 'অনুসন্ধান পদ্ধতি' : 'Search mode'}</span>
+            <span className="kv__v">
+              {config?.retrieval?.semantic
+                ? bn
+                  ? 'হাইব্রিড (কিওয়ার্ড + ভেক্টর)'
+                  : 'Hybrid (keywords + vectors)'
+                : bn
+                  ? 'কিওয়ার্ড (BM25)'
+                  : 'Keywords (BM25)'}
+            </span>
           </div>
         </div>
         <p className="muted-xs">
-          A passage is only used when its IDF-weighted term coverage reaches the confidence threshold.
-          Below it, the teacher refuses to answer instead of guessing from a weak match.
+          {bn
+            ? 'একটি প্যাসেজ তখনই ব্যবহার হয় যখন তার IDF-ভারিত শব্দ কভারেজ আস্থার সীমায় পৌঁছায়। তার নিচে শিক্ষক দুর্বল মিল থেকে অনুমান না করে উত্তর দিতে অস্বীকার করেন।'
+            : 'A passage is only used when its IDF-weighted term coverage reaches the confidence threshold. Below it, the teacher refuses to answer instead of guessing from a weak match.'}
+        </p>
+        <p className="muted-xs">
+          {config?.retrieval?.semantic
+            ? bn
+              ? 'হাইব্রিড মোডে প্যাসেজ ও প্রশ্নের ভেক্টর তৈরি করতে Google Gemini embedding ব্যবহার হয়। এতে আপনার নথির টেক্সট Google-এ যায়; ফাইল, প্রোফাইল আইডি বা আলাপের ইতিহাস যায় না। কেউ ভেক্টর না চাইলে EMBEDDINGS=off দিয়ে শুধু BM25 চালাতে পারেন।'
+              : 'Hybrid mode sends passage and question text to Google Gemini embeddings to build vectors. It does not send files, your profile id or conversation history. Set EMBEDDINGS=off to run keyword-only BM25.'
+            : bn
+              ? 'শুধু BM25: কোনো নথির টেক্সট এই সার্ভারের বাইরে যায় না।'
+              : 'BM25 only: no document text leaves this server for retrieval.'}
         </p>
       </Card>
 
-      <Card title="Your data" subtitle="Everything is stored on this machine.">
+      <Card title={bn ? 'আপনার ডেটা' : 'Your data'} subtitle={bn ? 'সবকিছু এই মেশিনেই সংরক্ষিত।' : 'Everything is stored on this machine.'}>
         <div className="stat-row stat-row--compact">
-          <StatTile label="Documents" value={formatNumber(materials.length)} hint={`${formatBytes(stored)} stored`} icon="file" />
-          <StatTile label="Indexed passages" value={formatNumber(health?.store?.passages ?? 0)} icon="database" />
-          <StatTile label="Sessions" value={formatNumber(health?.store?.sessions ?? 0)} icon="teacher" />
-          <StatTile label="Quiz attempts" value={formatNumber(health?.store?.attempts ?? 0)} icon="quiz" />
+          <StatTile
+            label={bn ? 'নথি' : 'Documents'}
+            value={formatNumber(materials.length)}
+            hint={bn ? `${formatBytes(stored)} সংরক্ষিত` : `${formatBytes(stored)} stored`}
+            icon="file"
+          />
+          <StatTile label={bn ? 'সূচিবদ্ধ প্যাসেজ' : 'Indexed passages'} value={formatNumber(health?.store?.passages ?? 0)} icon="database" />
+          <StatTile label={bn ? 'সেশন' : 'Sessions'} value={formatNumber(health?.store?.sessions ?? 0)} icon="teacher" />
+          <StatTile label={bn ? 'কুইজের চেষ্টা' : 'Quiz attempts'} value={formatNumber(health?.store?.attempts ?? 0)} icon="quiz" />
         </div>
 
         <p className="muted">
-          Removing a document deletes its stored file, its passages and its index entry. Session history and
-          quiz attempts can be deleted from their own screens.
+          {bn
+            ? 'একটি নথি সরালে তার সংরক্ষিত ফাইল, প্যাসেজ ও সূচির এন্ট্রি মুছে যায়। সেশন ইতিহাস ও কুইজের চেষ্টা নিজের নিজের পেজ থেকে মোছা যায়।'
+            : 'Removing a document deletes its stored file, its passages and its index entry. Session history and quiz attempts can be deleted from their own screens.'}
         </p>
 
         {health?.notes?.length ? (
@@ -501,35 +718,35 @@ export default function SettingsPage() {
         ) : null}
       </Card>
 
-      <Card title="About" subtitle="Build and provenance.">
+      <Card title={bn ? 'সম্পর্কে' : 'About'} subtitle={bn ? 'বিল্ড ও উৎস তথ্য।' : 'Build and provenance.'}>
         <div className="kv-grid kv-grid--three">
           <div className="kv">
-            <span className="kv__k">Version</span>
+            <span className="kv__k">{bn ? 'সংস্করণ' : 'Version'}</span>
             <span className="kv__v">v{config?.appVersion ?? health?.version ?? '—'}</span>
           </div>
           <div className="kv">
-            <span className="kv__k">Environment</span>
+            <span className="kv__k">{bn ? 'পরিবেশ' : 'Environment'}</span>
             <span className="kv__v">{health?.environment ?? '—'}</span>
           </div>
           <div className="kv">
-            <span className="kv__k">Server uptime</span>
+            <span className="kv__k">{bn ? 'সার্ভার চালু আছে' : 'Server uptime'}</span>
             <span className="kv__v">
               {health?.uptimeSeconds != null ? `${formatNumber(health.uptimeSeconds)} s` : '—'}
             </span>
           </div>
           <div className="kv">
-            <span className="kv__k">Study profile</span>
+            <span className="kv__k">{bn ? 'পড়ার প্রোফাইল' : 'Study profile'}</span>
             <span className="kv__v">{auth?.user?.email ?? learnerId}</span>
           </div>
           <div className="kv">
-            <span className="kv__k">Indexed documents</span>
+            <span className="kv__k">{bn ? 'সূচিবদ্ধ নথি' : 'Indexed documents'}</span>
             <span className="kv__v">
               {formatNumber(health?.retrieval?.indexedMaterials ?? 0)} ·{' '}
               {formatNumber(health?.retrieval?.uniqueTerms ?? 0)} unique terms
             </span>
           </div>
           <div className="kv">
-            <span className="kv__k">Last index build</span>
+            <span className="kv__k">{bn ? 'শেষ সূচি তৈরি' : 'Last index build'}</span>
             <span className="kv__v">{health?.retrieval?.builtAt ? health.retrieval.builtAt.slice(11, 19) + ' UTC' : '—'}</span>
           </div>
         </div>
@@ -542,15 +759,22 @@ export default function SettingsPage() {
             <Icon name="user" size={15} /> Team NITER_Parallax
           </li>
           <li>
-            <Icon name="shield" size={15} /> Answers are verified against retrieved passages; invented citations are
-            stripped before display.
+            <Icon name="shield" size={15} />{' '}
+            {bn
+              ? 'উত্তর পাওয়া প্যাসেজের সঙ্গে যাচাই করা হয়; বানানো citation দেখানোর আগে সরিয়ে দেওয়া হয়।'
+              : 'Answers are verified against retrieved passages; invented citations are stripped before display.'}
           </li>
           <li>
-            <Icon name="target" size={15} /> LearnSphere AI does not measure mastery, ability or learning gain.
+            <Icon name="target" size={15} />{' '}
+            {bn
+              ? 'LearnSphere AI দক্ষতা, সামর্থ্য বা শেখার অর্জন মাপে না।'
+              : 'LearnSphere AI reports recorded practice separately from verified quiz performance. It does not guarantee knowledge or predict a grade.'}
           </li>
         </ul>
         <p className="muted-xs">
-          {materials.length} document{pluralise(materials.length, '', 's')} in this profile.
+          {bn
+            ? `এই প্রোফাইলে ${materials.length}টি নথি।`
+            : `${materials.length} document${pluralise(materials.length, '', 's')} in this profile.`}
         </p>
       </Card>
     </div>

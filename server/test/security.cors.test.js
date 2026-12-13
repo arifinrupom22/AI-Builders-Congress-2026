@@ -66,6 +66,17 @@ test('cors: an explicitly allowed origin receives the CORS grant', () => {
   assert.equal(headers['Access-Control-Allow-Credentials'], 'true');
 });
 
+test('cors: the preflight allows the Authorization header a bearer token needs', () => {
+  const guard = corsGuard(['https://allowed.example']);
+  const { headers } = call(guard, {
+    origin: 'https://allowed.example',
+    host: 'api.example',
+    method: 'OPTIONS',
+  });
+  assert.match(headers['Access-Control-Allow-Headers'], /Authorization/i);
+  assert.match(headers['Access-Control-Allow-Headers'], /X-CSRF-Token/i);
+});
+
 test('cors: a request without an Origin passes through', () => {
   const guard = corsGuard([]);
   const { outcome } = call(guard, { host: '127.0.0.1:8787' });

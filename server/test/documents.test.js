@@ -172,6 +172,9 @@ test('every advertised extension is one the extractor can read', async () => {
     '.docm',
     '.rtf',
     '.odt',
+    '.png',
+    '.jpg',
+    '.jpeg',
   ]);
   for (const ext of SUPPORTED_EXTENSIONS) {
     assert.ok(ext.startsWith('.'), `${ext} must include the dot`);

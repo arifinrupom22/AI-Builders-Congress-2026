@@ -37,7 +37,15 @@ const updateBody = z.object({
   language: language.optional(),
 });
 
-const taskBody = z.object({ status: z.enum(['planned', 'done', 'paused']) });
+const taskBody = z
+  .object({
+    status: z.enum(['planned', 'done', 'paused']).optional(),
+    // Moving a task to another day keeps it the same task and its id.
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date in YYYY-MM-DD form.').optional(),
+  })
+  .refine((body) => body.status !== undefined || body.date !== undefined, {
+    message: 'Provide a status, a new date, or both.',
+  });
 
 /** Today .. one year out. A plan for yesterday is not a plan. */
 function assertPlannerDate(value) {
@@ -97,11 +105,20 @@ export function plannerRouter({ plannerService }) {
 
   router.patch('/:id/tasks/:taskId', async (req, res) => {
     const body = parseBody(taskBody, req.body);
+    const plan = await plannerService.get(req.learnerId, req.params.id);
+    if (!plan) throw AppError.notFound('That study plan is not in your library.');
+    if (body.date) {
+      if (!isIsoDate(body.date)) throw AppError.badRequest('Use a real calendar date in YYYY-MM-DD form.');
+      const today = new Date().toISOString().slice(0, 10);
+      if (body.date < today) throw AppError.badRequest('A task cannot be rescheduled into the past.');
+      if (body.date > plan.examDate) throw AppError.badRequest('A task cannot be rescheduled after the exam date.');
+    }
     const result = await plannerService.setTask({
       learnerId: req.learnerId,
       id: req.params.id,
       taskId: req.params.taskId,
       status: body.status,
+      date: body.date ?? null,
     });
     if (!result) throw AppError.notFound('That task or study plan was not found.');
     if (!result.task) throw AppError.notFound('That task is not part of this study plan.');

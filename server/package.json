@@ -15,10 +15,12 @@
     "test:eval": "node --test \"test/eval.test.js\""
   },
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "dotenv": "^18.0.7",
     "express": "^5.3.0",
     "multer": "^2.4.0",
     "pdfjs-dist": "^6.4.299",
+    "tesseract.js": "^7.0.0",
     "zod": "^4.6.7"
   }
 }

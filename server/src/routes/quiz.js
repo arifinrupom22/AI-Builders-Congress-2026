@@ -20,12 +20,18 @@ const generateSchema = z.object({
   language: z.enum(['en', 'bn']).nullable().optional(),
   // A recall drill is definitions only; mixed adds statement recognition.
   style: z.enum(['recall', 'mixed']).nullable().optional(),
+  // auto reads recorded practice; the explicit levels let a learner override it.
+  difficulty: z.enum(['auto', 'foundation', 'standard', 'challenge']).nullable().optional(),
   // Optional study timer. Null/absent means untimed practice.
   timeLimitMinutes: z.coerce.number().int().min(1).max(180).nullable().optional(),
 });
 
 const submitSchema = z.object({
-  answers: z.array(z.number().int().min(0).max(3).nullable()).min(1).max(50),
+  // An option index, a short-answer string, or null for skipped.
+  answers: z
+    .array(z.union([z.number().int().min(0).max(3), z.string().trim().max(300)]) .nullable())
+    .min(1)
+    .max(50),
   // Client-reported time on the timer. Recorded as context only: it is never
   // used to adjust the score, and a submission after the limit is accepted.
   elapsedSeconds: z.coerce.number().int().min(0).max(86_400).nullable().optional(),
@@ -53,6 +59,7 @@ export function quizRouter({ store, quizService, config }) {
       questionCount: Math.min(body.questionCount, config.limits.maxQuizQuestions),
       language: body.language ?? null,
       style: body.style ?? 'mixed',
+      difficulty: body.difficulty ?? 'auto',
       timeLimitSeconds: body.timeLimitMinutes ? body.timeLimitMinutes * 60 : null,
     });
 
@@ -71,6 +78,8 @@ export function quizRouter({ store, quizService, config }) {
           return res.status(201).json({
       quiz: toPublicQuiz(result.quiz),
       style: result.quiz.style ?? 'mixed',
+      difficulty: result.quiz.difficulty ?? 'standard',
+      difficultyReason: result.quiz.difficultyReason ?? null,
       timeLimitSeconds: result.quiz.timeLimitSeconds ?? null,
       generationMode: result.generationMode,
       fallback: result.fallback,

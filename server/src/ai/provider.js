@@ -98,9 +98,32 @@ export function stripReasoning(text) {
 function createSingleProvider(slot, logger) {
   const { providerId, baseUrl, apiKey, model, timeoutMs } = slot;
   const endpoint = `${baseUrl}/chat/completions`;
+  // A provider that answered 429 is rate-limited. Asking it again on the next
+  // call burns the free tier and adds latency, so it is skipped until the
+  // provider's own Retry-After (or a conservative default) has passed. The
+  // fallback provider still answers in the meantime.
+  let rateLimitedUntil = 0;
+  let rateLimitMessage = null;
+  const DEFAULT_RATE_LIMIT_COOLDOWN_MS = 30_000;
   // Groq's gpt-oss models think before they write and bill that thinking to the
   // same output budget. Low effort keeps answers fast and leaves room for text.
   const reasoningEffort = providerId === 'groq' && /gpt-oss/i.test(model) ? 'low' : null;
+
+  /**
+   * How long the provider asked us to wait, in milliseconds.
+   *
+   * `Retry-After` is either a number of seconds or an HTTP date. An unparseable
+   * or missing header falls back to the caller's default.
+   */
+  function retryAfterMs(response) {
+    const raw = response.headers?.get?.('retry-after');
+    if (!raw) return null;
+    const seconds = Number(raw);
+    if (Number.isFinite(seconds) && seconds >= 0) return Math.round(seconds * 1000);
+    const date = Date.parse(raw);
+    if (Number.isFinite(date)) return Math.max(0, date - Date.now());
+    return null;
+  }
 
   /** One error for every non-2xx answer, so both paths explain it the same way. */
   async function errorFor(response) {
@@ -108,23 +131,51 @@ function createSingleProvider(slot, logger) {
     // request. Provider messages are safe to relay for 4xx (they describe the
     // request we made, not the material).
     await response.text().catch(() => '');
-    const hint =
-      response.status === 401 || response.status === 403
+    const rateLimited = response.status === 429;
+    const wait = rateLimited ? (retryAfterMs(response) ?? DEFAULT_RATE_LIMIT_COOLDOWN_MS) : 0;
+    const hint = rateLimited
+      ? 'The AI provider rate limit was reached.'
+      : response.status === 401 || response.status === 403
         ? 'The AI provider rejected the API key.'
-        : response.status === 429
-          ? 'The AI provider rate limit was reached.'
-          : response.status === 404
-            ? `The AI provider does not recognise the model "${model}".`
-            : 'The AI provider returned an error.';
-    return new AiProviderError(hint, {
-      status: response.status === 429 ? 429 : 502,
-      code: response.status === 401 || response.status === 403 ? 'ai_auth_failed' : 'ai_provider_error',
-      retryable: RETRY_STATUSES.has(response.status),
+        : response.status === 404
+          ? `The AI provider does not recognise the model "${model}".`
+          : 'The AI provider returned an error.';
+    const error = new AiProviderError(hint, {
+      status: rateLimited ? 429 : 502,
+      code: rateLimited
+        ? 'ai_rate_limited'
+        : response.status === 401 || response.status === 403
+          ? 'ai_auth_failed'
+          : 'ai_provider_error',
+      // A rate-limited provider is NOT retried here: the fallback provider is
+      // tried instead. Retrying 429 three times is what produced the repeated
+      // rate-limit failures in the development logs.
+      retryable: rateLimited ? false : RETRY_STATUSES.has(response.status),
       providerId,
     });
+    if (rateLimited) {
+      rateLimitedUntil = Date.now() + wait;
+      rateLimitMessage = hint;
+      error.retryAfterMs = wait;
+    }
+    return error;
   }
 
   async function once({ messages, temperature, maxTokens, signal }, attempt) {
+    // Skip a provider that is still inside its rate-limit window. The chain
+    // moves to the next key instead of waiting, so the student is not blocked.
+    if (Date.now() < rateLimitedUntil) {
+      const wait = rateLimitedUntil - Date.now();
+      const error = new AiProviderError(rateLimitMessage ?? 'The AI provider rate limit was reached.', {
+        status: 429,
+        code: 'ai_rate_limited',
+        retryable: false,
+        providerId,
+      });
+      error.retryAfterMs = wait;
+      throw error;
+    }
+
     const timeout = AbortSignal.timeout(timeoutMs);
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
@@ -178,6 +229,18 @@ function createSingleProvider(slot, logger) {
    * still verifies it (citations, language) before the answer is stored.
    */
   async function streamOnce({ messages, temperature, maxTokens, signal, onDelta }, attempt) {
+    if (Date.now() < rateLimitedUntil) {
+      const wait = rateLimitedUntil - Date.now();
+      const error = new AiProviderError(rateLimitMessage ?? 'The AI provider rate limit was reached.', {
+        status: 429,
+        code: 'ai_rate_limited',
+        retryable: false,
+        providerId,
+      });
+      error.retryAfterMs = wait;
+      throw error;
+    }
+
     const timeout = AbortSignal.timeout(timeoutMs);
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
