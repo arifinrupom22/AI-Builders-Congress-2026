@@ -167,13 +167,94 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     : null;
 
   /**
+   * Translate a search question into the language of the student's material.
+   *
+   * A Bangla chapter and an English question have no words in common, so the
+   * keyword search finds nothing and the student gets a general answer instead
+   * of the notes they uploaded. One short model call bridges that gap; it runs
+   * only when the scripts genuinely differ, and a failure just keeps the
+   * original search.
+   */
+  const translationCache = new Map();
+  async function translateForSearch(text, target) {
+    if (!provider) return null;
+    const key = `${target}:${String(text).slice(0, 300)}`;
+    if (translationCache.has(key)) return translationCache.get(key);
+    try {
+      const result = await provider.chat({
+        messages: [
+          {
+            role: 'system',
+            content: `You translate a student's study question into ${target}. Reply with the translation only: no quotes, no explanation, no headings. Keep numbers, formulas and technical terms unchanged when they are clearer that way.`,
+          },
+          { role: 'user', content: String(text).slice(0, 500) },
+        ],
+        temperature: 0,
+        maxTokens: 200,
+      });
+      const translated = String(result?.content ?? '')
+        .replace(/^[\s"'\u201c\u201d]+|[\s"'\u201c\u201d]+$/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 300);
+      if (!translated) return null;
+      if (translationCache.size > 200) translationCache.delete(translationCache.keys().next().value);
+      translationCache.set(key, translated);
+      return translated;
+    } catch (err) {
+      logger.warn('search translation failed', { message: err.message });
+      return null;
+    }
+  }
+
+  /**
+   * Rewrite a finished answer in the language of the question.
+   *
+   * A directive cannot always save the answer: when every passage in CONTEXT is
+   * Bangla, a small model drifts back to Bangla even after being told the
+   * student asked in English. This is the last resort, used only when both the
+   * first answer and its retry missed the language. It translates the text that
+   * already exists, so structure, formulas and [S#] markers stay as they were.
+   */
+  async function rewriteInLanguage(text, language, { maxTokens = 1600, signal = null } = {}) {
+    if (!provider) return null;
+    const source = String(text ?? '').trim();
+    if (!source) return null;
+    const target =
+      language === 'bn'
+        ? 'Bangla script (Bengali). Every heading, sentence and closing question must be Bangla; keep code, formulas and widely used technical terms in English.'
+        : 'English. Every heading, sentence and closing question must be English; do not use Bangla script at all.';
+    try {
+      const result = await provider.chat({
+        messages: [
+          {
+            role: 'system',
+            content: `You translate a tutor's answer into ${target}. Reply with the translated answer only: same markdown headings, same order, same [S#] citation markers, and the same facts. Do not add, remove or explain anything.`,
+          },
+          { role: 'user', content: source.slice(0, 8000) },
+        ],
+        temperature: 0.1,
+        maxTokens,
+        ...(signal ? { signal } : {}),
+      });
+      const translated = String(result?.content ?? '').trim();
+      return translated || null;
+    } catch (err) {
+      logger.warn('answer language rewrite failed', { message: err.message });
+      return null;
+    }
+  }
+
+  /**
    * Ask the model, then enforce the answer language.
    *
    * A Bangla question answered in English, or an explicit English request
    * answered in Bangla, is a wrong answer rather than a style preference. One
    * retry restates the rule in the last message (which small models follow far
    * more reliably than the style block), and whichever attempt actually matches
-   * the requested language wins.
+   * the requested language wins. If the retry misses too, the answer is
+   * rewritten into the question's language, because the student must never
+   * read an answer in a language they did not ask in.
    */
   async function chatWithLanguage({ messages, maxTokens, temperature = 0.25, language, onDelta = null, signal = null }) {
     const withDirective = (directive) =>
@@ -210,6 +291,31 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         if (better) chosen = retry;
       } catch (err) {
         logger.warn('language retry failed, keeping the first answer', { message: err.message });
+      }
+    }
+
+    // Both attempts can miss: a chapter written in Bangla pulls the model back
+    // to Bangla, and a Bangla term in the notes pulls it the other way. The
+    // rewrite is the guarantee, not another hint to the same model call.
+    const stillWrong =
+      language === 'bn'
+        ? needsBanglaRetry(language, chosen.content)
+        : needsEnglishRetry(language, chosen.content);
+    if (stillWrong) {
+      const rewritten = await rewriteInLanguage(chosen.content, language, { maxTokens, signal });
+      if (rewritten) {
+        const matches =
+          language === 'bn'
+            ? !needsBanglaRetry(language, rewritten)
+            : !needsEnglishRetry(language, rewritten);
+        const better =
+          language === 'bn'
+            ? banglaCharCount(rewritten) > banglaCharCount(chosen.content)
+            : latinCharCount(rewritten) > latinCharCount(chosen.content);
+        if (matches && better) {
+          logger.info('answer rewritten into the language of the question', { language });
+          chosen = { ...chosen, content: rewritten };
+        }
       }
     }
 
@@ -666,6 +772,34 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     let askedQuestion = spelling.corrected || question;
     let instructionLanguage = null;
     let search = await retrieval.search({ learnerId, query: retrievalQuery, materialIds });
+
+    // Cross-language search: the uploaded book is in Bangla and the question is
+    // in English (or the reverse), so keyword matching can find nothing. The
+    // answer then falls back to general knowledge while the student's own notes
+    // sit unused. Translate the question once and search again.
+    if (!search.supported && search.hasMaterials && typeof retrieval.allPassages === 'function') {
+      try {
+        const available = await retrieval.allPassages(learnerId, materialIds);
+        const sample = (available ?? []).slice(0, 40);
+        const banglaShare = sample.length
+          ? sample.filter((passage) => /[\u0980-\u09FF]/.test(String(passage.text ?? ''))).length / sample.length
+          : 0;
+        const questionHasBangla = /[\u0980-\u09FF]/.test(question);
+        const differs = questionHasBangla ? banglaShare < 0.4 : banglaShare > 0.6;
+        if (differs) {
+          const translated = await translateForSearch(question, questionHasBangla ? 'English' : 'Bangla');
+          if (translated) {
+            const retried = await retrieval.search({ learnerId, query: translated, materialIds });
+            if (retried.supported) {
+              search = retried;
+              logger.info('cross-language search matched the material', { learnerId });
+            }
+          }
+        }
+      } catch (err) {
+        logger.warn('cross-language search skipped', { message: err.message });
+      }
+    }
 
     if (request.language && request.explicit && previousQuestion && !search.supported) {
       const prior = String(previousQuestion).trim();

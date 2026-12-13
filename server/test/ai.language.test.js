@@ -136,6 +136,85 @@ test('a wordless follow-up keeps the language of the turn it continues', async (
   assert.equal(requestedLanguage(calls[0]), 'bn');
 });
 
+test('an English question stays English even when the answer and its retry come back in Bangla', async () => {
+  // A Bangla chapter in CONTEXT can beat the language rule twice. The answer
+  // must still reach the student in English, so a failed retry is rewritten.
+  const calls = [];
+  const provider = {
+    id: 'stub',
+    label: 'Stub',
+    model: 'stub-1',
+    async chat({ messages }) {
+      calls.push(messages);
+      const isRewrite = /You translate a tutor's answer/.test(messages[0].content);
+      if (isRewrite) {
+        return {
+          content: 'Stomata are small pores on a leaf that let gases in and out. [S1]',
+          providerId: 'stub',
+        };
+      }
+      return {
+        content: 'স্টোমাটা হলো পাতার ছোট ছিদ্র, যা গ্যাস বিনিময়ের পথ হিসেবে কাজ করে। [S1]',
+        providerId: 'stub',
+      };
+    },
+  };
+  const retrieval = {
+    async search() {
+      return {
+        results: [
+          {
+            passageId: 'p1',
+            materialId: 'm1',
+            documentName: 'bangla.txt',
+            pageNumber: 1,
+            score: 5,
+            matchedTerms: ['stomata'],
+            text: 'পাতার স্টোমাটা হলো ছোট ছিদ্র, যা গ্যাস বিনিময়ের পথ হিসেবে কাজ করে।',
+          },
+        ],
+        queryTerms: ['stomata'],
+        unknownTerms: [],
+        knownTerms: 1,
+        vocabularyOk: true,
+        reason: 'matched',
+        candidates: [],
+        documentsSearched: 1,
+        hasMaterials: true,
+        searchedMaterialIds: ['m1'],
+        minScore: 0.35,
+        topK: 6,
+        supported: true,
+      };
+    },
+    async allPassages() {
+      return [{ id: 'p1', text: 'পাতার স্টোমাটা হলো ছোট ছিদ্র, যা গ্যাস বিনিময়ের পথ হিসেবে কাজ করে।' }];
+    },
+    async listMaterials() {
+      return [{ id: 'm1', name: 'bangla.txt', status: 'ready' }];
+    },
+    async vocabulary() {
+      return [];
+    },
+  };
+  const teacher = createTeacher({
+    retrieval,
+    provider,
+    config: { retrieval: { contextChars: 6000 } },
+    logger: { info() {}, warn() {}, debug() {} },
+  });
+
+  const result = await teacher.answer({
+    learnerId: 'l1',
+    question: 'What is the role of stomata in a leaf?',
+    scope: 'all',
+  });
+
+  assert.equal(calls.length, 3, 'first answer, one retry, then one rewrite');
+  assert.equal(needsEnglishRetry('en', result.answer), false);
+  assert.match(result.answer, /Stomata are small pores/);
+});
+
 test('a short Bangla answer to an English question is retried, not shipped', () => {
   // Mostly Bangla with almost no English is a wrong-language answer, whatever
   // its length. A count-only rule let short Bangla answers through.

@@ -10,7 +10,6 @@ import { Badge, Button } from './ui.jsx';
 import { PreferencesControls } from './PublicChrome.jsx';
 import { PwaStatus } from './PwaStatus.jsx';
 import { SectionAura } from './SectionAura.jsx';
-import { CursorArrow } from './CursorArrow.jsx';
 import { navSoundOn, playNavSound, setNavSound } from '../lib/sound.js';
 import { sectionFor } from '../lib/sections.js';
 import { isFirebaseConfigured } from '../lib/firebase.js';
@@ -417,8 +416,6 @@ export function AppShell({ route, children }) {
       ) : null}
 
       <SectionAura section={section} />
-      {/* Smoke follows the pointer, tinted by this section's hues and the theme. */}
-      <CursorArrow hue={section.hue} />
 
       <div className="app__main">
         <header className="app__header">

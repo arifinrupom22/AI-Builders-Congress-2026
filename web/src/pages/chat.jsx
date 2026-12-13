@@ -14,21 +14,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { bilingual } from '../lib/i18n.js';
 import { useApp } from '../store/AppContext.jsx';
-import { navigate, replace } from '../lib/router.jsx';
+import { navigate } from '../lib/router.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { Button, Card, ErrorPanel, Field, Spinner } from '../components/ui.jsx';
-import { RichText } from '../lib/markdown.jsx';
 import { ScopePicker } from '../components/ScopePicker.jsx';
+import { ChatThread } from '../components/ChatThread.jsx';
 import {
   VOICE_LANGUAGE_OPTIONS,
   preferredSpeechLanguage,
   primeSpeechSynthesis,
   requestMicrophoneAccess,
+  speakText,
   speechRecognitionSupported,
   speechSynthesisSupported,
   startDictation,
   stopSpeaking,
-  transcriptSpeechLanguage,
 } from '../lib/voice.js';
 import { formatRelative, truncate } from '../lib/format.js';
 
@@ -150,7 +150,7 @@ function ModeHint({ modes, mode, bn }) {
 }
 
 export default function ChatPage({ route }) {
-  const { config, materials, notify, learnerId, language } = useApp();
+  const { config, materials, notify, learnerId, language, refreshMaterials } = useApp();
   const modes = config?.answerModes ?? [{ id: 'simple', label: 'Explain simply', description: '' }];
   const lengths = config?.answerLengths ?? [{ id: 'standard', label: 'Standard' }];
 
@@ -166,7 +166,18 @@ export default function ChatPage({ route }) {
   // cited one, and a follow-up keeps the same source.
   const [scopeMode, setScopeMode] = useState('material_ai');
   const [question, setQuestion] = useState('');
+  // Files attached with the (+) button, a drop or a paste. An attachment is
+  // uploaded as a document, so its text is searchable and its answer cites it.
+  const [attachments, setAttachments] = useState([]);
+  const [dragging, setDragging] = useState(false);
+  const fileRef = useRef(null);
   const [sessions, setSessions] = useState([]);
+  // The conversation on screen: every stored message of the current session,
+  // newest at the bottom, plus the answer being written. A question continues
+  // this session instead of opening a separate page for one answer.
+  const [sessionId, setSessionId] = useState(() => route?.params?.get('session') || null);
+  const [thread, setThread] = useState([]);
+  const [loadingThread, setLoadingThread] = useState(false);
   const [asking, setAsking] = useState(false);
   // Which working stage is showing while a question is in flight.
   const [stage, setStage] = useState(0);
@@ -197,6 +208,12 @@ export default function ChatPage({ route }) {
 
   const bn = language === 'bn';
   const readyMaterials = materials.filter((m) => m.status === 'ready');
+  // What the (+) button offers: pictures from the gallery or camera, and the
+  // same document types My Materials accepts.
+  const acceptTypes = useMemo(
+    () => ['image/*', ...(config?.limits?.allowedExtensions ?? [])].join(','),
+    [config],
+  );
 
   // Advance the working stages while a question is in flight.
   useEffect(() => {
@@ -218,6 +235,70 @@ export default function ChatPage({ route }) {
     }
   }, []);
 
+  // Load one whole conversation, in order. The composer then continues it.
+  const loadThread = useCallback(
+    async (id) => {
+      if (!id) {
+        setThread([]);
+        setSessionId(null);
+        return;
+      }
+      setLoadingThread(true);
+      try {
+        const data = await api.getSession(id);
+        setThread(data.session?.messages ?? []);
+        setSessionId(id);
+      } catch (err) {
+        notify(err.message, 'error');
+      } finally {
+        setLoadingThread(false);
+      }
+    },
+    [notify],
+  );
+
+  const addFiles = useCallback(
+    (list) => {
+      const files = Array.from(list ?? []).filter(Boolean);
+      if (files.length === 0) return;
+      setAttachments((current) => {
+        const room = Math.max(0, 5 - current.length);
+        if (files.length > room) notify(bn ? 'একসাথে সর্বোচ্চ ৫টি ফাইল দেওয়া যায়।' : 'You can attach up to 5 files at once.', 'warning');
+        return [
+          ...current,
+          ...files.slice(0, room).map((file) => ({
+            id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            file,
+            // A preview URL for pictures, and the name for a document.
+            preview: file.type?.startsWith('image/') ? URL.createObjectURL(file) : null,
+            name: file.name || (bn ? 'ছবি' : 'Image'),
+          })),
+        ];
+      });
+    },
+    [bn, notify],
+  );
+
+  const removeAttachment = useCallback((id) => {
+    setAttachments((current) => {
+      const found = current.find((item) => item.id === id);
+      if (found?.preview) URL.revokeObjectURL(found.preview);
+      return current.filter((item) => item.id !== id);
+    });
+  }, []);
+
+  // Nothing leaks: every preview URL made for an attachment is released when
+  // the page closes.
+  useEffect(
+    () => () => {
+      attachments.forEach((item) => {
+        if (item.preview) URL.revokeObjectURL(item.preview);
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
   // A link like #/chat?q=<text> prefills the composer. The Visual Study Studio
   // uses it for "ask the AI Teacher about this concept".
   useEffect(() => {
@@ -231,12 +312,12 @@ export default function ChatPage({ route }) {
     }
   }, [route?.params]);
 
-  // Older links point at a thread inside this page. Answers live on their own
-  // page now, so send those links there instead of opening an empty composer.
+  // A session link (from the question list, or the answer page's back link)
+  // opens that conversation in this thread.
   useEffect(() => {
     const requested = route?.params?.get('session');
-    if (requested) replace(`/chat/answer?session=${encodeURIComponent(requested)}`);
-  }, [route?.params]);
+    if (requested) loadThread(requested);
+  }, [route?.params, loadThread]);
 
   useEffect(() => {
     loadSessions();
@@ -274,14 +355,6 @@ export default function ChatPage({ route }) {
     ].filter(Boolean);
   }, [readyMaterials, bn]);
 
-  const openAnswer = useCallback(
-    (sessionId, answerIndex) => {
-      const read = readAloud && canSpeak ? '&read=1' : '';
-      navigate(`/chat/answer?session=${encodeURIComponent(sessionId)}&m=${answerIndex}&fresh=1${read}`);
-    },
-    [readAloud, canSpeak],
-  );
-
   const ask = useCallback(
     async (text) => {
       const value = String(text ?? question).trim();
@@ -307,6 +380,24 @@ export default function ChatPage({ route }) {
       streamRef.current = controller;
 
       try {
+        // An attached picture or document is uploaded first, so the question is
+        // answered from it and every claim cites it like any other material.
+        let attachmentIds = [];
+        if (attachments.length > 0) {
+          setLiveStage(bn ? 'সংযুক্ত ফাইল যোগ করা হচ্ছে…' : 'Adding the attached file…');
+          for (const item of attachments) {
+            const uploaded = await api.uploadMaterial(item.file);
+            const id = uploaded?.material?.id;
+            if (id) attachmentIds.push(id);
+          }
+          if (attachmentIds.length === 0) {
+            throw new Error(
+              bn ? 'সংযুক্ত ফাইলটি যোগ করা যায়নি।' : 'The attached file could not be added.',
+            );
+          }
+          if (typeof refreshMaterials === 'function') await refreshMaterials();
+        }
+
         // A question asked here starts a new session; follow-ups continue one
         // from the answer page, which is what keeps "explain that again" on the
         // same topic instead of turning it into a new subject.
@@ -317,18 +408,20 @@ export default function ChatPage({ route }) {
         // A selection only narrows the search when the student chose
         // "Selected documents". Choosing all, or choosing selected with nothing
         // ticked, searches every ready document and says so on screen.
-        const selectedIds = scope.length ? scope : null;
+        const selectedIds = attachmentIds.length > 0 ? attachmentIds : scope.length ? scope : null;
         // Choosing specific documents always keeps the answer inside those
         // documents: material + AI never mixes general knowledge into a source
         // the student explicitly named.
         const requestScope =
-          scopeMode === 'general'
-            ? 'general'
-            : selectedIds
-              ? 'selected'
-              : scopeMode === 'material_ai'
-                ? 'material_ai'
-                : 'all';
+          attachmentIds.length > 0
+            ? 'selected'
+            : scopeMode === 'general'
+              ? 'general'
+              : selectedIds
+                ? 'selected'
+                : scopeMode === 'material_ai'
+                  ? 'material_ai'
+                  : 'all';
         const result = await api.askStream(
           {
             question: value,
@@ -336,7 +429,8 @@ export default function ChatPage({ route }) {
             length,
             materialIds: requestScope === 'general' ? null : selectedIds,
             scope: requestScope,
-            sessionId: null,
+            // Continue the conversation on screen; a first question starts one.
+            sessionId,
           },
           {
             signal: controller.signal,
@@ -345,9 +439,31 @@ export default function ChatPage({ route }) {
           },
         );
         setQuestion('');
+        // The attachment is part of the library now, so the chip goes away but
+        // the file stays in My Materials.
+        setAttachments((current) => {
+          current.forEach((item) => {
+            if (item.preview) URL.revokeObjectURL(item.preview);
+          });
+          return [];
+        });
         loadSessions();
-        // A fresh session is stored as the question, then its answer.
-        openAnswer(result.sessionId, 1);
+        // The stored session is the source of truth: it holds the question and
+        // the checked answer, so the thread shows exactly what was saved.
+        setSessionId(result.sessionId);
+        try {
+          const saved = await api.getSession(result.sessionId);
+          const messages = saved.session?.messages ?? [];
+          setThread(messages);
+          // "Read answers aloud" still works in the thread: the newest answer is
+          // spoken once, and only when the student asked for it.
+          if (readAloud && canSpeak) {
+            const last = [...messages].reverse().find((message) => message.role === 'assistant');
+            if (last?.content) speakText(last.content, { lang: 'auto' });
+          }
+        } catch {
+          /* the answer is stored; opening the session again will show it */
+        }
       } catch (err) {
         setError(err);
         setLiveAnswer('');
@@ -357,7 +473,7 @@ export default function ChatPage({ route }) {
         setAsking(false);
       }
     },
-    [question, mode, length, scope, scopeMode, notify, loadSessions, openAnswer],
+    [question, mode, length, scope, scopeMode, sessionId, notify, loadSessions, readAloud, canSpeak, attachments, bn, refreshMaterials],
   );
 
   /**
@@ -425,22 +541,14 @@ export default function ChatPage({ route }) {
         setListeningLanguage(null);
         const transcript = String(finalText ?? '').trim();
         if (transcript.length >= 2) {
-          // The transcript goes into the box, not straight to the server. A
-          // recogniser that misheard one word used to send that mistake as the
-          // question; now the student reads it, edits it and presses Ask.
+          // A spoken question is sent without another click. The student asked
+          // with their voice, so waiting for Ask was an extra step that felt
+          // broken. The transcript is also put in the box, so the thread shows
+          // the exact words that were sent.
           setQuestion(transcript);
-          setTranscriptReady(true);
-          const transcriptLanguage = transcriptSpeechLanguage(transcript);
-          const heardOtherScript = speechLanguage === 'bn-BD' && transcriptLanguage === 'en-US';
-          const heardOtherWay = speechLanguage === 'en-US' && transcriptLanguage === 'bn-BD';
-          setVoiceNotice(
-            voiceNoticeText(
-            heardOtherScript || heardOtherWay
-              ? 'Transcript ready, but the browser recognised it in a different language than you chose. Try again with the other voice language, or edit the text and press Ask.'
-              : 'Transcript ready. Check the text, edit anything the browser misheard, then press Ask.',
-              language,
-            ),
-          );
+          setTranscriptReady(false);
+          setVoiceNotice(null);
+          ask(transcript);
         } else {
           // Nothing was heard: put the typed draft back instead of clearing it,
           // and say so rather than leaving the student guessing.
@@ -465,6 +573,50 @@ export default function ChatPage({ route }) {
 
   return (
     <div className="page chat chat--ask">
+      {thread.length > 0 || asking || loadingThread ? (
+        <Card
+          className="chat__thread-card"
+          title={bn ? 'কথোপকথন' : 'Conversation'}
+          subtitle={
+            bn
+              ? 'প্রতিটি প্রশ্ন ও উত্তর নিচে নিচে সাজানো থাকে — ঠিক চ্যাটের মতো।'
+              : 'Every question and answer stays here, newest at the bottom, like a chat.'
+          }
+          actions={
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="plus"
+              onClick={() => {
+                setThread([]);
+                setSessionId(null);
+                setQuestion('');
+                setError(null);
+              }}
+            >
+              {bn ? 'নতুন কথোপকথন' : 'New chat'}
+            </Button>
+          }
+        >
+          {loadingThread && thread.length === 0 ? (
+            <p className="muted">
+              <Spinner size={16} /> {bn ? 'কথোপকথন খোলা হচ্ছে…' : 'Opening the conversation…'}
+            </p>
+          ) : (
+            <ChatThread
+              sessionId={sessionId}
+              messages={thread}
+              liveAnswer={liveAnswer}
+              asking={asking}
+              bn={bn}
+              onOpenAnswer={(index) =>
+                navigate(`/chat/answer?session=${encodeURIComponent(sessionId)}&m=${index}`)
+              }
+            />
+          )}
+        </Card>
+      ) : null}
+
       <Card
         className="chat__ask"
         title={bn ? 'AI শিক্ষককে জিজ্ঞাসা করুন' : 'Ask the AI Teacher'}
@@ -475,10 +627,20 @@ export default function ChatPage({ route }) {
         }
       >
         <form
-          className="composer composer--flush"
+          className={`composer composer--flush${dragging ? ' composer--drop' : ''}`}
           onSubmit={(e) => {
             e.preventDefault();
             ask();
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            addFiles(e.dataTransfer.files);
           }}
         >
           <ModeControls modes={modes} lengths={lengths} mode={mode} length={length} onMode={setMode} onLength={setLength} bn={bn} />
@@ -553,6 +715,47 @@ export default function ChatPage({ route }) {
           )}
 
           <div className="composer__input">
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              accept={acceptTypes}
+              className="sr-only"
+              onChange={(e) => {
+                addFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            {attachments.length ? (
+              <ul className="composer__attachments" aria-label={bn ? 'সংযুক্ত ফাইল' : 'Attachments'}>
+                {attachments.map((item) => (
+                  <li key={item.id} className="composer__attachment">
+                    {item.preview ? (
+                      <img src={item.preview} alt={item.name} />
+                    ) : (
+                      <span className="composer__attachment-file" aria-hidden="true">
+                        <Icon name="library" size={16} />
+                      </span>
+                    )}
+                    <span className="composer__attachment-name">{item.name}</span>
+                    <button
+                      type="button"
+                      className="composer__attachment-remove"
+                      aria-label={bn ? `${item.name} সরান` : `Remove ${item.name}`}
+                      onClick={() => removeAttachment(item.id)}
+                    >
+                      <Icon name="close" size={13} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {dragging ? (
+              <p className="composer__hint composer__hint--live">
+                <Icon name="library" size={13} />{' '}
+                {bn ? 'এখানে ছবি বা ফাইল ছেড়ে দিন' : 'Drop a picture or a file here'}
+              </p>
+            ) : null}
             {listening ? (
               <p className="composer__hint composer__hint--live">
                 <Icon name="mic" size={13} /> Listening (
@@ -562,8 +765,8 @@ export default function ChatPage({ route }) {
                     ? 'English'
                     : 'auto'}
                 ) — {bn
-                  ? 'বলুন। থামলে লেখা দেখে সম্পাদনা করে “জিজ্ঞাসা করুন” চাপুন।'
-                  : 'Speak. When you stop, review the transcript, edit it if needed, then press Ask.'}
+                  ? 'বলুন। থামলে প্রশ্ন নিজেই পাঠানো হবে, তারপর উত্তর শুরু হবে।'
+                  : 'Speak. When you stop, the question is sent and the answer starts.'}
               </p>
             ) : null}
             {!listening && voiceNotice ? (
@@ -614,7 +817,16 @@ export default function ChatPage({ route }) {
                   : 'Ask about a topic in your material, or paste a question you are stuck on…'
               }
               onChange={(e) => setQuestion(e.target.value)}
-                            onKeyDown={(e) => {
+              onPaste={(e) => {
+                // A screenshot pasted with Ctrl+V becomes an attachment, like a
+                // chat app, instead of a base64 string in the question.
+                const files = Array.from(e.clipboardData?.files ?? []);
+                if (files.length > 0) {
+                  e.preventDefault();
+                  addFiles(files);
+                }
+              }}
+              onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                   e.preventDefault();
                   ask();
@@ -626,6 +838,19 @@ export default function ChatPage({ route }) {
                 {question.length}/{config?.limits?.chatQuestionMaxChars ?? 2000} · {bn ? 'Ctrl+Enter দিয়ে পাঠান' : 'Ctrl+Enter to send'}
               </span>
               <div className="composer__send">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  icon="plus"
+                  className="composer__attach"
+                  disabled={asking}
+                  title={bn ? 'ছবি বা নথি যোগ করুন' : 'Add a picture or a document'}
+                  aria-label={bn ? 'ছবি বা নথি যোগ করুন' : 'Add a picture or a document'}
+                  onClick={() => fileRef.current?.click()}
+                >
+                  {bn ? 'ছবি / ফাইল' : 'Image / file'}
+                </Button>
                 {canDictate ? (
                   <div className="composer__voice">
                                         <label className="sr-only" htmlFor="chat-voice-language">
@@ -683,54 +908,17 @@ export default function ChatPage({ route }) {
             {canDictate ? (
               <p className="muted-xs">
                 {bn
-                  ? 'স্বয়ংক্রিয় (Auto) আপনার লেখা বা অ্যাপের ভাষা ধরে একটি ভাষা বেছে নেয়; এক রেকর্ডিংয়ে মিশ্র বাংলা-ইংরেজি (Banglish) ভুল শোনা হতে পারে। লেখাটি (transcript) যাচাই করুন। LearnSphere অডিও আপলোড করে না; তবে ব্রাউজারের স্পিচ সেবা নিজের নীতিতে অডিও প্রক্রিয়া করতে পারে।'
-                  : 'Auto chooses one recognition language from your draft or app language; mixed Bangla-English/Banglish may be misheard. Review the transcript. LearnSphere does not upload audio, though your browser’s speech service may process it under its own policy.'}
+                  ? 'স্বয়ংক্রিয় (Auto) আপনার লেখা বা অ্যাপের ভাষা ধরে একটি ভাষা বেছে নেয়; মিশ্র বাংলা-ইংরেজি (Banglish) ভুল শোনা হতে পারে। কথা থামলেই প্রশ্নটি যেমন শোনা গেছে তেমনই পাঠানো হয়, তাই স্পষ্ট করে বলুন। LearnSphere অডিও আপলোড করে না; তবে ব্রাউজারের স্পিচ সেবা নিজের নীতিতে অডিও প্রক্রিয়া করতে পারে।'
+                  : 'Auto chooses one recognition language from your draft or app language; mixed Bangla-English/Banglish may be misheard. When you stop speaking, the question is sent exactly as it was heard, so speak clearly. LearnSphere does not upload audio, though your browser’s speech service may process it under its own policy.'}
               </p>
             ) : null}
           </div>
         </form>
 
-        {asking ? (
-          <div className="chat__working">
-            {liveAnswer ? (
-              <>
-                <p className="ls-loading__label">
-                  <Spinner size={16} /> {bn ? 'উত্তর লেখা হচ্ছে…' : 'Writing the answer…'}
-                </p>
-                <div className="chat__live" aria-live="polite">
-                  <RichText text={liveAnswer} citations={[]} />
-                  <span className="msg__caret" aria-hidden="true" />
-                </div>
-                <p className="muted-xs">
-                  {bn
-                    ? 'যাচাই করা উত্তরটি উৎসসহ আলাদা পাতায় খুলবে, তৈরি হলে।'
-                    : 'The checked answer, with its sources, opens on its own page when it is ready.'}
-                </p>
-              </>
-            ) : (
-              <>
-                <p className="ls-loading__label">
-                  <Spinner size={16} /> {liveStage ?? (bn ? 'আপনার উপকরণ থেকে কাজ হচ্ছে…' : 'Working from your material…')}
-                </p>
-                <ol className="chat__stages">
-                  {(bn ? STAGE_BN : ANSWER_STAGES).map((label, index) => (
-                    <li
-                      key={label}
-                      className={`chat__stage${index < stage ? ' is-done' : index === stage ? ' is-active' : ''}`}
-                    >
-                      {label}
-                    </li>
-                  ))}
-                </ol>
-                <p className="muted-xs">
-                  {bilingual(
-                    'The answer starts here as it is written, then opens on its own page with its sources.',
-                    'উত্তরটি লেখার সঙ্গে সঙ্গে এখানে শুরু হয়, তারপর উৎসসহ নিজের পাতায় খোলে।',
-                  )}
-                </p>
-              </>
-            )}
-          </div>
+        {asking && !liveAnswer ? (
+          <p className="composer__hint composer__hint--live">
+            <Spinner size={14} /> {liveStage ?? (bn ? 'আপনার উপকরণ থেকে কাজ হচ্ছে…' : 'Working from your material…')}
+          </p>
         ) : null}
 
         {error ? (
@@ -756,7 +944,7 @@ export default function ChatPage({ route }) {
       <Card
         className="chat__recent"
         title={bn ? 'আপনার প্রশ্ন' : 'Your questions'}
-        subtitle={bn ? 'প্রতিটি উত্তর আলাদা পাতায় খোলে, একবারে একটি।' : 'Each answer opens on its own page, one at a time.'}
+        subtitle={bn ? 'যেকোনো কথোপকথন আবার খুলে নিচে নিচে পড়ুন।' : 'Open any conversation again and read it here, newest last.'}
         actions={
           sessions.length ? (
             <Button variant="ghost" size="sm" icon="refresh" onClick={loadSessions}>
@@ -773,7 +961,7 @@ export default function ChatPage({ route }) {
           <ul className="question-list">
             {sessions.map((session) => (
               <li key={session.id} className="question-row">
-                <a className="question-row__link" href={`#/chat/answer?session=${encodeURIComponent(session.id)}`}>
+                <a className="question-row__link" href={`#/chat?session=${encodeURIComponent(session.id)}`}>
                   <span className="question-row__title">{session.title}</span>
                   <span className="question-row__meta">
                     {session.messageCount} {bn ? 'বার্তা' : `message${session.messageCount === 1 ? '' : 's'}`} ·{' '}

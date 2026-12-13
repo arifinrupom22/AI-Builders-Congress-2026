@@ -10,8 +10,9 @@
  *   - nothing plays until the visitor clicks something, because browsers block
  *     audio before a gesture and a page that makes noise on load is hostile,
  *   - the volume is low and the sound is under 150 ms, so it reads as a click,
- *   - sounds are OFF by default: an app that makes noise before the visitor asks
- *     for it is a nuisance, so only an explicit choice turns them on,
+ *   - sounds are ON by default, as they were before: a quiet click on a menu
+ *     entry is part of the app's feel, and the switch in the sidebar turns it
+ *     off for anyone who does not want it,
  *   - that choice is remembered.
  */
 const STORAGE_KEY = 'learnsphere.navSound';
@@ -25,11 +26,11 @@ let enabled = readEnabled();
 
 function readEnabled() {
   try {
-    // Default off: only the visitor can turn menu sounds on, and only their own
-    // stored choice counts. An upload or a failed request can never make a sound.
-    return window.localStorage.getItem(STORAGE_KEY) === '1';
+    // On unless the visitor turned it off: only their own stored choice counts.
+    // An upload or a failed request can never make a sound.
+    return window.localStorage.getItem(STORAGE_KEY) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 

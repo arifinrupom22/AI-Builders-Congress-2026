@@ -12,6 +12,7 @@ import { AppShell, findNavEntry, navTitle } from './components/AppShell.jsx';
 import { Alert, Button } from './components/ui.jsx';
 import { Icon } from './components/Icons.jsx';
 import { BootIntro } from './components/BootIntro.jsx';
+import { NeonCursor } from './components/NeonCursor.jsx';
 import { isFirebaseConfigured } from './lib/firebase.js';
 import { bilingual } from './lib/i18n.js';
 
@@ -375,6 +376,8 @@ export function App() {
     <ErrorBoundary>
       <AppProvider>
         <Runtime />
+        {/* One neon pointer for the whole app, mounted here and nowhere else. */}
+        <NeonCursor />
       </AppProvider>
     </ErrorBoundary>
   );

@@ -37,7 +37,6 @@ import {
 } from '../lib/voice.js';
 import { formatRelative, pluralise, truncate } from '../lib/format.js';
 import { bilingual } from '../lib/i18n.js';
-import { shouldOfferImage } from '../lib/imageRelevance.js';
 
 const NO_BANGLA_VOICE = {
   en: 'This browser has no Bangla speech voice available. Enable a Bangla voice in your browser or operating-system speech settings to read Bangla answers aloud. English speech may still be available.',
@@ -475,12 +474,6 @@ export default function AnswerPage({ route }) {
   const [speechPaused, setSpeechPaused] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState(null);
   const [reveal, setReveal] = useState(null);
-  // One picture per answer: a real Commons image where one exists, otherwise a
-  // generated diagram. Loaded after the answer, so text never waits for it.
-  const [picture, setPicture] = useState(null);
-  // The picture is shown from an object URL: an <img> request cannot carry the
-  // Firebase ID token, so the image is fetched with the API headers instead.
-  const [pictureSrc, setPictureSrc] = useState(null);
   const [followUp, setFollowUp] = useState('');
   const [asking, setAsking] = useState(false);
   // The follow-up answer as it is written, shown while the student waits.
@@ -495,9 +488,6 @@ export default function AnswerPage({ route }) {
   const [requestingMic, setRequestingMic] = useState(false);
   const recognitionRef = useRef(null);
   const stoppedByHandRef = useRef(false);
-  // One click, one request: a second click while a picture is being made is
-  // ignored even if the button is somehow still on screen.
-  const imageRequestRef = useRef(false);
   const canSpeak = useMemo(() => speechSynthesisSupported(), []);
   const canDictate = useMemo(() => speechRecognitionSupported(), []);
   const autoReadIndex = useRef(null);
@@ -635,65 +625,6 @@ export default function AnswerPage({ route }) {
   useEffect(() => {
     primeSpeechSynthesis();
   }, []);
-
-  // Pictures are optional. Opening an answer requests nothing: the answer is
-  // text-only until the student presses "Generate image". This effect only
-  // clears the previous answer's picture when a different answer is shown, so
-  // one answer's picture never appears under another.
-  useEffect(() => {
-    setPicture(null);
-    setPictureSrc(null);
-    imageRequestRef.current = false;
-  }, [turn?.index]);
-
-  const generateImage = useCallback(() => {
-    const content = String(turn?.answer?.content ?? '');
-    if (!content || imageRequestRef.current) return;
-    // One explicit action, one request. Greetings, refusals and ordinary
-    // explanations are never illustrated unless the student asks for it.
-    imageRequestRef.current = true;
-    setPicture({ state: 'loading' });
-    api
-      .illustrate({
-        // A corrected technical term, not the misspelled word, so a picture
-        // search can never return a place for "acurator".
-        question: turn.answer?.spelling?.term ?? turn.question?.text ?? '',
-        answer: content.slice(0, 1600),
-      })
-      .then((data) => {
-        setPicture(
-          data?.illustration
-            ? { state: 'ready', illustration: data.illustration }
-            : { state: 'none', note: data?.note ?? null },
-        );
-      })
-      .catch(() => setPicture({ state: 'none', note: null }))
-      .finally(() => {
-        imageRequestRef.current = false;
-      });
-  }, [turn]);
-
-  // Fetch the illustration with this session's credentials, then show the blob.
-  // Without this the figure is a 401 under Firebase authentication, because the
-  // browser cannot attach an Authorization header to an <img> request.
-  useEffect(() => {
-    const imageUrl = picture?.state === 'ready' ? picture.illustration?.imageUrl : null;
-    setPictureSrc(null);
-    if (!imageUrl) return undefined;
-    let created = null;
-    const controller = new AbortController();
-    api
-      .illustrationImage(imageUrl, { signal: controller.signal })
-      .then((url) => {
-        created = url;
-        setPictureSrc(url);
-      })
-      .catch(() => setPictureSrc(null));
-    return () => {
-      controller.abort();
-      if (created) URL.revokeObjectURL(created);
-    };
-  }, [picture]);
 
   // A long answer keeps talking after it scrolls past, so Escape stops it from
   // anywhere on the page, as does the dock that floats while it speaks.
@@ -1008,62 +939,6 @@ export default function AnswerPage({ route }) {
                 {bn ? 'সাধারণভাবে ব্যাখ্যা করো' : 'Explain generally'}
               </Button>
             </div>
-          ) : null}
-
-          {shouldOfferImage({ kind: turn?.answer?.kind, question: turn?.question?.text }) &&
-          picture?.state !== 'ready' &&
-          picture?.state !== 'loading' ? (
-            <div className="row-actions" style={{ marginTop: '0.75rem' }}>
-              <Button variant="secondary" size="sm" icon="sparkles" onClick={generateImage}>
-                {bn ? 'ছবি তৈরি করুন' : 'Generate image'}
-              </Button>
-              {picture?.state === 'none' ? (
-                <span className="muted-xs">
-                  {bn ? 'এই উত্তরের জন্য উপযুক্ত ছবি পাওয়া যায়নি।' : 'No suitable picture was found for this answer.'}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-
-          {picture?.state === 'loading' ? (
-            <figure className="answer__figure answer__figure--waiting" aria-live="polite">
-              <span className="answer__figure-shimmer" aria-hidden="true" />
-              <figcaption>
-                <Spinner size={14} /> Looking for a picture that explains this…
-              </figcaption>
-            </figure>
-          ) : null}
-
-          {picture?.state === 'ready' ? (
-            <figure className={`answer__figure answer__figure--${picture.illustration.kind}`}>
-              {pictureSrc ? (
-                <img
-                  src={pictureSrc}
-                  alt={picture.illustration.title || 'Picture for this answer'}
-                  decoding="async"
-                />
-              ) : null}
-              <figcaption>
-                <span className="answer__figure-caption">{picture.illustration.caption}</span>
-                {picture.illustration.pageUrl ? (
-                  <a
-                    className="answer__figure-link"
-                    href={picture.illustration.pageUrl}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                  >
-                    <Icon name="globe" size={13} />
-                    <span>Open the original on {picture.illustration.source}</span>
-                  </a>
-                ) : (
-                  <span className="answer__figure-source">
-                    <Icon name="sparkles" size={13} />
-                    <span>{picture.illustration.source}</span>
-                  </span>
-                )}
-                <span className="answer__figure-credit">{picture.illustration.credit}</span>
-              </figcaption>
-            </figure>
           ) : null}
 
           {/* Language, Listen, Speak and Ask stay together in one row. The row

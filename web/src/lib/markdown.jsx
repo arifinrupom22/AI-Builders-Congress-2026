@@ -12,6 +12,7 @@
  */
 import { useMemo } from 'react';
 import { bilingual } from './i18n.js';
+import { previewMath } from './mathText.js';
 
 const INLINE_PATTERN =
   '(\\*\\*[^*]+\\*\\*|`[^`]+`|\\*[^*\\n]+\\*|_[^_\\n]+_|\\[[^\\]]+\\]\\([^)\\s]+\\)|\\[[SW]\\d+\\])';
@@ -274,7 +275,11 @@ function parseBlocks(text, citations, onCitation) {
 }
 
 export function RichText({ text, citations = [], onCitation, className = '' }) {
-  const blocks = useMemo(() => parseBlocks(text, citations, onCitation), [text, citations, onCitation]);
+  // A draft answer arrives straight from the model, so LaTeX may still be in it.
+  // Tidying it here keeps the streaming text readable without waiting for the
+  // verified answer. Finished answers are already plain text, so this is a no-op.
+  const readable = useMemo(() => previewMath(text), [text]);
+  const blocks = useMemo(() => parseBlocks(readable, citations, onCitation), [readable, citations, onCitation]);
   if (!text) return null;
   return <div className={`rich-text ${className}`.trim()}>{blocks}</div>;
 }

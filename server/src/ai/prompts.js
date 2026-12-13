@@ -96,7 +96,15 @@ A useful answer explains the idea; it does not re-serve the notes.
 
 ## STYLE
 - Teach, do not summarise mechanically: explain causes, connect ideas, and point at what a student typically gets wrong.
-- Use headings and short paragraphs. Bold the key term. Keep maths inline and plain.
+- Use headings and short paragraphs. Bold the key term.
+
+## MATHS
+- Write maths as plain readable text: x^2 - 5x + 6 = 0, x = (-b \u00b1 \u221a(b^2 - 4ac)) / 2a, H2O, CO2.
+- Never use LaTeX: no backslash delimiter pairs around a formula, no dollar signs around it, and no backslash commands such as frac, sqrt, times, cdot or Rightarrow. Never wrap a formula in brackets only to mark it as maths.
+- Write the symbols directly: \u00b2 \u00b3 \u221a \u00d7 \u00f7 \u00b1 \u2260 \u2264 \u2265 \u21d2 \u03c0 \u00b0. Write x\u00b2, not x^2, and a\u00d7b, not a\times b.
+- Never put a formula inside extra brackets: write (A+B)\u00b2 = A\u00b2 + 2AB + B\u00b2, not ((A+B)^2 = A^2 + 2AB + B^2). One formula per line, then its explanation on the next line.
+- For an equation or a calculation, put each step on its own numbered line: the expression first, then the reason the step is allowed. Give the final answer in the first sentence and check it by substitution.
+- For a maths problem the worked solution is the example. Do not invent a story or an everyday analogy that does not fit the algebra; if a real-world example does not help, leave the Example section out.
 - Match the student's language. Answer in Bangla when the question is written in Bangla script OR in Banglish (Bangla typed in Latin letters, for example "photosynthesis ki vabe hoy" or "Bangla e bujhao"): Banglish is Bangla, not English, so write the answer in Bangla script and keep technical terms in English where that is clearer. A question with even a few Bangla words and the rest English technical terms is still a Bangla question ("photosynthesis \u0995\u09c0?", "DNA \u0995\u09c0\u09ad\u09be\u09ac\u09c7 \u0995\u09be\u099c \u0995\u09b0\u09c7?"). Answer in English only for a genuinely English question. This rule outranks the wording of the question: Latin letters alone do not make a question English, and never switch language halfway through an answer.
 - Never claim the student has improved or mastered anything; you do not measure that.`;
 
@@ -250,11 +258,105 @@ function outputFormatBlock({ lengthId, grounded }) {
 /** Characters from Chinese, Japanese and Korean scripts, which a Bangla answer never uses. */
 const CJK_RE = /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/g;
 
+/** Superscript and subscript digits, so x^2 reads as x\u00b2 in the answer. */
+const SUPERSCRIPT = { 0: '\u2070', 1: '\u00b9', 2: '\u00b2', 3: '\u00b3', 4: '\u2074', 5: '\u2075', 6: '\u2076', 7: '\u2077', 8: '\u2078', 9: '\u2079', n: '\u207f', i: '\u2071', '+': '\u207a', '-': '\u207b', '=': '\u207c', '(': '\u207d', ')': '\u207e' };
+const SUBSCRIPT = { 0: '\u2080', 1: '\u2081', 2: '\u2082', 3: '\u2083', 4: '\u2084', 5: '\u2085', 6: '\u2086', 7: '\u2087', 8: '\u2088', 9: '\u2089', n: '\u2099', i: '\u1d62', '+': '\u208a', '-': '\u208b', '=': '\u208c', '(': '\u208d', ')': '\u208e' };
+
+/** Map every character of a script group, or give up and keep the original. */
+function mapScript(body, table) {
+  let out = '';
+  for (const ch of body) {
+    if (ch === ' ') {
+      out += ' ';
+      continue;
+    }
+    if (!(ch in table)) return null;
+    out += table[ch];
+  }
+  return out;
+}
+
+/**
+ * Turn LaTeX maths into the plain text a student can read.
+ *
+ * Small models write `\(x^2-5x+6=0\)` and `\Rightarrow`. Stripping only the
+ * backslashes left the answer full of stray brackets and commands, which is
+ * what made a correct solution look broken. Code fences are left alone.
+ */
+function cleanMathChunk(chunk) {
+  let out = chunk;
+  out = out.replace(/\\sqrt\{([^{}]*)\}/g, '\u221a($1)');
+  out = out.replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1)/($2)');
+  const symbols = [
+    [/\\times/g, '\u00d7'],
+    [/\\cdot/g, '\u00b7'],
+    [/\\div/g, '\u00f7'],
+    [/\\pm/g, '\u00b1'],
+    [/\\mp/g, '\u2213'],
+    [/\\(?:leq|le)(?![a-zA-Z])/g, '\u2264'],
+    [/\\(?:geq|ge)(?![a-zA-Z])/g, '\u2265'],
+    [/\\(?:neq|ne)(?![a-zA-Z])/g, '\u2260'],
+    [/\\approx/g, '\u2248'],
+    [/\\infty/g, '\u221e'],
+    [/\\(?:Rightarrow|implies)/g, '\u21d2'],
+    [/\\(?:rightarrow|to)(?![a-zA-Z])/g, '\u2192'],
+    [/\\leftarrow/g, '\u2190'],
+    [/\\pi(?![a-zA-Z])/g, '\u03c0'],
+    [/\\alpha(?![a-zA-Z])/g, '\u03b1'],
+    [/\\beta(?![a-zA-Z])/g, '\u03b2'],
+    [/\\gamma(?![a-zA-Z])/g, '\u03b3'],
+    [/\\theta(?![a-zA-Z])/g, '\u03b8'],
+    [/\\lambda(?![a-zA-Z])/g, '\u03bb'],
+    [/\\mu(?![a-zA-Z])/g, '\u03bc'],
+    [/\\Delta/g, '\u0394'],
+    [/\\delta/g, '\u03b4'],
+    [/\\Sigma/g, '\u03a3'],
+    [/\\sum/g, '\u2211'],
+    [/\\int/g, '\u222b'],
+    [/\\degree(?![a-zA-Z])/g, '\u00b0'],
+    [/\^\{?\\circ\}?/g, '\u00b0'],
+    [/\\angle(?![a-zA-Z])/g, '\u2220'],
+    [/\\vec\{?([^{}]*)\}?/g, '$1\u20d7'],
+    [/\\log(?![a-zA-Z])/g, 'log'],
+    [/\\ln(?![a-zA-Z])/g, 'ln'],
+    [/\\sin(?![a-zA-Z])/g, 'sin'],
+    [/\\cos(?![a-zA-Z])/g, 'cos'],
+    [/\\tan(?![a-zA-Z])/g, 'tan'],
+    [/\\(?:quad|qquad)/g, '  '],
+    [/\\text\{([^{}]*)\}/g, '$1'],
+    [/\\mathrm\{([^{}]*)\}/g, '$1'],
+  ];
+  for (const [pattern, replacement] of symbols) out = out.replace(pattern, replacement);
+  // Spacing commands: \; \, \! \: and a lone escaped space.
+  out = out.replace(/\\[;,!: ]/g, ' ');
+  // Exponents and subscripts of any length: x^{12}, 10^{-3}, a_n. Each
+  // character is mapped, and the whole group is left alone if one is unknown.
+  out = out.replace(/\^\{([^{}]*)\}/g, (match, body) => mapScript(body, SUPERSCRIPT) ?? match);
+  out = out.replace(/_\{([^{}]*)\}/g, (match, body) => mapScript(body, SUBSCRIPT) ?? match);
+  out = out.replace(/\^([0-9n+-]+)/g, (match, body) => mapScript(body, SUPERSCRIPT) ?? match);
+  out = out.replace(/_([0-9]+)/g, (match, body) => mapScript(body, SUBSCRIPT) ?? match);
+  return out;
+}
+
+function normaliseMath(text) {
+  // Split on fenced code so a backslash inside code is never rewritten.
+  return String(text)
+    .split(/(```[\s\S]*?```)/)
+    .map((part, index) => (index % 2 === 1 ? part : cleanMathChunk(part)))
+    .join('');
+}
+
 export function normaliseAnswerFormat(text, language = 'en') {
   let out = String(text ?? '');
   // Invisible joiners and BOM characters arrive from copied Bangla text and
   // break words visibly ("যশেখ" instead of "শেখ").
   out = out.replace(/[\u200B-\u200D\uFEFF]/g, '');
+  // LaTeX maths delimiters mark a formula, not brackets. They must be removed
+  // with their own parenthesis, or every equation keeps a stray "( ... )".
+  out = out.replace(/\\\[([\s\S]*?)\\\]/g, (_, body) => `\n${String(body).trim()}\n`);
+  out = out.replace(/\\\(([\s\S]*?)\\\)/g, (_, body) => String(body).trim());
+  out = out.replace(/\$\$([\s\S]*?)\$\$/g, (_, body) => `\n${String(body).trim()}\n`);
+  out = normaliseMath(out);
   out = out.replace(/\\([()[\]])/g, '$1');
   // Full-width square brackets arrive from some models (【W1】) and would not be
   // recognised as a citation chip, so they are shown as literal text.
@@ -366,7 +468,8 @@ A student may send one long prompt with several questions or numbered parts. Ans
 6. Never claim the student has improved or mastered anything.
 7. Never mention a training cutoff, a knowledge cutoff, an "as of my last update", or that you "cannot access real-time information". That is never the answer. If LIVE WEB RESULTS are supplied they are the current truth: prefer them over your memory, cite them, and never contradict them with an older fact. If they are not supplied and the question depends on current facts, say in one sentence what you cannot verify, then teach the stable part.
 8. Match the student's language exactly. A question written in Bangla script is answered in Bangla script even when its technical terms are English ("photosynthesis \u0995\u09c0?" gets a Bangla answer). A genuinely English question gets an English answer. Never switch language halfway through.
-9. If you cannot tell what is being asked - the key words name no topic you recognise, or they look like a mistyped or mis-heard word - do not pick a topic and explain it. Say in one sentence what you think they meant ("did you mean photosynthesis?") and stop. Inventing a subject for an unclear word is the worst answer you can give: it is confidently about something the student never asked.`;
+9. Write maths as plain readable text with the symbols themselves (x\u00b2 - 5x + 6 = 0, \u221a, \u00b1, \u00d7, \u21d2), never as LaTeX. Put each step of a solution on its own line, and never wrap a formula in brackets only to mark it as maths or inside extra brackets: write (A+B)\u00b2 = A\u00b2 + 2AB + B\u00b2.
+10. If you cannot tell what is being asked - the key words name no topic you recognise, or they look like a mistyped or mis-heard word - do not pick a topic and explain it. Say in one sentence what you think they meant ("did you mean photosynthesis?") and stop. Inventing a subject for an unclear word is the worst answer you can give: it is confidently about something the student never asked.`;
 
 /**
  * The live-web block for a general-knowledge answer.

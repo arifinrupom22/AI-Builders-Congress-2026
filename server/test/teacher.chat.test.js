@@ -317,6 +317,15 @@ test('a Bangla answer gets Bangla headings and no stray LaTeX escapes', () => {
   assert.match(normaliseAnswerFormat(raw, 'en'), /\*\*Short answer\*\*/);
 });
 
+test('LaTeX maths becomes readable symbols, including multi-character powers', () => {
+  const raw = String.raw`**Short answer**
+\((A+B)^2 = A^2 + 2AB + B^2\), so \(x^{12} + y_2 = \sqrt{9} = 3 \times 3\).`;
+  const formatted = normaliseAnswerFormat(raw, 'en');
+  assert.match(formatted, /\(A\+B\)\u00b2 = A\u00b2 \+ 2AB \+ B\u00b2/);
+  assert.match(formatted, /x\u00b9\u00b2 \+ y\u2082 = \u221a\(9\) = 3 \u00d7 3/);
+  assert.doesNotMatch(formatted, /\\times|\\sqrt|\^2/);
+});
+
 test('the grounded prompt carries the earlier turns', () => {
   const messages = buildAnswerMessages({
     question: 'aro bolo',

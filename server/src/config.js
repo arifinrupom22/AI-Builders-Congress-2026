@@ -352,7 +352,10 @@ export const config = Object.freeze({
   dataDir: str('LEARNSPHERE_DATA_DIR') || path.join(SERVER_ROOT, 'data'),
 
   upload: {
-    maxBytes: num('MAX_UPLOAD_MB', 20, { min: 1, max: 100 }) * 1024 * 1024,
+    // A textbook PDF is often over 100 MB, so the default is generous. The
+    // upload is held in memory (multer.memoryStorage), so the cap is bounded
+    // rather than unlimited.
+    maxBytes: num('MAX_UPLOAD_MB', 200, { min: 1, max: 500 }) * 1024 * 1024,
     maxDocuments: num('MAX_DOCUMENTS', 50, { min: 1, max: 1000 }),
     maxFilesPerRequest: num('MAX_FILES_PER_UPLOAD', 10, { min: 1, max: 50 }),
     // Every extension here has a reader in documents/extract.js. The list is
