@@ -99,6 +99,13 @@ const SMALL_TALK_RULES = [
   { category: 'greeting', re: /^how (?:are|r) (?:you|u)(?: doing)?$/i },
   { category: 'greeting', re: /^what'?s up$/i },
   { category: 'greeting', re: /^(?:\u09b9\u09be\u0987|\u09b9\u09cd\u09af\u09be\u09b2\u09cb|\u09b8\u09be\u09b2\u09be\u09ae|\u09a8\u09ae\u09b8\u09cd\u0995\u09be\u09b0)$/ },
+  // "হ্যালো এআই" is a greeting with the tutor's name, not a study question.
+  // Missed here, it fell through to the general prompt and came back as an
+  // essay about how the AI works, complete with the answer-format headings.
+  {
+    category: 'greeting',
+    re: /^(?:\u09b9\u09be\u0987|\u09b9\u09cd\u09af\u09be\u09b2\u09cb|\u09b9\u09c7\u09b2\u09cb|\u09b8\u09be\u09b2\u09be\u09ae|\u0986\u09b8\u09b8\u09be\u09b2\u09be\u09ae\u09c1 \u0986\u09b2\u09be\u0987\u0995\u09c1\u09ae)(?:\s+(?:\u098f\u0986\u0987|ai|\u09ac\u09a8\u09cd\u09a7\u09c1|\u09b8\u09cd\u09af\u09be\u09b0|teacher|tutor|\u09ac\u099f|bot))?$/,
+  },
   { category: 'greeting', re: /^(?:\u0995\u09c7\u09ae\u09a8 \u0986\u099b\u09cb|\u0995\u09c7\u09ae\u09a8 \u0986\u099b\u09c7\u09a8|\u0995\u09bf \u0996\u09ac\u09b0)$/ },
   {
     category: 'thanks',

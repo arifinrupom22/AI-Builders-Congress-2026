@@ -769,7 +769,12 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       ? `${String(lastUserTurn).slice(0, 300)} ${cleanedTopic || question}`.trim()
       : ownQuery;
 
-    let askedQuestion = spelling.corrected || question;
+    // The answer is about the student's own message. `spelling.corrected` is
+    // the topic-only form, so using it here silently dropped words such as
+    // "ekhon" (now) - which made a current-affairs question look stable and
+    // skipped the live lookup. Use the corrected term only when a typo was
+    // actually corrected.
+    let askedQuestion = spelling.corrections.length > 0 ? spelling.corrected : question;
     let instructionLanguage = null;
     let search = await retrieval.search({ learnerId, query: retrievalQuery, materialIds });
 
@@ -940,7 +945,10 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         language,
         banglish,
         materialTitles,
-        history,
+        // A new question must not be pulled back into the previous topic by
+        // the transcript. Earlier turns are shown only when the message is a
+        // follow-up ("aro bolo", "why?") and therefore needs them.
+        history: followUp ? history : [],
         timeSensitive,
         today: new Date().toISOString().slice(0, 10),
         live,
@@ -1068,6 +1076,27 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
                 'The model did not use the live results, so this answer is a short summary of the headlines retrieved for your question.',
             });
           }
+        }
+      }
+
+      // An office question has one checkable fact. A model that answers "I
+      // cannot verify the name" while the office article names the incumbent is
+      // wrong, so the answer must contain that name. If it does not, the digest
+      // states it with its source instead of the model's hedge.
+      const officeFact = (live?.results ?? []).find((result) => result.incumbent);
+      if (officeFact && !answerText.includes(officeFact.incumbent)) {
+        const digest = buildLiveDigest({ language, live });
+        if (digest) {
+          logger.warn('office-holder name missing from the answer, using the sourced digest', {
+            learnerId,
+          });
+          answerText = digest;
+          usedDigest = true;
+          generalWarnings.push({
+            code: 'live_office_fact_used',
+            message:
+              'The live office article names the current holder, so this answer states that name with its source instead of the model\u2019s guess.',
+          });
         }
       }
 

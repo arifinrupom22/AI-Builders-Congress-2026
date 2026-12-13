@@ -68,6 +68,33 @@ function officeFor(text) {
 }
 
 /**
+ * Search strings for the office article, most specific first.
+ *
+ * The full question is a poor encyclopedia query: "bolto ekhon Bangladesher
+ * prodhanmontrir nam ki" returned nothing for the office article, so the lookup
+ * fell back to news about the previous prime minister. The office name plus
+ * the subject the student named (the country, usually) is what finds the page.
+ */
+function officeSearchQueries(query, label) {
+  const labelTokens = label.toLowerCase().split(/\s+/);
+  const subject = buildLiveQuery(query, 8)
+    .split(/\s+/)
+    .filter(Boolean)
+    .filter((word) => {
+      const lower = word.toLowerCase();
+      if (labelTokens.includes(lower)) return false;
+      if (label.toLowerCase() === 'prime minister' && lower === 'pm') return false;
+      if (lower.includes(label.toLowerCase())) return false;
+      return true;
+    })
+    .slice(0, 3);
+  const queries = [];
+  if (subject.length > 0) queries.push(`${subject.join(' ')} ${label}`);
+  queries.push(label);
+  return [...new Set(queries)];
+}
+
+/**
  * Strip the wiki markup around an infobox value.
  *
  * `incumbent = [[Tarique Rahman]]` is a link, a reference can follow the name,
@@ -210,13 +237,45 @@ const QUERY_NOISE = new Set([
   'me', 'about', 'what', 'which', 'who', 'whom', 'is', 'are', 'was', 'were', 'the',
   'of', 'in', 'on', 'at', 'to', 'for', 'and', 'or', 'a', 'an', 'do', 'does', 'did',
   'explain', 'describe', 'say', 'give', 'now', 'today', 'current', 'currently',
-  'how', 'much', 'many', 'cost',
+  'how', 'much', 'many', 'cost', 'name', 'er', 'bolto', 'boltoh',
   'কি', 'কী', 'কেন', 'কিভাবে', 'কীভাবে', 'বলো', 'বলেন', 'দাও', 'দিন', 'করো', 'করে',
   'কর্তে', 'করব', 'হচ্ছে', 'হয়েছে', 'আছে', 'এখন', 'আজ', 'তাহলে', 'এটা', 'ওটা', 'এর',
   'আমার', 'আমাকে', 'আমাদের', 'আপনি', 'তুমি', 'এবং', 'বা', 'একটা', 'একটি', 'কোন',
   'কত', 'কতটা', 'কতো', 'কতজন', 'কখন', 'কোথায়', 'সহজ', 'সহজে', 'বুঝাও', 'বুঝিয়ে',
   'একটু', 'জানতে', 'চাই', 'বলুন', 'হয়', 'যায়', 'দিকে', 'সম্পর্কে',
+  'এই', 'যে', 'নাকি', 'মতন', 'আরও', 'বলতো', 'নাম', 'নামটা',
 ]);
+
+/**
+ * Query words too common to prove a result is about the question.
+ *
+ * A headline about Nepal and a headline about a measles outbreak both contain
+ * \u201c\u09a6\u09c7\u09b6\u201d or \u201c\u0986\u09b0\u0993\u201d, so matching one of them made the lookup return unrelated news.
+ * These words are ignored when deciding relevance; a distinctive word such as
+ * a name, a place or \u201c\u09b8\u09cb\u09a8\u09be\u201d must still match.
+ */
+const GENERIC_QUERY_TERMS = new Set([
+  'আরও', 'আর', 'দেশ', 'দেশে', 'দেশের', 'দেশটির', 'অবস্থা', 'অবস্থার', 'নাম',
+  'বলতো', 'নাকি', 'মত', 'মতন', 'আমার', 'আমাদের', 'তোমার', 'তোমাদের', 'এই',
+  'এখন', 'এখনকার', 'আজ', 'আজকে', 'খবর', 'খবরে', 'সময়', 'সময়ে', 'অনেক', 'খুব',
+  'যে', 'হবে', 'হয়', 'হয়েছে', 'হচ্ছে', 'একটা', 'একটি', 'কিছু', 'সব', 'নতুন',
+  'সর্বশেষ', 'চলতি',
+  'update', 'news', 'latest', 'today', 'now', 'current', 'currently', 'state',
+  'situation', 'country', 'name', 'tell', 'say', 'more', 'new', 'recent',
+  'recently', 'thing', 'things',
+]);
+
+/** The terms that can actually prove a result is about the question. */
+function relevanceWanted(terms) {
+  const distinctive = terms.filter(
+    (term) =>
+      !GENERIC_QUERY_TERMS.has(term) &&
+      !termStems(term).some((stem) => GENERIC_QUERY_TERMS.has(stem)),
+  );
+  // A question made only of generic words ("what is the news today") still
+  // needs its lookup, so it falls back to all of its terms.
+  return distinctive.length > 0 ? distinctive : terms;
+}
 
 /** Search terms a real headline should share with the question. */
 export function buildLiveQuery(question, maxWords = 6) {
@@ -264,11 +323,13 @@ function termStems(term) {
   return [...stems];
 }
 
-/** A result that shares no term with the question is noise, not context. */
+/** A result that shares no distinctive term with the question is noise, not context. */
 function isRelevant(result, terms) {
   if (terms.length === 0) return true;
   const haystack = `${result.title ?? ''} ${result.snippet ?? ''}`.toLowerCase();
-  return terms.some((term) => termStems(term).some((stem) => haystack.includes(stem)));
+  return relevanceWanted(terms).some((term) =>
+    termStems(term).some((stem) => haystack.includes(stem)),
+  );
 }
 
 /**
@@ -351,8 +412,12 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
     const titlePattern = edition === 'bn' ? BANGLA_OFFICE_TITLE : OFFICE_TITLE;
     // `intitle:` keeps the search on office articles; without it the office page
     // never reached the top five results for a question with news words in it.
-    const rows = await wikiLookup(`${query} intitle:"${label}"`, edition, 5);
-    const page = rows.find((row) => titlePattern.test(row.title) && row.title.includes(label));
+    let page = null;
+    for (const search of officeSearchQueries(query, label)) {
+      const rows = await wikiLookup(`${search} intitle:"${label}"`, edition, 5);
+      page = rows.find((row) => titlePattern.test(row.title) && row.title.includes(label)) ?? null;
+      if (page) break;
+    }
     if (!page) return null;
 
     const params = new URLSearchParams({
@@ -398,9 +463,11 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
       // The one-fact summary a digest can state when the model does not.
       fact: incumbent
         ? edition === 'bn'
-          ? `${label}: ${incumbent}`
+          ? `\u09ac\u09b0\u09cd\u09a4\u09ae\u09be\u09a8 ${label} ${incumbent}`
           : `The current ${label.toLowerCase()} is ${incumbent}`
         : null,
+      // The plain name, so the orchestrator can check that the answer states it.
+      incumbent: incumbent || null,
     };
   }
 

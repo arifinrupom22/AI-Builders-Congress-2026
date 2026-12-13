@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { createTeacher } from '../src/ai/teacher.js';
 import { buildLiveWebBlock } from '../src/ai/prompts.js';
 import { buildLiveQuery, createLiveWeb, parseNewsRss, parseWikipediaSearch, wantsTodayNews } from '../src/ai/live.js';
-import { isTimeSensitive } from '../src/ai/instructions.js';
+import { detectSmallTalk, isTimeSensitive } from '../src/ai/instructions.js';
 import { normaliseAnswerFormat } from '../src/ai/prompts.js';
 
 const passage = {
@@ -376,6 +376,137 @@ test('a Bangla question matches an inflected headline word', async () => {
   assert.equal(result.used, true);
   assert.equal(result.results.length, 1);
   assert.match(result.results[0].title, /\u09b8\u09cb\u09a8\u09be/);
+});
+
+test('a Bangla office question finds the office article and names the incumbent', async () => {
+  const incumbent = '\u09a4\u09be\u09b0\u09c7\u0995 \u09b0\u09b9\u09ae\u09be\u09a8';
+  const requested = [];
+  const live = createLiveWeb({
+    config: { live: { enabled: true, timeoutMs: 1000, maxResults: 4 } },
+    logger: { info() {}, warn() {} },
+    fetchImpl: async (url) => {
+      requested.push(url);
+      if (url.includes('news.google.com')) return { ok: true, text: async () => '<rss><channel></channel></rss>' };
+      if (url.includes('action=parse')) {
+        return { ok: true, json: async () => ({ parse: { wikitext: `|incumbent= [[${incumbent}]]` } }) };
+      }
+      if (url.includes('/api/rest_v1/page/summary/')) {
+        return {
+          ok: true,
+          json: async () => ({
+            extract: 'The prime minister heads the government of Bangladesh.',
+            timestamp: '2026-11-28T05:26:28Z',
+            content_urls: { desktop: { page: 'https://bn.wikipedia.org/wiki/office' } },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          query: {
+            search: [
+              {
+                title: '\u09ac\u09be\u0982\u09b2\u09be\u09a6\u09c7\u09b6\u09c7\u09b0 \u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0',
+                snippet: '\u09ac\u09b0\u09cd\u09a4\u09ae\u09be\u09a8 \u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0',
+                timestamp: '2026-11-28T05:26:28Z',
+              },
+            ],
+          },
+        }),
+      };
+    },
+  });
+
+  const result = await live.search({
+    query: '\u09ac\u09b2\u09a4\u09cb, \u098f\u0996\u09a8 \u09ac\u09be\u0982\u09b2\u09be\u09a6\u09c7\u09b6\u09c7\u09b0 \u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0\u09b0 \u09a8\u09be\u09ae \u0995\u09c0?',
+    timeSensitive: true,
+  });
+  assert.equal(result.used, true);
+  assert.equal(result.results.length, 1);
+  assert.equal(result.results[0].incumbent, incumbent);
+  assert.match(result.results[0].fact, new RegExp(incumbent));
+});
+
+test('an office answer that hedges is replaced by the sourced incumbent name', async () => {
+  const incumbent = 'Tarique Rahman';
+  const liveWeb = {
+    search: async () => ({
+      used: true,
+      provider: 'Wikipedia (office article)',
+      retrievedAt: '2026-12-13T10:00:00.000Z',
+      results: [
+        {
+          id: 'W1',
+          title: 'Prime Minister of Bangladesh',
+          url: 'https://en.wikipedia.org/wiki/Prime_Minister_of_Bangladesh',
+          source: 'Wikipedia (office article)',
+          publishedAt: '2026-11-28T05:26:28.000Z',
+          snippet: `Incumbent: ${incumbent}.`,
+          fact: `The current prime minister is ${incumbent}`,
+          incumbent,
+        },
+      ],
+    }),
+  };
+  const provider = {
+    id: 'stub',
+    label: 'Stub',
+    model: 'stub-1',
+    async chat() {
+      return { content: 'I cannot verify who currently holds that office.', providerId: 'stub' };
+    },
+  };
+  const teacher = createTeacher({
+    retrieval: stubRetrieval(),
+    provider,
+    config: { retrieval: { contextChars: 6000 } },
+    logger: { info() {}, warn() {}, debug() {} },
+    liveWeb,
+  });
+
+  const result = await teacher.answer({
+    learnerId: 'local',
+    question: 'Who is the prime minister of Bangladesh now?',
+    scope: 'general',
+  });
+  assert.equal(result.kind, 'general');
+  assert.match(result.answer, new RegExp(incumbent));
+  assert.match(result.answer, /\[W1\]/);
+  // The hedge is replaced either by the live-results digest (it cited nothing)
+  // or by the office check (it omitted the name). Both state the real fact.
+  assert.ok(
+    result.warnings.some((warning) =>
+      ['live_office_fact_used', 'live_digest_used'].includes(warning.code),
+    ),
+  );
+});
+
+test('a generic shared word does not make an unrelated headline relevant', async () => {
+  const xml = `<rss><channel>
+    <item><title>\u09b8\u09ae\u09be\u099c \u0986\u09b0\u0993 \u0996\u09be\u09b0\u09be\u09aa\u09c7\u09b0 \u09a6\u09bf\u0995\u09c7 \u09af\u09be\u099a\u09cd\u099b\u09c7</title><link>https://example.com/a</link><pubDate>Sun, 07 Dec 2026 06:00:00 GMT</pubDate><source>Patrika</source><description>\u09b8\u09be\u09a7\u09be\u09b0\u09a3 \u0996\u09ac\u09b0\u0964</description></item>
+    <item><title>\u09b6\u09c7\u0996 \u09b9\u09be\u09b8\u09bf\u09a8\u09be 16 \u09a4\u09be\u09b0\u09bf\u0996\u09c7 \u09a6\u09c7\u09b6\u09c7 \u09ab\u09bf\u09b0\u09a4\u09c7 \u09aa\u09be\u09b0\u09c7\u09a8</title><link>https://example.com/b</link><pubDate>Sun, 07 Dec 2026 07:00:00 GMT</pubDate><source>BBC</source><description>\u09b6\u09c7\u0996 \u09b9\u09be\u09b8\u09bf\u09a8\u09be\u09b0 \u09ab\u09c7\u09b0\u09be\u09b0 \u0996\u09ac\u09b0\u0964</description></item>
+  </channel></rss>`;
+  const live = createLiveWeb({
+    config: { live: { enabled: true, timeoutMs: 1000, maxResults: 4 } },
+    logger: { info() {}, warn() {} },
+    fetchImpl: async (url) => {
+      if (url.includes('news.google.com')) return { ok: true, text: async () => xml };
+      return { ok: true, json: async () => ({ query: { search: [] } }) };
+    },
+  });
+
+  const result = await live.search({
+    query: '\u0986\u099c \u09b6\u09c7\u0996 \u09b9\u09be\u09b8\u09bf\u09a8\u09be \u09a6\u09c7\u09b6\u09c7 \u09ab\u09bf\u09b0\u09ac\u09c7\u09a8?',
+    timeSensitive: true,
+  });
+  assert.equal(result.used, true);
+  assert.equal(result.results.length, 1);
+  assert.match(result.results[0].title, /\u09b9\u09be\u09b8\u09bf\u09a8\u09be/);
+});
+
+test('a Bangla greeting with the tutor name is conversation, not a study question', () => {
+  assert.equal(detectSmallTalk('\u09b9\u09cd\u09af\u09be\u09b2\u09cb \u098f\u0986\u0987\u0964'), 'greeting');
+  assert.equal(detectSmallTalk('hello AI'), 'greeting');
 });
 
 test('a Bangla question with an English topic falls back to the English edition', async () => {
