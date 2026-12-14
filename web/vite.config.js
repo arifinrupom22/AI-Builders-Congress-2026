@@ -51,8 +51,16 @@ export default defineConfig(({ command }) => {
           // Split the framework out of the app code so a first visit does not
           // download everything in one chunk.
           manualChunks(id) {
-            if (id.includes('node_modules')) return 'vendor';
-            return undefined;
+            if (!id.includes('node_modules')) return undefined;
+            // Firebase is reached only through the lazy SDK import in
+            // `lib/firebase.js`. Returning a chunk name of its own keeps it out
+            // of the startup bundle; the old single `vendor` chunk pulled the
+            // whole auth SDK (about 150 kB minified) into the first paint of a
+            // deployment that never signs anyone in with Firebase.
+            if (/node_modules[\\/](@firebase|firebase)[\\/]/.test(id)) return 'firebase';
+            // React is needed before the first byte of UI renders.
+            if (/node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'react';
+            return 'vendor';
           },
         },
       },

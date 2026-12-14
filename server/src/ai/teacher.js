@@ -51,7 +51,9 @@ import {
   buildDemoAnswer,
   buildInsufficientAnswer,
   buildLiveDigest,
+  buildMaterialDigest,
   buildNoMaterialsAnswer,
+  isDigestRequest,
 } from './demoTeacher.js';
 
 /** Marker returned when a configured provider failed, as distinct from none. */
@@ -1424,6 +1426,53 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       }
       // No provider (or it failed): fall through to the honest material refusal;
       // a general answer is never invented locally.
+    }
+
+    // --- a broad question about the whole document ---------------------------
+    // "Explain the main concepts" has no sentence to match, and over notes in a
+    // different language every query word is unknown, so the coverage gate
+    // refuses it. Quoting a digest of the document with citations answers the
+    // request the learner actually made, without inventing anything.
+    // The learner's own words decide this, not `askedQuestion`: the spelling
+    // pass keeps only the topic, so it would drop the very words ("explain the
+    // main concepts") that make this a broad request.
+    if (!search.supported && isDigestRequest(question)) {
+      const owned = await retrieval.allPassages(learnerId, materialIds);
+      // Stored passages carry `id`; a citation needs the `passageId` the source
+      // viewer resolves, so the digest passages get both.
+      const digest = buildMaterialDigest({
+        passages: owned.map((p) => ({ ...p, passageId: p.passageId ?? p.id })),
+        language,
+        length: safeLength,
+        reason: search.reason,
+      });
+      if (digest) {
+        const { citations } = validateCitations(digest.markdown, digest.passages);
+        return {
+          answer: digest.markdown,
+          kind: 'grounded',
+          scope: 'material',
+          generationMode: 'demo',
+          provider: providerInfo,
+          fallback: null,
+          citations,
+          warnings: [],
+          unsupportedQuotes: [],
+          retrieval: {
+            ...baseRetrieval,
+            passages: digest.passages.map((p) => ({
+              passageId: p.passageId,
+              materialId: p.materialId,
+              documentName: p.documentName,
+              pageNumber: p.pageNumber,
+              score: 1,
+              matchedTerms: [],
+            })),
+          },
+          provenance:
+            'Built locally by quoting sentences from your own material: no passage matched the words of the question, so the teacher gave a cited digest of the document instead of guessing.',
+        };
+      }
     }
 
     // --- material exists but does not answer the question --------------------

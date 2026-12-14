@@ -9,8 +9,8 @@
  * supplied artwork. The hue turns to the current section's colour, so the
  * pointer changes with the page it is on without a reload.
  *
- * Size: the box is the same size as the normal system pointer, so it sits on
- * the screen the way the visitor's own pointer does instead of looking larger.
+ * Size: the 20px box draws an arrow about 18px tall, so it sits on the screen
+ * the way the normal system pointer does instead of looking larger.
  * The pointer is skipped on touch screens, on narrow screens and when the
  * visitor asks for reduced motion; in those cases the normal pointer stays
  * exactly as it was.
@@ -20,8 +20,9 @@ import { sectionFor } from '../lib/sections.js';
 
 /** How quickly the arrow settles onto the pointer (0 = never, 1 = instantly). */
 const FOLLOW = 0.4;
-/** How far the painted arrow is nudged so its tip sits on the click point. */
-const TIP_OFFSET = { x: -3, y: -1.5 };
+/** How far the painted arrow is nudged so its tip sits on the click point.
+ *  Scaled with the 20px box (the tip sits at 6,3 of the 48 unit artwork). */
+const TIP_OFFSET = { x: -2.5, y: -1.25 };
 /** Hue of the artwork's cyan edge; every section is a rotation from this. */
 const BASE_HUE = 190;
 
@@ -197,7 +198,7 @@ export function NeonCursor() {
 
   return (
     <div ref={ref} className="neon-cursor" aria-hidden="true">
-      <svg viewBox="0 0 48 48" width="24" height="24" xmlns="http://www.w3.org/2000/svg">
+      <svg viewBox="0 0 48 48" width="20" height="20" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <linearGradient id="neonCursorGradient" x1="0" y1="0" x2="1" y2="1">
             <stop offset="0%" stopColor="#36d9ff" />

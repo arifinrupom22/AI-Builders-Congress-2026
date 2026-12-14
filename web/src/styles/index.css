@@ -8321,13 +8321,15 @@ html.is-neon-cursor * {
   top: 0;
   left: 0;
   z-index: 9000;
-  width: 24px;
-  height: 24px;
+  /* 20px: the drawn arrow is about 18px tall, the size of the normal system
+     pointer. A larger box made the pointer look oversized on every page. */
+  width: 20px;
+  height: 20px;
   pointer-events: none;
   opacity: 0;
   transform: translate3d(-100px, -100px, 0);
   transition: opacity 0.15s ease, filter 0.35s ease, transform 0.1s ease;
-  filter: drop-shadow(0 0 6px #318cff) drop-shadow(0 0 14px #8b5cf6);
+  filter: drop-shadow(0 0 5px #318cff) drop-shadow(0 0 11px #8b5cf6);
   will-change: transform, filter;
 }
 

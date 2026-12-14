@@ -15,6 +15,10 @@ import { Alert, Button, Field } from '../components/ui.jsx';
 import { navigate } from '../lib/router.jsx';
 import { bilingual } from '../lib/i18n.js';
 import { firebaseErrorText } from '../lib/firebaseMessages.js';
+// `firebase.js` is already in the startup bundle (the session and the app shell
+// both need it), so importing the reset call directly is what actually works:
+// a dynamic import of a statically imported module cannot become its own chunk.
+import { firebaseSendPasswordReset } from '../lib/firebase.js';
 import {
   MIN_PASSWORD,
   confirmProblem,
@@ -437,7 +441,6 @@ function ResetForm() {
         setError({ message: t('reset.unavailable') });
         return;
       }
-      const { firebaseSendPasswordReset } = await import('../lib/firebase.js');
       try {
         await firebaseSendPasswordReset(email.trim());
         setSent(true);

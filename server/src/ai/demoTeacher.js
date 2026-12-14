@@ -219,6 +219,191 @@ export function buildDemoAnswer({ question, passages, mode, length, language }) 
   return { mode: 'demo', picked: top, skippedAsInstruction, markdown };
 }
 
+/*
+ * Broad requests ("explain the main concepts", "summarise this document") have
+ * no single sentence to match. When the question is written in another language
+ * than the notes, every query term is unknown, the coverage gate refuses it,
+ * and a request the material can serve ends in "no direct answer". These
+ * patterns recognise the request so the teacher can quote a digest instead.
+ */
+// Phrases that ask about a document as a whole. They are broad enough to stand
+// on their own: "explain the main concepts" has no other reading here.
+const DIGEST_PHRASES = [
+  'মূল ধারণা',
+  'মূল ধারণাগুলো',
+  'প্রধান ধারণা',
+  'মূল বিষয়',
+  'প্রধান বিষয়',
+  'key concept',
+  'main concept',
+  'main idea',
+  'key point',
+  'main point',
+  'overview',
+  'what is this document about',
+];
+// A summary verb alone is not enough: "summarise the plot of a film" must stay
+// a refusal, so these only count when the question names the learner's material.
+const SUMMARY_WORDS = [
+  'সারসংক্ষেপ',
+  'সারাংশ',
+  'সংক্ষেপে',
+  'সংক্ষিপ্ত কর',
+  'summar',
+  'in short',
+  'outline',
+  'key ideas',
+];
+const DOCUMENT_WORDS = [
+  'উপকরণ',
+  'নোট',
+  'ডকুমেন্ট',
+  'দস্তাবেজ',
+  'ফাইল',
+  'পৃষ্ঠা',
+  'document',
+  'material',
+  'note',
+  'file',
+  'pdf',
+  'page',
+];
+const EXPLAIN_WORDS = ['ব্যাখ্যা', 'বুঝিয়ে', 'আলোচনা', 'explain', 'describe', 'discuss', 'teach me'];
+
+/**
+ * True when the question asks about the material as a whole rather than about
+ * one fact inside it, which is the case a quoted digest can answer.
+ *
+ * @param {string} question
+ * @returns {boolean}
+ */
+export function isDigestRequest(question) {
+  const text = String(question ?? '')
+    .toLowerCase()
+    .normalize('NFC');
+  if (!text.trim()) return false;
+  const namesDocument = DOCUMENT_WORDS.some((word) => text.includes(word));
+  if (DIGEST_PHRASES.some((phrase) => text.includes(phrase))) return true;
+  // "Summarise my notes", "explain this document", "summarise the page in short".
+  // Naming the material is what separates these from questions about anything
+  // else in the world, which must keep their honest refusal.
+  if (!namesDocument) return false;
+  return (
+    SUMMARY_WORDS.some((word) => text.includes(word)) ||
+    EXPLAIN_WORDS.some((word) => text.includes(word))
+  );
+}
+
+/** How many quoted sentences a digest shows for each answer length. */
+const DIGEST_SIZE = { brief: 4, standard: 6, detailed: 8 };
+
+/**
+ * A digest built only from sentences of the material, each one cited.
+ *
+ * Used when a broad question cannot be matched sentence by sentence - most
+ * often because the question and the notes are in different languages. Every
+ * line is quoted verbatim from a real passage, so nothing is invented and the
+ * learner can open each source.
+ *
+ * @param {{passages:object[], language?:'en'|'bn', length?:string, reason?:string|null}} input
+ * @returns {{markdown:string, passages:object[]}|null} null when there is nothing to quote
+ */
+export function buildMaterialDigest({ passages = [], language = 'en', length = 'standard', reason = null }) {
+  const L = LABELS[language] ?? LABELS.en;
+  const bn = language === 'bn';
+
+  const items = [];
+  for (const passage of passages) {
+    const text = String(passage?.text ?? '').trim();
+    if (!text) continue;
+    // A passage often starts with its own heading ("Relational databases: core
+    // ideas"), which the sentence splitter then welds onto the first sentence.
+    // Leading text was already indexed for the search, so drop it here.
+    const heading = String(passage?.heading ?? '').trim();
+    for (const rawSentence of splitSentences(text)) {
+      let sentence = rawSentence.trim();
+      if (heading && sentence.startsWith(heading)) {
+        sentence = sentence.slice(heading.length).replace(/^[\s:.,;\-–—]+/, '').trim();
+      }
+      // A quote must be a whole sentence, not a heading or a table label.
+      if (sentence.length < 40 || !/[.!?।]$/.test(sentence)) continue;
+      // The same injection screen the extractive answer applies: a line that
+      // reads like an instruction is never repeated as study content.
+      if (screenPassage(sentence).suspicious) continue;
+      items.push({ text: sentence, passage });
+    }
+  }
+  if (items.length === 0) return null;
+
+  // Rarity is measured inside these passages: a sentence built from words the
+  // document repeats on every page ("the table below shows") says little.
+  const df = new Map();
+  for (const item of items) {
+    for (const token of new Set(contentTokens(item.text))) df.set(token, (df.get(token) ?? 0) + 1);
+  }
+  const N = items.length;
+  const scored = items.map((item, index) => {
+    let weight = 0;
+    for (const token of new Set(contentTokens(item.text))) {
+      weight += Math.log(1 + N / (1 + (df.get(token) ?? 0)));
+    }
+    // Normalised by length so one long paragraph cannot take every slot.
+    const score = weight / (1 + Math.log(1 + item.text.length / 110));
+    return { ...item, index, score };
+  });
+
+  const target = Math.min(DIGEST_SIZE[length] ?? DIGEST_SIZE.standard, scored.length);
+  // Pick the most informative sentences, then quote them in reading order so
+  // the digest still reads like the document.
+  const picked = [...scored]
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, target)
+    .sort((a, b) => a.index - b.index);
+
+  // One citation per passage, numbered in reading order.
+  const citationByPassage = new Map();
+  const zipped = [];
+  const lines = picked.map((item) => {
+    const key = item.passage.passageId ?? item.passage.id ?? `${item.passage.documentName}:${item.passage.pageNumber}`;
+    if (!citationByPassage.has(key)) {
+      const id = `S${zipped.length + 1}`;
+      zipped.push({ ...item.passage, id });
+      citationByPassage.set(key, id);
+    }
+    return `- ${item.text} [${citationByPassage.get(key)}]`;
+  });
+
+  const documents = [...new Set(picked.map((item) => item.passage.documentName).filter(Boolean))];
+  const sources = [
+    ...new Set(picked.map((item) => `${item.passage.documentName} p.${item.passage.pageNumber}`)),
+  ];
+  const foreign = reason === 'too_many_unknown_terms';
+
+  const lead = foreign
+    ? bn
+      ? 'প্রশ্নটির শব্দগুলো আপনার উপকরণে নেই — প্রশ্ন ও উপকরণ সম্ভবত ভিন্ন ভাষায় লেখা। তাই অনুমান না করে উপকরণ থেকে মূল কথাগুলো সরাসরি উদ্ধৃত করেছি।'
+      : 'The words in your question do not appear in your material - the question and the notes are probably in different languages. So instead of guessing, here are the main points quoted directly from your material.'
+    : bn
+      ? 'আপনার উপকরণ থেকে মূল কথাগুলো সরাসরি উদ্ধৃত করেছি।'
+      : 'Here are the main points of your material, quoted directly.';
+  const documentNote = documents.length > 0 ? (bn ? `\n\n_উৎস: ${documents.join(', ')}।_` : `\n\n_From: ${documents.join(', ')}._`) : '';
+
+  const markdown = [
+    `**${L.direct}**`,
+    lead + documentNote,
+    '',
+    `**${L.material}**`,
+    lines.join('\n'),
+    '',
+    `**${L.general}**`,
+    sources.length > 0 ? `${L.nothingElse} _(Sources: ${sources.join('; ')}.)_` : L.nothingElse,
+    '',
+    `_${L.provisional}_`,
+  ].join('\n');
+
+  return { markdown, passages: zipped };
+}
+
 /** Honest message for a question the uploaded material genuinely does not cover. */
 export function buildInsufficientAnswer({ language, availableTopics = [] }) {
   const L = LABELS[language] ?? LABELS.en;

@@ -5,37 +5,41 @@
  * A single error boundary sits around everything so a render failure shows a
  * readable message instead of a blank page.
  */
-import { Component, useCallback, useEffect, useState } from 'react';
+import { Component, Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { AppProvider, useApp } from './store/AppContext.jsx';
 import { navigate, replace, useRoute } from './lib/router.jsx';
 import { AppShell, findNavEntry, navTitle } from './components/AppShell.jsx';
-import { Alert, Button } from './components/ui.jsx';
+import { Alert, Button, Spinner } from './components/ui.jsx';
 import { Icon } from './components/Icons.jsx';
 import { BootIntro } from './components/BootIntro.jsx';
 import { NeonCursor } from './components/NeonCursor.jsx';
 import { isFirebaseConfigured } from './lib/firebase.js';
 import { bilingual } from './lib/i18n.js';
 
-import HomePage from './pages/home.jsx';
-import MaterialsPage from './pages/materials.jsx';
-import ChatPage from './pages/chat.jsx';
-import AnswerPage from './pages/answer.jsx';
-import SummaryPage from './pages/summary.jsx';
-import StudioPage from './pages/studio.jsx';
-import LearningPathPage from './pages/path.jsx';
-import LearningDnaPage from './pages/dna.jsx';
-import CoachPage from './pages/coach.jsx';
-import PlanPage from './pages/plan.jsx';
+// Pages load on demand: each route is its own chunk, so a visit downloads the
+// screen it opens and nothing else. The auth screens stay static because they
+// are the first screen of a signed-out visitor and must never wait for a chunk.
 import AuthPage from './pages/auth.jsx';
 import WelcomePage from './pages/welcome.jsx';
 import ChangePasswordPage from './pages/change-password.jsx';
 import OnboardingPage from './pages/onboarding.jsx';
-import QuizPage from './pages/quiz.jsx';
-import FlashcardsPage from './pages/flashcards.jsx';
-import ReviewQueuePage from './pages/review-queue.jsx';
-import ProgressPage from './pages/progress.jsx';
-import SettingsPage from './pages/settings.jsx';
-import NotFoundPage from './pages/not-found.jsx';
+
+const HomePage = lazy(() => import('./pages/home.jsx'));
+const MaterialsPage = lazy(() => import('./pages/materials.jsx'));
+const ChatPage = lazy(() => import('./pages/chat.jsx'));
+const AnswerPage = lazy(() => import('./pages/answer.jsx'));
+const SummaryPage = lazy(() => import('./pages/summary.jsx'));
+const StudioPage = lazy(() => import('./pages/studio.jsx'));
+const LearningPathPage = lazy(() => import('./pages/path.jsx'));
+const LearningDnaPage = lazy(() => import('./pages/dna.jsx'));
+const CoachPage = lazy(() => import('./pages/coach.jsx'));
+const PlanPage = lazy(() => import('./pages/plan.jsx'));
+const QuizPage = lazy(() => import('./pages/quiz.jsx'));
+const FlashcardsPage = lazy(() => import('./pages/flashcards.jsx'));
+const ReviewQueuePage = lazy(() => import('./pages/review-queue.jsx'));
+const ProgressPage = lazy(() => import('./pages/progress.jsx'));
+const SettingsPage = lazy(() => import('./pages/settings.jsx'));
+const NotFoundPage = lazy(() => import('./pages/not-found.jsx'));
 
 // Routes that exist for signed-out visitors as well.
 const PUBLIC_PATHS = new Set(['/', '/login', '/signup', '/reset']);
@@ -59,6 +63,18 @@ const ROUTES = [
   { path: '/plan', Component: PlanPage },
   { path: '/settings', Component: SettingsPage },
 ];
+
+/** Shown for the moment a route's chunk is downloaded. */
+function PageLoading() {
+  return (
+    <div className="boot" role="status" aria-live="polite">
+      <div className="boot__card">
+        <Spinner size={22} />
+        <p className="boot__text">{bilingual('Loading this page…', 'পৃষ্ঠাটি লোড হচ্ছে…')}</p>
+      </div>
+    </div>
+  );
+}
 
 function resolveRoute(route) {
   const match = ROUTES.find((entry) => entry.path === route.path);
@@ -365,7 +381,9 @@ function Runtime() {
         <BootIntro attempt={bootAttempt} retryLimit={bootRetryLimit} exiting={introLeaving} />
       )}
       <AppShell route={route}>
-        <Page route={route} />
+        <Suspense fallback={<PageLoading />}>
+          <Page route={route} />
+        </Suspense>
       </AppShell>
     </>
   );
