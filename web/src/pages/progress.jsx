@@ -9,6 +9,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useApp } from '../store/AppContext.jsx';
 import { Icon } from '../components/Icons.jsx';
+import PageEmptyState from '../components/PageEmptyState.jsx';
+import { ProgressBadge, ProgressBarsAside, ProgressTrendAside } from '../components/EmptyArt.jsx';
 import {
   Alert,
   Badge,
@@ -59,9 +61,16 @@ function ReviewQueueCard() {
       title={bn ? 'পুনরাবৃত্তির জন্য প্রস্তুত' : 'Due for review'}
       subtitle={bn ? 'আপনার নিজের রেটিং অনুযায়ী ফিরে আসার কার্ড।' : 'Cards your own ratings have scheduled to come back.'}
       actions={
-        <a className="ls-link" href="#/review">
-          {bn ? 'কিউ খুলুন' : 'Open the queue'} <Icon name="chevronRight" size={14} />
-        </a>
+        <div className="queue-card__actions">
+          <span className="queue-pill">
+            {bn
+              ? `${counts?.actionable ?? 0}টি কার্ড বাকি`
+              : `${counts?.actionable ?? 0} card${(counts?.actionable ?? 0) === 1 ? '' : 's'} due`}
+          </span>
+          <a className="ls-link" href="#/review">
+            {bn ? 'কিউ খুলুন' : 'Open the queue'} <Icon name="chevronRight" size={14} />
+          </a>
+        </div>
       }
     >
       {failed ? (
@@ -317,20 +326,23 @@ export default function ProgressPage() {
   if (!overview.hasActivity) {
     return (
       <div className="page">
-        <EmptyState
-          icon="chart"
+        <PageEmptyState
+          accent="6, 182, 212"
+          illustration={<ProgressBadge />}
+          aside={{ left: <ProgressBarsAside />, right: <ProgressTrendAside /> }}
           title={bn ? 'এখনো কোনো অনুশীলন রেকর্ড হয়নি' : 'No practice recorded yet'}
-          description={
+          subtitle={
             bn
               ? 'এখানকার অগ্রগতি আপনার জমা দেওয়া কুইজ ও শুরু করা সেশন থেকে তৈরি। কিছু অনুমান করা হয় না, তাই অনুশীলন না করলে দেখানোর কিছু থাকে না।'
               : 'Progress here is built from the quizzes you submit and the sessions you start. Nothing is estimated, so there is nothing to show until you practise.'
           }
-          action={
-            <a className="ls-btn ls-btn--primary ls-btn--md" href="#/quiz">
-              <Icon name="quiz" size={17} />
-              <span>{bn ? 'একটি অনুশীলন কুইজ দিন' : 'Take a practice quiz'}</span>
-            </a>
-          }
+          primary={{ label: bn ? 'একটি অনুশীলন কুইজ দিন' : 'Take a practice quiz', href: '#/quiz', icon: 'quiz' }}
+          secondary={{ label: bn ? 'স্টাডি প্ল্যান দেখুন' : 'View Study Plan', href: '#/plan' }}
+          badges={[
+            bn ? 'কুইজ কার্যকলাপ' : 'Quiz activity',
+            bn ? 'আয়ত্তের মাপকাঠি' : 'Mastery metrics',
+            bn ? 'অনুশীলনের ইতিহাস' : 'Practice history',
+          ]}
         />
         <ReviewQueueCard />
         <Alert tone="info" title={bn ? 'এই পাতায় কী দেখা যাবে' : 'What this page will show'}>

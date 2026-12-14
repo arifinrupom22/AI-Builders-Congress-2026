@@ -19,12 +19,13 @@ import {
   Badge,
   Button,
   Card,
-  EmptyState,
   ErrorPanel,
   Field,
   LoadingPanel,
   SourceCard,
 } from '../components/ui.jsx';
+import PageEmptyState from '../components/PageEmptyState.jsx';
+import { SummaryArt } from '../components/EmptyArt.jsx';
 import { RichText } from '../lib/markdown.jsx';
 import { pluralise } from '../lib/format.js';
 import { bilingual } from '../lib/i18n.js';
@@ -185,18 +186,53 @@ export default function SummaryPage() {
   if (ready.length === 0 && materialsState !== 'loading') {
     return (
       <div className="page">
-        <EmptyState
-          icon="lightbulb"
+        <PageEmptyState
+          accent="245, 158, 11"
+          illustration={<SummaryArt />}
+          pills={[
+            bilingual('Key takeaways', 'মূল বিষয়'),
+            bilingual('AI summary', 'এআই সারসংক্ষেপ'),
+            bilingual('Mind map', 'মাইন্ড ম্যাপ'),
+            bilingual('Revision notes', 'রিভিশন নোট'),
+          ]}
           title={bilingual('Nothing to summarise yet', 'সারসংক্ষেপ করার মতো কিছু এখনও নেই')}
-          description={bilingual(
+          subtitle={bilingual(
             'Upload a PDF, Word document, Markdown or text note first. A summary can only be built from material you have indexed.',
             'আগে একটি পিডিএফ, ওয়ার্ড নথি, মার্কডাউন বা টেক্সট নোট আপলোড করুন। ইনডেক্স করা উপকরণ থেকেই সারসংক্ষেপ তৈরি হয়।',
           )}
-          action={
-            <Button icon="upload" onClick={() => navigate('/materials')}>
-              {bilingual('Go to My Materials', 'আমার উপকরণে যান')}
-            </Button>
-          }
+          primary={{ label: bilingual('Go to My Materials', 'আমার উপকরণে যান'), href: '#/materials', icon: 'upload' }}
+          secondary={{
+            label: bilingual('Upload New Document', 'নতুন নথি আপলোড'),
+            href: '#/materials',
+            icon: 'plus',
+          }}
+          sectionHeading={bilingual('What you can do here', 'এখানে কী করতে পারবেন')}
+          features={[
+            {
+              icon: 'file',
+              title: bilingual('Document to notes', 'নথি থেকে নোট'),
+              description: bilingual(
+                'Turn long lectures and PDFs into concise, cited study summaries.',
+                'লম্বা লেকচার ও পিডিএফকে সংক্ষিপ্ত, উদ্ধৃতিসহ পড়ার সারসংক্ষেপে বদলে দিন।',
+              ),
+            },
+            {
+              icon: 'sparkles',
+              title: bilingual('Key takeaways', 'মূল বিষয়'),
+              description: bilingual(
+                'Get the core ideas, key terms and a study order for the whole document.',
+                'পুরো নথির মূল ধারণা, মূল পরিভাষা ও পড়ার ক্রম পান।',
+              ),
+            },
+            {
+              icon: 'quote',
+              title: bilingual('Cited references', 'উদ্ধৃতির সূত্র'),
+              description: bilingual(
+                'Trace every summary point back to its original page.',
+                'সারসংক্ষেপের প্রতিটি পয়েন্ট তার মূল পৃষ্ঠা পর্যন্ত দেখুন।',
+              ),
+            },
+          ]}
         />
       </div>
     );

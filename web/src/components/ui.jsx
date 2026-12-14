@@ -72,12 +72,17 @@ export function Badge({ children, tone = 'neutral', icon, title }) {
   );
 }
 
-export function StatTile({ label, value, hint, icon, tone = 'default' }) {
+export function StatTile({ label, value, hint, icon, tone = 'default', badge = false }) {
   return (
-    <div className={`stat-tile stat-tile--${tone}`}>
+    <div className={`stat-tile stat-tile--${tone}${badge ? ' stat-tile--badged' : ''}`}>
+      {badge ? <span className="stat-tile__aura" aria-hidden="true" /> : null}
       <div className="stat-tile__head">
         <span className="stat-tile__label">{label}</span>
-        {icon ? <Icon name={icon} size={16} className="stat-tile__icon" /> : null}
+        {icon ? (
+          <span className={badge ? 'stat-tile__badge' : undefined}>
+            <Icon name={icon} size={16} className="stat-tile__icon" />
+          </span>
+        ) : null}
       </div>
       <div className="stat-tile__value">{value}</div>
       {hint ? <div className="stat-tile__hint">{hint}</div> : null}

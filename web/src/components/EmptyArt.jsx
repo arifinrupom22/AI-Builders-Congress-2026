@@ -1,0 +1,605 @@
+/**
+ * Illustrations for the empty screens.
+ *
+ * Each one is drawn for its own page: a scanned document for the summary, a
+ * node network for the studio, stepping stones for the path, and so on. They
+ * are decorative (aria-hidden), so the heading and the copy carry the meaning.
+ * The palette is the page's own accent plus one cool secondary, which keeps the
+ * nine screens related without turning them into one repeated card.
+ */
+
+/* eslint-disable react/no-unknown-property */
+
+const wrap = (label, children) => (
+  <svg
+    viewBox="0 0 360 220"
+    role="presentation"
+    aria-hidden="true"
+    focusable="false"
+    className="empty-art"
+    data-art={label}
+  >
+    {children}
+  </svg>
+);
+
+/** Study summary: an isometric document being scanned, with a finding badge. */
+export function SummaryArt() {
+  return wrap(
+    'summary',
+    <>
+      <defs>
+        <linearGradient id="sum-doc" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#FDE68A" stopOpacity="0.95" />
+          <stop offset="1" stopColor="#F59E0B" stopOpacity="0.55" />
+        </linearGradient>
+        <linearGradient id="sum-back" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#F59E0B" stopOpacity="0.28" />
+          <stop offset="1" stopColor="#6366F1" stopOpacity="0.18" />
+        </linearGradient>
+        <radialGradient id="sum-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0" stopColor="#F59E0B" stopOpacity="0.42" />
+          <stop offset="1" stopColor="#F59E0B" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+
+      <circle cx="180" cy="108" r="98" fill="url(#sum-glow)" />
+
+      {/* Two sheets behind, so the stack reads as paper, not a flat tile. */}
+      <g opacity="0.7">
+        <path d="M118 62 214 92 180 138 84 108Z" fill="url(#sum-back)" />
+        <path d="M126 52 222 82 188 128 92 98Z" fill="url(#sum-back)" />
+      </g>
+
+      <g className="art-bob">
+        <path d="M134 44 230 74 196 120 100 90Z" fill="url(#sum-doc)" />
+        <path d="M134 44 230 74 196 120 100 90Z" fill="none" stroke="#FCD34D" strokeOpacity="0.55" />
+        <g stroke="#78350F" strokeOpacity="0.4" strokeLinecap="round" strokeWidth="2.4">
+          <path d="M138 64 190 80" />
+          <path d="M132 74 205 96" />
+          <path d="M126 84 186 101" />
+          <path d="M120 94 160 107" />
+        </g>
+      </g>
+
+      {/* Lens scanning the page. */}
+      <g className="art-bob art-bob--slow">
+        <circle cx="214" cy="104" r="30" fill="#0B0F19" fillOpacity="0.28" />
+        <circle cx="214" cy="104" r="30" fill="none" stroke="#FBBF24" strokeOpacity="0.9" strokeWidth="3" />
+        <circle cx="214" cy="104" r="21" fill="#F59E0B" fillOpacity="0.14" />
+        <path d="m236 126 20 20" stroke="#FBBF24" strokeWidth="6" strokeLinecap="round" />
+      </g>
+
+      {/* The finding, as a small glowing bulb. */}
+      <g className="art-bob">
+        <circle cx="268" cy="58" r="19" fill="#F59E0B" fillOpacity="0.18" stroke="#FBBF24" strokeOpacity="0.5" />
+        <path
+          d="M268 48c-4 0-7 3-7 7 0 3 1 4 2 6h10c1-2 2-3 2-6 0-4-3-7-7-7Z"
+          fill="#FDE68A"
+        />
+        <path d="M265 63h6" stroke="#FDE68A" strokeWidth="2" strokeLinecap="round" />
+      </g>
+
+      <g fill="#FCD34D" fillOpacity="0.85">
+        <circle cx="96" cy="142" r="2.4" />
+        <circle cx="262" cy="146" r="2" />
+        <circle cx="86" cy="60" r="1.8" />
+      </g>
+    </>
+  );
+}
+
+/** Visual studio: connected nodes over a small table and a flow of steps. */
+export function StudioArt() {
+  return wrap(
+    'studio',
+    <>
+      <defs>
+        <radialGradient id="stu-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0" stopColor="#8B5CF6" stopOpacity="0.45" />
+          <stop offset="1" stopColor="#8B5CF6" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="stu-node" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#C4B5FD" />
+          <stop offset="1" stopColor="#8B5CF6" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="180" cy="110" r="100" fill="url(#stu-glow)" />
+
+      <g stroke="#A78BFA" strokeOpacity="0.55" strokeWidth="1.6">
+        <path d="M180 106 128 72" />
+        <path d="M180 106 236 70" />
+        <path d="M180 106 244 142" />
+        <path d="M180 106 118 146" />
+        <path d="M128 72 76 96" />
+        <path d="M236 70 296 96" />
+      </g>
+
+      <g className="art-bob">
+        <circle cx="180" cy="106" r="17" fill="url(#stu-node)" />
+        <circle cx="180" cy="106" r="26" fill="none" stroke="#C4B5FD" strokeOpacity="0.4" />
+        <circle cx="128" cy="72" r="10" fill="#22D3EE" />
+        <circle cx="236" cy="70" r="8" fill="#A78BFA" />
+        <circle cx="244" cy="142" r="9" fill="#22D3EE" fillOpacity="0.85" />
+        <circle cx="118" cy="146" r="7" fill="#C4B5FD" />
+        <circle cx="76" cy="96" r="5" fill="#67E8F9" fillOpacity="0.9" />
+        <circle cx="296" cy="96" r="4.5" fill="#C4B5FD" fillOpacity="0.8" />
+      </g>
+
+      {/* A small comparison grid, so the studio reads as more than a mind map. */}
+      <g opacity="0.85">
+        <rect x="66" y="136" width="62" height="46" rx="7" fill="#1E1B4B" fillOpacity="0.55" stroke="#A78BFA" strokeOpacity="0.35" />
+        <g stroke="#C4B5FD" strokeOpacity="0.4">
+          <path d="M66 150h62M66 165h62M87 136v46M108 136v46" />
+        </g>
+      </g>
+
+      <g className="art-bob art-bob--slow" opacity="0.9">
+        <rect x="242" y="30" width="58" height="20" rx="6" fill="#312E81" fillOpacity="0.7" stroke="#A78BFA" strokeOpacity="0.5" />
+        <rect x="252" y="12" width="46" height="14" rx="5" fill="#4C1D95" fillOpacity="0.6" stroke="#A78BFA" strokeOpacity="0.4" />
+        <path d="M300 40v14h-14" fill="none" stroke="#67E8F9" strokeOpacity="0.8" strokeWidth="1.6" />
+      </g>
+    </>
+  );
+}
+
+/** Learning path: stepping stones climbing to a flag. */
+export function PathArt() {
+  return wrap(
+    'path',
+    <>
+      <defs>
+        <radialGradient id="path-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0" stopColor="#10B981" stopOpacity="0.4" />
+          <stop offset="1" stopColor="#10B981" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="path-stone" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#6EE7B7" stopOpacity="0.95" />
+          <stop offset="1" stopColor="#10B981" stopOpacity="0.55" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="182" cy="112" r="102" fill="url(#path-glow)" />
+
+      <path
+        d="M62 182c34-6 58-26 72-44 16-21 24-38 44-46 18-8 36-4 52-18"
+        fill="none"
+        stroke="#34D399"
+        strokeOpacity="0.5"
+        strokeWidth="2"
+        strokeDasharray="5 7"
+        strokeLinecap="round"
+      />
+
+      <g className="art-bob">
+        <ellipse cx="76" cy="176" rx="30" ry="9" fill="url(#path-stone)" stroke="#059669" strokeOpacity="0.45" />
+        <ellipse cx="126" cy="140" rx="26" ry="8" fill="url(#path-stone)" stroke="#059669" strokeOpacity="0.45" />
+        <ellipse cx="176" cy="102" rx="24" ry="7.5" fill="url(#path-stone)" stroke="#059669" strokeOpacity="0.45" />
+        <ellipse cx="232" cy="66" rx="22" ry="7" fill="url(#path-stone)" stroke="#059669" strokeOpacity="0.45" />
+        <g fill="#047857" fillOpacity="0.55">
+          <circle cx="66" cy="176" r="2.4" />
+          <circle cx="118" cy="140" r="2.2" />
+          <circle cx="168" cy="102" r="2" />
+          <circle cx="224" cy="66" r="1.8" />
+        </g>
+      </g>
+
+      <g className="art-bob art-bob--slow">
+        <path d="M272 24v62" stroke="#10B981" strokeWidth="3.4" strokeLinecap="round" />
+        <path d="M272 26h40l-11 13 11 13h-40Z" fill="#10B981" />
+        <path d="M272 26h40l-11 13 11 13h-40Z" fill="none" stroke="#A7F3D0" strokeOpacity="0.55" />
+        <circle cx="272" cy="88" r="5.5" fill="#34D399" />
+        <circle cx="272" cy="88" r="10" fill="#34D399" fillOpacity="0.18" />
+      </g>
+
+      <g fill="#6EE7B7" fillOpacity="0.9">
+        <circle cx="104" cy="60" r="2" />
+        <circle cx="206" cy="150" r="2.2" />
+        <circle cx="300" cy="126" r="1.8" />
+      </g>
+    </>
+  );
+}
+
+/** Flashcards: two tilted cards around one glowing card. */
+export function FlashArt() {
+  return wrap(
+    'flashcards',
+    <>
+      <defs>
+        <radialGradient id="fc-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0" stopColor="#C026D3" stopOpacity="0.42" />
+          <stop offset="1" stopColor="#C026D3" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="fc-card" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#F5D0FE" stopOpacity="0.95" />
+          <stop offset="1" stopColor="#C026D3" stopOpacity="0.5" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="180" cy="110" r="100" fill="url(#fc-glow)" />
+
+      <g className="art-bob art-bob--slow" transform="rotate(-12 108 118)">
+        <rect x="62" y="76" width="96" height="74" rx="12" fill="#3B0764" fillOpacity="0.7" stroke="#E879F9" strokeOpacity="0.45" />
+        <text x="76" y="100" fill="#E879F9" fontSize="11" fontFamily="var(--font-ui)" letterSpacing="1.6">Q</text>
+        <g stroke="#F0ABFC" strokeOpacity="0.45" strokeWidth="3" strokeLinecap="round">
+          <path d="M76 112h62" />
+          <path d="M76 124h44" />
+        </g>
+        <g fill="#F0ABFC" fillOpacity="0.8">
+          <circle cx="82" cy="140" r="2.4" />
+          <circle cx="92" cy="140" r="2.4" />
+          <circle cx="102" cy="140" r="2.4" />
+        </g>
+      </g>
+
+      <g className="art-bob art-bob--slow" transform="rotate(11 254 120)">
+        <rect x="198" y="74" width="98" height="78" rx="12" fill="#4A044E" fillOpacity="0.7" stroke="#F0ABFC" strokeOpacity="0.55" />
+        <circle cx="228" cy="102" r="11" fill="#A855F7" fillOpacity="0.35" stroke="#F0ABFC" strokeOpacity="0.7" />
+        <path d="m223 102 4 4 7-8" fill="none" stroke="#F5D0FE" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        <g stroke="#F0ABFC" strokeOpacity="0.45" strokeWidth="3" strokeLinecap="round">
+          <path d="M212 126h64" />
+          <path d="M212 138h40" />
+        </g>
+      </g>
+
+      <g className="art-bob">
+        <rect x="150" y="72" width="62" height="82" rx="12" fill="url(#fc-card)" />
+        <rect x="150" y="72" width="62" height="82" rx="12" fill="none" stroke="#FDF4FF" strokeOpacity="0.5" />
+        <g stroke="#701A75" strokeOpacity="0.5" strokeWidth="3" strokeLinecap="round">
+          <path d="M164 98h34" />
+          <path d="M164 112h22" />
+        </g>
+        <path d="m166 136 8 8 15-17" fill="none" stroke="#701A75" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+    </>
+  );
+}
+
+/** Due for review: two review cards with a pass badge. */
+export function ReviewArt() {
+  return wrap(
+    'review',
+    <>
+      <defs>
+        <radialGradient id="rev-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0" stopColor="#F59E0B" stopOpacity="0.38" />
+          <stop offset="1" stopColor="#F59E0B" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="rev-card" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#FDE68A" stopOpacity="0.92" />
+          <stop offset="1" stopColor="#D97706" stopOpacity="0.5" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="180" cy="112" r="98" fill="url(#rev-glow)" />
+
+      <g className="art-bob art-bob--slow" transform="rotate(-7 160 120)">
+        <rect x="96" y="62" width="128" height="96" rx="14" fill="#3F2A07" fillOpacity="0.55" stroke="#FBBF24" strokeOpacity="0.35" />
+        <g stroke="#FCD34D" strokeOpacity="0.5" strokeWidth="3" strokeLinecap="round">
+          <path d="M114 88h92" />
+          <path d="M114 104h64" />
+          <path d="M114 120h78" />
+        </g>
+      </g>
+
+      <g className="art-bob" transform="rotate(6 210 126)">
+        <rect x="142" y="74" width="130" height="98" rx="14" fill="url(#rev-card)" />
+        <rect x="142" y="74" width="130" height="98" rx="14" fill="none" stroke="#FEF3C7" strokeOpacity="0.45" />
+        <g stroke="#78350F" strokeOpacity="0.45" strokeWidth="3" strokeLinecap="round">
+          <path d="M160 100h88" />
+          <path d="M160 116h60" />
+          <path d="M160 132h74" />
+        </g>
+      </g>
+
+      <g className="art-bob">
+        <circle cx="258" cy="74" r="17" fill="#F59E0B" />
+        <circle cx="258" cy="74" r="23" fill="none" stroke="#FBBF24" strokeOpacity="0.45" />
+        <path d="m251 74 5 5 9-11" fill="none" stroke="#FFFBEB" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+    </>
+  );
+}
+
+/** Progress: bars, a rising line and a gauge. */
+export function ProgressArt() {
+  return wrap(
+    'progress',
+    <>
+      <defs>
+        <radialGradient id="prg-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0" stopColor="#06B6D4" stopOpacity="0.4" />
+          <stop offset="1" stopColor="#06B6D4" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="prg-bar" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#67E8F9" stopOpacity="0.95" />
+          <stop offset="1" stopColor="#0891B2" stopOpacity="0.4" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="180" cy="112" r="100" fill="url(#prg-glow)" />
+
+      <g className="art-bob">
+        <rect x="82" y="140" width="20" height="34" rx="5" fill="url(#prg-bar)" opacity="0.7" />
+        <rect x="110" y="126" width="20" height="48" rx="5" fill="url(#prg-bar)" opacity="0.8" />
+        <rect x="138" y="108" width="20" height="66" rx="5" fill="url(#prg-bar)" opacity="0.9" />
+        <rect x="166" y="86" width="20" height="88" rx="5" fill="url(#prg-bar)" />
+        <rect x="194" y="120" width="20" height="54" rx="5" fill="url(#prg-bar)" opacity="0.75" />
+      </g>
+
+      <path
+        d="M84 152 118 132 148 116 182 92 224 104 272 66"
+        fill="none"
+        stroke="#34D399"
+        strokeOpacity="0.85"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+      <path d="m262 62 12 2-5 11" fill="none" stroke="#34D399" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+
+      <g className="art-bob art-bob--slow">
+        <circle cx="270" cy="120" r="24" fill="none" stroke="#22D3EE" strokeOpacity="0.3" strokeWidth="6" />
+        <circle
+          cx="270"
+          cy="120"
+          r="24"
+          fill="none"
+          stroke="#67E8F9"
+          strokeWidth="6"
+          strokeLinecap="round"
+          strokeDasharray="106 151"
+          transform="rotate(-90 270 120)"
+        />
+      </g>
+
+      <g fill="#67E8F9" fillOpacity="0.85">
+        <circle cx="96" cy="76" r="2" />
+        <circle cx="248" cy="166" r="2.2" />
+      </g>
+    </>
+  );
+}
+
+/** Exam coach: a book, a marked sheet and small bars. */
+export function CoachArt() {
+  return wrap(
+    'coach',
+    <>
+      <defs>
+        <radialGradient id="coach-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0" stopColor="#6366F1" stopOpacity="0.42" />
+          <stop offset="1" stopColor="#6366F1" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="coach-book" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#C7D2FE" stopOpacity="0.95" />
+          <stop offset="1" stopColor="#6366F1" stopOpacity="0.5" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="180" cy="112" r="100" fill="url(#coach-glow)" />
+
+      <g className="art-bob">
+        <path d="M92 156c0-8 6-12 16-12h64v-58l-80 14Z" fill="url(#coach-book)" opacity="0.85" />
+        <path d="M268 156c0-8-6-12-16-12h-64v-58l80 14Z" fill="url(#coach-book)" opacity="0.85" />
+        <path d="M172 86h16v70h-16Z" fill="#312E81" fillOpacity="0.6" />
+      </g>
+
+      <g className="art-bob art-bob--slow">
+        <rect x="212" y="58" width="82" height="60" rx="8" fill="#1E1B4B" fillOpacity="0.75" stroke="#818CF8" strokeOpacity="0.45" />
+        <text x="224" y="84" fill="#C7D2FE" fontSize="12" fontFamily="var(--font-ui)" letterSpacing="1.2">AI EXAM</text>
+        <g stroke="#818CF8" strokeOpacity="0.5" strokeWidth="2.4" strokeLinecap="round">
+          <path d="M224 96h40" />
+          <path d="M224 106h26" />
+        </g>
+        <path d="m270 92 3 3 6-7" fill="none" stroke="#34D399" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+
+      <g className="art-bob" opacity="0.9">
+        <rect x="60" y="96" width="12" height="28" rx="4" fill="#818CF8" fillOpacity="0.7" />
+        <rect x="78" y="84" width="12" height="40" rx="4" fill="#A5B4FC" fillOpacity="0.8" />
+        <rect x="96" y="104" width="12" height="20" rx="4" fill="#818CF8" fillOpacity="0.6" />
+      </g>
+
+      <g fill="#A5B4FC" fillOpacity="0.85">
+        <circle cx="286" cy="146" r="2" />
+        <circle cx="132" cy="52" r="1.8" />
+      </g>
+    </>
+  );
+}
+
+/** Study plan: a calendar of checked days joined to a checklist. */
+export function PlanArt() {
+  return wrap(
+    'plan',
+    <>
+      <defs>
+        <radialGradient id="plan-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0" stopColor="#10B981" stopOpacity="0.4" />
+          <stop offset="1" stopColor="#10B981" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="plan-sheet" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#A7F3D0" stopOpacity="0.95" />
+          <stop offset="1" stopColor="#059669" stopOpacity="0.5" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="180" cy="112" r="100" fill="url(#plan-glow)" />
+
+      <g className="art-bob">
+        <rect x="74" y="60" width="146" height="112" rx="12" fill="#064E3B" fillOpacity="0.6" stroke="#34D399" strokeOpacity="0.4" />
+        <rect x="74" y="60" width="146" height="24" rx="12" fill="#047857" fillOpacity="0.7" />
+        <g stroke="#6EE7B7" strokeOpacity="0.3">
+          <path d="M74 108h146M74 136h146M110 84v88M147 84v88M184 84v88" />
+        </g>
+        <g className="art-check" fill="none" stroke="#A7F3D0" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m88 96 4 4 7-8" />
+          <path d="m126 96 4 4 7-8" />
+          <path d="m88 124 4 4 7-8" />
+          <path d="m163 124 4 4 7-8" />
+          <path d="m126 152 4 4 7-8" />
+        </g>
+      </g>
+
+      <path d="M218 106c24 0 30 18 46 18" fill="none" stroke="#34D399" strokeOpacity="0.45" strokeDasharray="4 6" strokeWidth="2" />
+
+      <g className="art-bob art-bob--slow">
+        <rect x="256" y="94" width="66" height="66" rx="10" fill="#065F46" fillOpacity="0.72" stroke="#6EE7B7" strokeOpacity="0.45" />
+        <g stroke="#A7F3D0" strokeOpacity="0.6" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <path d="m268 114 4 4 7-8" />
+          <path d="m268 132 4 4 7-8" />
+          <path d="m268 150 4 4 7-8" />
+        </g>
+        <g stroke="#A7F3D0" strokeOpacity="0.4" strokeWidth="2" strokeLinecap="round">
+          <path d="M286 118h26" />
+          <path d="M286 136h20" />
+          <path d="M286 154h24" />
+        </g>
+      </g>
+    </>
+  );
+}
+
+/** Learning DNA: a double helix with base-pair rungs. */
+export function DnaArt() {
+  return wrap(
+    'dna',
+    <>
+      <defs>
+        <radialGradient id="dna-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0" stopColor="#A855F7" stopOpacity="0.42" />
+          <stop offset="1" stopColor="#A855F7" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="dna-a" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#C026D3" stopOpacity="0.35" />
+          <stop offset="1" stopColor="#A855F7" />
+        </linearGradient>
+        <linearGradient id="dna-b" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#22D3EE" stopOpacity="0.9" />
+          <stop offset="1" stopColor="#EC4899" stopOpacity="0.75" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="180" cy="110" r="100" fill="url(#dna-glow)" />
+
+      <path
+        d="M84 54c56 24 56 48 0 72s-56 48 0 72"
+        fill="none"
+        stroke="url(#dna-a)"
+        strokeWidth="6"
+        strokeLinecap="round"
+      />
+      <path
+        d="M84 54c56 24 56 48 0 72s-56 48 0 72"
+        fill="none"
+        stroke="url(#dna-b)"
+        strokeWidth="6"
+        strokeLinecap="round"
+        transform="translate(128 0)"
+      />
+
+      <g stroke="#E9D5FF" strokeOpacity="0.45" strokeWidth="3" strokeLinecap="round" className="art-bob">
+        <path d="M104 68h64" />
+        <path d="M120 90h92" />
+        <path d="M108 112h72" />
+        <path d="M126 134h96" />
+        <path d="M110 156h64" />
+      </g>
+
+      <g className="art-bob">
+        <circle cx="168" cy="90" r="4" fill="#F0ABFC" />
+        <circle cx="222" cy="134" r="4" fill="#67E8F9" />
+        <circle cx="180" cy="112" r="3.4" fill="#F9A8D4" />
+      </g>
+
+      <g className="art-bob art-bob--slow">
+        <circle cx="264" cy="74" r="18" fill="#4C1D95" fillOpacity="0.7" stroke="#E879F9" strokeOpacity="0.5" />
+        <path d="M264 66v10m0 6v.5" stroke="#F5D0FE" strokeWidth="2.4" strokeLinecap="round" />
+      </g>
+
+      <g fill="#E879F9" fillOpacity="0.9">
+        <circle cx="292" cy="140" r="2" />
+        <circle cx="70" cy="120" r="2" />
+        <circle cx="150" cy="188" r="1.8" />
+      </g>
+    </>
+  );
+}
+
+/** Compact centre mark for the progress screen, where the charts flank it. */
+export function ProgressBadge() {
+  return (
+    <svg viewBox="0 0 120 120" role="presentation" aria-hidden="true" focusable="false" className="empty-mark">
+      <circle cx="60" cy="60" r="44" fill="#06B6D4" fillOpacity="0.08" />
+      <circle cx="60" cy="60" r="38" fill="none" stroke="#22D3EE" strokeOpacity="0.55" strokeWidth="2" />
+      <circle cx="60" cy="60" r="30" fill="#0B0F19" fillOpacity="0.35" stroke="#67E8F9" strokeOpacity="0.25" />
+      <g stroke="#67E8F9" strokeWidth="3.4" strokeLinecap="round">
+        <path d="M46 70v-10" />
+        <path d="M56 70V50" />
+        <path d="M66 70V58" />
+        <path d="M76 70V44" />
+      </g>
+      <circle cx="88" cy="34" r="5" fill="#34D399" />
+    </svg>
+  );
+}
+
+/** Small chart that sits left of the progress hero. */
+export function ProgressBarsAside() {
+  return (
+    <svg viewBox="0 0 160 150" role="presentation" aria-hidden="true" focusable="false">
+      <g opacity="0.5">
+        <rect x="14" y="86" width="16" height="40" rx="4" fill="#22D3EE" />
+        <rect x="40" y="70" width="16" height="56" rx="4" fill="#22D3EE" />
+        <rect x="66" y="50" width="16" height="76" rx="4" fill="#67E8F9" />
+        <rect x="92" y="30" width="16" height="96" rx="4" fill="#A5F3FC" />
+      </g>
+      <path d="M18 74 46 58 74 40 104 18" fill="none" stroke="#34D399" strokeOpacity="0.7" strokeWidth="2" strokeLinecap="round" />
+      <path d="m96 16 10 2-4 9" fill="none" stroke="#34D399" strokeOpacity="0.7" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="120" cy="104" r="16" fill="none" stroke="#0E7490" strokeWidth="5" opacity="0.5" />
+      <circle cx="120" cy="104" r="16" fill="none" stroke="#22D3EE" strokeWidth="5" strokeLinecap="round" strokeDasharray="70 101" transform="rotate(-90 120 104)" />
+    </svg>
+  );
+}
+
+/** Small chart that sits right of the progress hero. */
+export function ProgressTrendAside() {
+  return (
+    <svg viewBox="0 0 160 150" role="presentation" aria-hidden="true" focusable="false">
+      <rect x="8" y="26" width="144" height="96" rx="12" fill="#0E7490" fillOpacity="0.16" stroke="#22D3EE" strokeOpacity="0.3" />
+      <path d="M26 96 54 78 78 86 106 56 134 44" fill="none" stroke="#67E8F9" strokeOpacity="0.85" strokeWidth="2.4" strokeLinecap="round" />
+      <g fill="#A5F3FC" fillOpacity="0.9">
+        <circle cx="26" cy="96" r="3" />
+        <circle cx="78" cy="86" r="3" />
+        <circle cx="134" cy="44" r="3" />
+      </g>
+      <rect x="26" y="58" width="52" height="18" rx="9" fill="#34D399" fillOpacity="0.18" stroke="#34D399" strokeOpacity="0.4" />
+      <text x="36" y="70" fill="#6EE7B7" fontSize="10" fontFamily="var(--font-ui)">
+        82%
+      </text>
+      <g fill="#22D3EE" fillOpacity="0.55">
+        <rect x="30" y="106" width="10" height="8" rx="2" />
+        <rect x="46" y="102" width="10" height="12" rx="2" />
+        <rect x="62" y="98" width="10" height="16" rx="2" />
+        <rect x="78" y="94" width="10" height="20" rx="2" />
+      </g>
+    </svg>
+  );
+}
+
+export default {
+  SummaryArt,
+  StudioArt,
+  PathArt,
+  FlashArt,
+  ReviewArt,
+  ProgressArt,
+  CoachArt,
+  PlanArt,
+  DnaArt,
+  ProgressBarsAside,
+  ProgressTrendAside,
+  ProgressBadge,
+};

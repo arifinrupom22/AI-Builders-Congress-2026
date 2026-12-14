@@ -16,6 +16,8 @@ import { api } from '../lib/api.js';
 import { useApp } from '../store/AppContext.jsx';
 import { useRoute, navigate, hrefTo } from '../lib/router.jsx';
 import { Icon } from '../components/Icons.jsx';
+import PageEmptyState from '../components/PageEmptyState.jsx';
+import { PathArt } from '../components/EmptyArt.jsx';
 import { ScopePicker } from '../components/ScopePicker.jsx';
 import {
   Alert,
@@ -517,18 +519,49 @@ export default function LearningPathPage() {
   if (materialsState !== 'loading' && ready.length === 0) {
     return (
       <div className="page">
-        <EmptyState
-          icon="route"
+        <PageEmptyState
+          accent="16, 185, 129"
+          illustration={<PathArt />}
+          pills={[
+            bilingual('Step 1: prerequisite', 'ধাপ ১: পূর্বজ্ঞান'),
+            bilingual('Step 2: explanation', 'ধাপ ২: ব্যাখ্যা'),
+            bilingual('Step 3: example', 'ধাপ ৩: উদাহরণ'),
+            bilingual('Step 4: recall', 'ধাপ ৪: পুনরুচ্চারণ'),
+          ]}
           title={bilingual('Nothing to learn a path from yet', 'শেখার পথ বানানোর উপকরণ এখনও নেই')}
-          description={bilingual(
+          subtitle={bilingual(
             'A learning path is built only from your own indexed material — every step quotes the passage it came from. Upload a chapter, notes or a lecture PDF first.',
             'শেখার পথ শুধু আপনার ইনডেক্স করা উপকরণ থেকেই তৈরি হয় — প্রতিটি ধাপ তার অংশের উদ্ধৃতি দেয়। আগে একটি অধ্যায়, নোট বা লেকচার পিডিএফ আপলোড করুন।',
           )}
-          action={
-            <Button icon="upload" onClick={() => navigate('/materials')}>
-              {bilingual('Go to My Materials', 'আমার উপকরণে যান')}
-            </Button>
-          }
+          primary={{ label: bilingual('Go to My Materials', 'আমার উপকরণে যান'), href: '#/materials', icon: 'upload' }}
+          secondary={{ label: bilingual('Upload New Document', 'নতুন নথি আপলোড'), href: '#/materials', icon: 'plus' }}
+          sectionHeading={bilingual('What you can do here', 'এখানে কী করতে পারবেন')}
+          features={[
+            {
+              icon: 'route',
+              title: bilingual('Structured stepping stones', 'সাজানো ধাপ'),
+              description: bilingual(
+                'Break complex topics into bite-sized steps: prerequisites, core explanations and examples.',
+                'জটিল বিষয়কে ছোট ধাপে ভাগ করুন: পূর্বজ্ঞান, মূল ব্যাখ্যা ও উদাহরণ।',
+              ),
+            },
+            {
+              icon: 'quote',
+              title: bilingual('Source-cited explanations', 'উদ্ধৃতিসহ ব্যাখ্যা'),
+              description: bilingual(
+                'Every step and definition quotes your uploaded material, with the page it came from.',
+                'প্রতিটি ধাপ ও সংজ্ঞা আপনার আপলোড করা উপকরণ ও তার পৃষ্ঠা উদ্ধৃত করে।',
+              ),
+            },
+            {
+              icon: 'target',
+              title: bilingual('Recall and review', 'মনে করা ও পুনরালোচনা'),
+              description: bilingual(
+                'Check your mastery at each milestone with contextual recall prompts and quizzes.',
+                'প্রতিটি ধাপে প্রসঙ্গভিত্তিক প্রশ্ন ও কুইজ দিয়ে আয়ত্ত যাচাই করুন।',
+              ),
+            },
+          ]}
         />
       </div>
     );

@@ -18,6 +18,8 @@ import { serverText } from '../lib/serverText.js';
 import { useApp } from '../store/AppContext.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { Alert, Badge, Button, Card, EmptyState, ErrorPanel, LoadingPanel, StatTile } from '../components/ui.jsx';
+import PageEmptyState from '../components/PageEmptyState.jsx';
+import { ReviewArt } from '../components/EmptyArt.jsx';
 import { formatDate, formatDue, formatDueIn, formatInterval, pluralise, truncate } from '../lib/format.js';
 import { readSnapshot, saveSnapshot } from '../lib/offline.js';
 
@@ -284,6 +286,7 @@ function TopicRevisionBoard() {
   return (
     <Card
       title={bn ? 'বিষয় পুনরালোচনা' : 'Topic revision'}
+      actions={<span className="queue-pill">{bn ? 'পুনরালোচনা' : 'Revision'}</span>}
       subtitle={
         bn
           ? 'এখন যে কার্ডগুলো প্রস্তুত, আরেকবার দরকার এমন কুইজ প্রমাণ ও আপনার নিজে চিহ্নিত বিষয় অনুযায়ী সাজানো।'
@@ -447,20 +450,18 @@ export default function ReviewQueuePage() {
   const emptyState = () => {
     if (!counts || counts.totalCards === 0) {
       return (
-        <EmptyState
-          icon="cards"
+        <PageEmptyState
+          accent="217, 119, 6"
+          illustration={<ReviewArt />}
+          pills={[bn ? 'পুনরালোচনা' : 'Revision', bn ? '০টি কার্ড বাকি' : '0 cards due']}
           title={bn ? 'পুনরালোচনার জন্য এখনও কোনো ফ্ল্যাশকার্ড নেই' : 'No flashcards to review yet'}
-          description={
+          subtitle={
             bn
               ? 'আপনি যে ডেক তৈরি করেন ও যে রেটিং দেন তা থেকে কিউ ভরে — কার্ড তখনই আসে যখন সত্যিই রেটিং দেন, আর সেই রেটিংই তার তারিখ ঠিক করে।'
               : 'The queue fills up from decks you build and from the ratings you give them — a card only appears once you have actually rated it, and its due date is set by that rating.'
           }
-          action={
-            <a className="ls-btn ls-btn--primary ls-btn--md" href="#/flashcards">
-              <Icon name="cards" size={17} />
-              <span>{bn ? 'একটি ফ্ল্যাশকার্ড ডেক তৈরি করুন' : 'Create a flashcard deck'}</span>
-            </a>
-          }
+          primary={{ label: bn ? 'আমার উপকরণে যান' : 'Go to My Materials', href: '#/materials', icon: 'upload' }}
+          secondary={{ label: bn ? 'এখনই অনুশীলন' : 'Practice Now', href: '#/quiz', icon: 'cards' }}
         />
       );
     }
@@ -524,24 +525,28 @@ export default function ReviewQueuePage() {
           hint={bn ? 'আপনার রেটিং থেকে সময় পেরিয়েছে' : 'Interval from your rating has elapsed'}
           icon="clock"
           tone={counts && counts.due > 0 ? 'warning' : 'default'}
+          badge
         />
         <StatTile
           label={bn ? 'রেটিং হয়নি' : 'Never rated'}
           value={counts ? counts.newCards : '—'}
           hint={bn ? 'প্রথম রেটিংয়ের অপেক্ষায়' : 'Waiting for their first rating'}
           icon="cards"
+          badge
         />
         <StatTile
           label={bn ? 'পরে নির্ধারিত' : 'Scheduled later'}
           value={counts ? counts.upcoming : '—'}
           hint={nextDueAt ? (bn ? `পরবর্তী ${formatDueIn(nextDueAt)}` : `Next due ${formatDueIn(nextDueAt)}`) : bn ? 'এখন পরে কিছু নির্ধারিত নেই' : 'Nothing scheduled after now'}
-          icon="chart"
+          icon="calendar"
+          badge
         />
         <StatTile
           label={bn ? 'সরিয়ে রাখা' : 'Snoozed'}
           value={counts ? counts.snoozed : '—'}
           hint={bn ? 'আপনি সরিয়েছেন, রেটিং দেওয়া হয়নি' : 'Moved aside by you, not rated'}
-          icon="refresh"
+          icon="pause"
+          badge
         />
       </section>
 

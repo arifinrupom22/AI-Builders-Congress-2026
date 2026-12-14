@@ -14,6 +14,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useApp } from '../store/AppContext.jsx';
 import { Icon } from '../components/Icons.jsx';
+import PageEmptyState from '../components/PageEmptyState.jsx';
+import { DnaArt } from '../components/EmptyArt.jsx';
 import {
   Alert,
   Badge,
@@ -369,26 +371,47 @@ export default function LearningDnaPage() {
       </Card>
 
       {!hasConcepts ? (
-        <EmptyState
-          icon="dna"
-          title={bn ? 'এখনও যথেষ্ট অনুশীলনের তথ্য নেই' : INSUFFICIENT}
-          description={
+        <PageEmptyState
+          accent="168, 85, 247"
+          illustration={<DnaArt />}
+          pills={[
+            bn ? 'ধারণার আয়ত্ত' : 'Concept mastery',
+            bn ? 'প্রমাণের ছাপ' : 'Evidence profile',
+            bn ? 'মনে রাখার ইতিহাস' : 'Recall history',
+            bn ? 'সঠিকতার হার' : 'Accuracy rate',
+          ]}
+          title={bn ? 'লার্নিং ডিএনএ-র কোনো প্রমাণ এখনও নেই' : 'No Learning DNA evidence yet'}
+          subtitle={
             bn
-              ? 'লার্নিং ডিএনএ আপনার অনুশীলনের রেকর্ড, তাই কুইজের উত্তর না দেওয়া বা ফ্ল্যাশকার্ড রেট না করা পর্যন্ত এটি খালি থাকে। ঘাটতি ভরাতে কিছু অনুমান করা হয় না।'
-              : 'Learning DNA is a record of what you have practised, so it stays empty until you answer quiz questions or rate flashcards. Nothing is estimated to fill the gap.'
+              ? 'আপনার লার্নিং ডিএনএ সেই ধারণাগুলো দেখায় যেগুলো আপনি অনুশীলন করেছেন — সঠিকতা, পুনরালোচনার হার ও সময়ের সাথে মনে থাকা। আগে উপকরণ আপলোড করুন, তারপর একটি কুইজ দিন।'
+              : 'Your Learning DNA maps the concepts you have practised, showing accuracy, review frequency and retention over time. Upload study material and take a quiz to start building your profile.'
           }
-          action={
-            <div className="row-actions">
-              <a className="ls-btn ls-btn--primary ls-btn--md" href="#/quiz">
-                <Icon name="quiz" size={17} />
-                <span>{bn ? 'একটি অনুশীলন কুইজ দিন' : 'Take a practice quiz'}</span>
-              </a>
-              <a className="ls-btn ls-btn--secondary ls-btn--md" href="#/flashcards">
-                <Icon name="cards" size={17} />
-                <span>{bn ? 'একটি ফ্ল্যাশকার্ড ডেক তৈরি করুন' : 'Build a flashcard deck'}</span>
-              </a>
-            </div>
-          }
+          primary={{ label: bn ? 'উপকরণ যোগ করুন' : 'Add study material', href: '#/materials', icon: 'upload' }}
+          secondary={{ label: bn ? 'অনুশীলন কুইজ দিন' : 'Take Practice Quiz', href: '#/quiz', icon: 'quiz' }}
+          sectionHeading={bn ? 'লার্নিং ডিএনএ কী ট্র্যাক করে' : 'What Learning DNA tracks'}
+          features={[
+            {
+              icon: 'sitemap',
+              title: bn ? 'ধারণার আয়ত্তের মানচিত্র' : 'Concept mastery map',
+              description: bn
+                ? 'আপনার পড়ার উপকরণ থেকে নেওয়া নির্দিষ্ট ধারণা ও বিষয়গুলো ট্র্যাক করে।'
+                : 'Tracks specific academic concepts and topics extracted directly from your study material.',
+            },
+            {
+              icon: 'target',
+              title: bn ? 'প্রকৃত সঠিকতা ও চেষ্টা' : 'Real accuracy and attempts',
+              description: bn
+                ? 'প্রতিটি ধারণায় আপনার প্রকৃত প্রশ্নের উত্তর, সঠিকতা ও আত্মবিশ্বাসের রেটিং লিখে রাখে।'
+                : 'Records your actual question attempts, correct answers and confidence ratings per concept.',
+            },
+            {
+              icon: 'clock',
+              title: bn ? 'সময়ের সাথে মনে থাকা' : 'Retention over time',
+              description: bn
+                ? 'সক্রিয় পুনরুচ্চারণের ইতিহাস ও ফ্ল্যাশকার্ড রেটিং দেখে জ্ঞান টিকবে কি না তা অনুমান করে।'
+                : 'Monitors active recall history and flashcard ratings to predict how long knowledge will last.',
+            },
+          ]}
         />
       ) : (
         <Card

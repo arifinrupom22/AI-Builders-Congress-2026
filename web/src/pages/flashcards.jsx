@@ -18,6 +18,8 @@ import { api } from '../lib/api.js';
 import { serverText } from '../lib/serverText.js';
 import { useApp } from '../store/AppContext.jsx';
 import { Icon } from '../components/Icons.jsx';
+import PageEmptyState from '../components/PageEmptyState.jsx';
+import { FlashArt } from '../components/EmptyArt.jsx';
 import { ScopePicker } from '../components/ScopePicker.jsx';
 import { readSnapshot, saveSnapshot } from '../lib/offline.js';
 import {
@@ -422,20 +424,18 @@ export default function FlashcardsPage() {
   return (
     <div className="page">
       {readyMaterials.length === 0 ? (
-        <EmptyState
-          icon="library"
+        <PageEmptyState
+          accent="147, 51, 234"
+          illustration={<FlashArt />}
+          pills={[bn ? 'প্রশ্ন ও উত্তর' : 'Question and answer', bn ? 'স্মৃতি যাচাই' : 'Memory check']}
           title={bn ? 'এখনো ফ্ল্যাশকার্ড বানানোর মতো কিছু নেই' : 'Nothing to make flashcards from yet'}
-          description={
+          subtitle={
             bn
               ? 'ডেক আপনার সূচিবদ্ধ প্যাসেজ থেকে তৈরি হয়, তাই আগে একটি পড়ার উপকরণ আপলোড করুন।'
               : 'Decks are built from your indexed passages, so upload a study material first.'
           }
-          action={
-            <a className="ls-btn ls-btn--primary ls-btn--md" href="#/materials">
-              <Icon name="upload" size={17} />
-              <span>{bn ? 'উপকরণ যোগ করুন' : 'Add study material'}</span>
-            </a>
-          }
+          primary={{ label: bn ? 'উপকরণ যোগ করুন' : 'Add study material', href: '#/materials', icon: 'upload' }}
+          secondary={{ label: bn ? 'নথি আপলোড' : 'Upload Document', href: '#/materials', icon: 'plus' }}
         />
       ) : (
         <GeneratorForm
@@ -524,11 +524,27 @@ export default function FlashcardsPage() {
             <p>{bn ? 'পৃষ্ঠার বাকি অংশ এখনো কাজ করছে।' : 'The rest of the page still works.'}</p>
           </Alert>
         ) : decks.length === 0 ? (
-          <p className="muted">
-            {bn
-              ? 'উপরে একটি ডেক তৈরি করুন, এটি আপনার রিভিউ ইতিহাসসহ এখানে দেখা যাবে।'
-              : 'Create a deck above and it will be listed here with your review history.'}
-          </p>
+          <div className="deck-empty">
+            <span className="deck-empty__icon" aria-hidden="true">
+              <Icon name="file" size={18} />
+            </span>
+            <div className="deck-empty__main">
+              <h3 className="deck-empty__title">{bn ? 'এখনো কোনো ডেক তৈরি হয়নি' : 'No decks created yet'}</h3>
+              <p className="deck-empty__body">
+                {bn
+                  ? 'আপলোড করা উপকরণ থেকে যে ডেক বানাবেন, সেগুলো আপনার রিভিউ ইতিহাসসহ এখানে দেখা যাবে।'
+                  : 'Decks you build from uploaded study material will appear here with your review history.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="ls-btn ls-btn--secondary ls-btn--sm deck-empty__cta"
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            >
+              <Icon name="plus" size={15} />
+              <span>{bn ? 'প্রথম ডেক তৈরি করুন' : 'Create First Deck'}</span>
+            </button>
+          </div>
         ) : (
           <ul className="row-list">
             {decks.map((deck) => (
@@ -644,6 +660,18 @@ export default function FlashcardsPage() {
             ? 'প্রতিটি কার্ডের উত্তর আপনার নিজের নথির একটি বাক্য, এবং কার্ডটি কোন ফাইল ও পৃষ্ঠা থেকে এসেছে তা দেখায় যাতে আপনি যাচাই করতে পারেন। উপকরণে যথেষ্ট তথ্য না থাকলে ডেক ছোট হয় — সার্ভার তা জানায় — বানানো তথ্যে ভরা হয় না। স্থানীয় মোডে কোনো এআই মডেল ব্যবহার হয় না।'
             : "Every card's answer is a sentence from your own documents, and each card shows the file and page it came from so you can check it. When your material does not contain enough to build a card, the deck is smaller — and the server says so — rather than padded with invented facts. In local mode no AI model is used at all."}
         </p>
+        <ul className="honest-pills">
+          {[
+            bn ? '১০০% উৎস-উদ্ধৃত' : '100% source-cited',
+            bn ? 'কোনো বানানো তথ্য নেই' : 'No hallucinations',
+            bn ? 'পৃষ্ঠা পর্যন্ত সূত্র' : 'Page-level references',
+          ].map((item) => (
+            <li key={item}>
+              <Icon name="check" size={12} />
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
       </Alert>
     </div>
   );

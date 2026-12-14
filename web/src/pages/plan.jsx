@@ -12,6 +12,8 @@ import { api } from '../lib/api.js';
 import { useApp } from '../store/AppContext.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { Alert, Badge, Button, Card, EmptyState, ErrorPanel, Field, LoadingPanel, StatTile } from '../components/ui.jsx';
+import PageEmptyState from '../components/PageEmptyState.jsx';
+import { PlanArt } from '../components/EmptyArt.jsx';
 import {
   isNetworkError,
   queuePlanStatus,
@@ -450,7 +452,10 @@ export default function PlanPage({ route }) {
           } catch {
             // A missing profile must not stop a learner from building a plan.
           }
-          if (!cancelled) setCreating(true);
+          // With no saved plan, the page opens on its empty screen. The form
+          // stays one click away behind "Create Study Plan" so a first-time
+          // learner sees what a plan is before filling anything in.
+          if (!cancelled) setCreating(false);
         }
       } catch (err) {
         if (cancelled) return;
@@ -754,7 +759,57 @@ export default function PlanPage({ route }) {
         </div>
       ) : null}
 
-      {creating || !plan ? (
+      {!creating && !plan ? (
+        <PageEmptyState
+          accent="16, 185, 129"
+          illustration={<PlanArt />}
+          pills={[
+            bn ? 'সিলেবাস মানচিত্র' : 'Syllabus map',
+            bn ? 'দৈনিক রুটিন' : 'Daily routine',
+            bn ? 'অভিযোজিত ধাপ' : 'Adaptive milestones',
+            bn ? 'সাপ্তাহিক লক্ষ্য' : 'Weekly targets',
+          ]}
+          title={bn ? 'এখনও কোনো অধ্যয়ন পরিকল্পনা তৈরি হয়নি' : 'No study plan generated yet'}
+          subtitle={
+            bn
+              ? 'আপনার সিলেবাস নিজের নথির সাথে মিলিয়ে সাজানো হয়। ব্যক্তিগত দৈনিক সূচি বানাতে একটি সিলেবাস, অধ্যায়ের রূপরেখা বা লেকচার উপকরণ আপলোড করুন।'
+              : 'Your syllabus mapped to your own documents. Upload a syllabus, chapter outline or lecture material to build your personalised daily schedule.'
+          }
+          primary={{
+            label: bn ? 'অধ্যয়ন পরিকল্পনা তৈরি করুন' : 'Create Study Plan',
+            onClick: () => {
+              setCreating(true);
+              setPlan(null);
+            },
+            icon: 'plus',
+          }}
+          secondary={{ label: bn ? 'সিলেবাস আপলোড' : 'Upload Syllabus', href: '#/materials', icon: 'upload' }}
+          sectionHeading={bn ? 'আপনার পরিকল্পনা কী করে' : 'What your study plan does'}
+          features={[
+            {
+              icon: 'calendar',
+              title: bn ? 'দিনে দিনে রোডম্যাপ' : 'Day-by-day roadmap',
+              description: bn
+                ? 'আপনার সিলেবাসকে বাস্তবসম্মত দৈনিক পড়া, নোট ও অনুশীলন সেশনে ভাগ করে।'
+                : 'Breaks your syllabus down into realistic daily reading, notes and practice sessions.',
+            },
+            {
+              icon: 'quote',
+              title: bn ? 'নথিভিত্তিক সূচি' : 'Document-grounded schedule',
+              description: bn
+                ? 'প্রতিটি পড়ার দিন আপনার আপলোড করা উপকরণের নির্দিষ্ট পৃষ্ঠা, অধ্যায় ও বিষয়ের সাথে মেলায়।'
+                : 'Maps every study day to specific pages, chapters and topics in your uploaded material.',
+            },
+            {
+              icon: 'refresh',
+              title: bn ? 'নমনীয় ও অভিযোজিত' : 'Flexible and adaptive',
+              description: bn
+                ? 'আপনার গতির সাথে তাল মিলিয়ে দৈনিক লক্ষ্য থামান, বদলান, পিছিয়ে নিন বা বাড়ান।'
+                : 'Pause, edit, reschedule or speed up your daily targets to match your own pace.',
+            },
+          ]}
+        />
+      ) : creating || !plan ? (
         <Card
           title={plans.length === 0 ? (bn ? 'নিজের উপকরণ থেকে পরীক্ষার পরিকল্পনা করুন' : 'Plan your exam from your own material') : bn ? 'নতুন অধ্যয়ন পরিকল্পনা' : 'New study plan'}
           subtitle={bn ? 'সিলেবাস বা বিষয়ের তালিকা দিন, পরীক্ষার তারিখ ও অধ্যয়নের সময় ঠিক করুন। আপনার নথি যে বিষয় কভার করে না, তার জন্য কিছু নির্ধারিত হয় না।' : 'Paste a syllabus or topic list, set your exam date and study time. Nothing is scheduled for a topic your documents do not cover.'}

@@ -19,6 +19,8 @@ import { useRoute, navigate, hrefTo } from '../lib/router.jsx';
 import { bilingual } from '../lib/i18n.js';
 import { serverText } from '../lib/serverText.js';
 import { Icon } from '../components/Icons.jsx';
+import PageEmptyState from '../components/PageEmptyState.jsx';
+import { StudioArt } from '../components/EmptyArt.jsx';
 import { ScopePicker } from '../components/ScopePicker.jsx';
 import {
   Alert,
@@ -962,19 +964,47 @@ export default function StudioPage() {
   if (ready.length === 0 && materialsState !== 'loading') {
     return (
       <div className="page">
-        <EmptyState
-          icon="sitemap"
+        <PageEmptyState
+          accent="139, 92, 246"
+          illustration={<StudioArt />}
+          pills={[
+            bn ? 'ধারণা মানচিত্র' : 'Concept map',
+            bn ? 'ফ্লোচার্ট' : 'Flowchart',
+            bn ? 'সময়রেখা' : 'Timeline',
+            bn ? 'তুলনা টেবিল' : 'Tables',
+          ]}
           title={bn ? 'এখনো ছবি বানানোর মতো কিছু নেই' : 'Nothing to visualise yet'}
-          description={
+          subtitle={
             bn
               ? 'ভিজ্যুয়াল কেবল আপনার নিজের সূচিবদ্ধ উপকরণ থেকেই তৈরি হয় — স্টুডিও আপনার নথিতে যা আছে তাই আঁকে, তার বাইরে কিছু নয়। আগে একটি অধ্যায়, নোট বা লেকচার PDF আপলোড করুন।'
               : 'A visual can only be built from your own indexed material — the studio draws what your documents actually contain, and nothing else. Upload a chapter, notes or a lecture PDF first.'
           }
-          action={
-            <Button icon="upload" onClick={() => navigate('/materials')}>
-              {bn ? 'আমার উপকরণে যান' : 'Go to My Materials'}
-            </Button>
-          }
+          primary={{ label: bn ? 'আমার উপকরণে যান' : 'Go to My Materials', href: '#/materials', icon: 'upload' }}
+          secondary={{ label: bn ? 'নতুন নথি আপলোড' : 'Upload New Document', href: '#/materials', icon: 'plus' }}
+          sectionHeading={bn ? 'এখানে কী করতে পারবেন' : 'What you can do here'}
+          features={[
+            {
+              icon: 'sitemap',
+              title: bn ? 'ইন্টারঅ্যাকটিভ ধারণা মানচিত্র' : 'Interactive concept maps',
+              description: bn
+                ? 'জটিল বিষয়, অধ্যায় ও ধারণার শাখা-প্রশাখা মানচিত্র নিজে থেকেই তৈরি হয়।'
+                : 'Auto-generate branching node maps of complex topics, chapters and ideas.',
+            },
+            {
+              icon: 'route',
+              title: bn ? 'স্মার্ট ফ্লোচার্ট ও সময়রেখা' : 'Smart flowcharts and timelines',
+              description: bn
+                ? 'ঐতিহাসিক ঘটনা, কর্মপ্রবাহ ও বহু-ধাপের প্রক্রিয়াকে দৃশ্যমান পথে সাজান।'
+                : 'Turn historical events, workflows and multi-step processes into visual paths.',
+            },
+            {
+              icon: 'database',
+              title: bn ? 'তুলনামূলক টেবিল' : 'Comparative tables',
+              description: bn
+                ? 'মূল তথ্য তুলনার ম্যাট্রিক্স, সারসংক্ষেপ ও টেবিলে গুছিয়ে নিন।'
+                : 'Extract key data into organised comparison matrices, summaries and tables.',
+            },
+          ]}
         />
       </div>
     );

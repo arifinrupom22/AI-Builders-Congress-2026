@@ -11,6 +11,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useApp } from '../store/AppContext.jsx';
 import { Icon } from '../components/Icons.jsx';
+import PageEmptyState from '../components/PageEmptyState.jsx';
+import { CoachArt } from '../components/EmptyArt.jsx';
 import {
   Alert,
   Badge,
@@ -147,7 +149,12 @@ export default function CoachPage() {
   return (
     <div className="page">
       <Card
-        title={bn ? 'অভিযোজিত পরীক্ষা কোচ' : 'Adaptive Exam Coach'}
+        title={
+          <span className="card-title-with-pill">
+            {bn ? 'অভিযোজিত পরীক্ষা কোচ' : 'Adaptive Exam Coach'}
+            <span className="queue-pill">✦ {bn ? 'এআই কোচ' : 'AI Coach'}</span>
+          </span>
+        }
         subtitle={
           bn
             ? 'আপনার পরবর্তী অনুশীলন, ইতিমধ্যে সংরক্ষিত কুইজ উত্তর ও ফ্ল্যাশকার্ড রেটিং থেকে বেছে নেওয়া — কারণসহ।'
@@ -159,12 +166,13 @@ export default function CoachPage() {
           </Badge>
         }
       >
-        <div className="coach-summary">
+        <div className="coach-summary coach-summary--badged">
           <StatTile
             label={bn ? 'চেষ্টা করা কুইজ' : 'Quizzes attempted'}
             value={formatNumber(totals.quizzesAttempted ?? 0)}
             hint={bn ? 'শুধু সংরক্ষিত চেষ্টা' : 'Recorded attempts only'}
             icon="quiz"
+            badge
           />
           <StatTile
             label={bn ? 'উত্তর দেওয়া প্রশ্ন' : 'Questions answered'}
@@ -179,18 +187,21 @@ export default function CoachPage() {
                   : `${formatPercent(totals.overallAccuracy)} correct overall`
             }
             icon="target"
+            badge
           />
           <StatTile
             label={bn ? 'ফ্ল্যাশকার্ড রেটিং' : 'Flashcard ratings'}
             value={formatNumber(totals.ratings ?? 0)}
             hint={bn ? 'আপনার নিজের মূল্যায়ন' : 'Your own self-assessment'}
             icon="cards"
+            badge
           />
           <StatTile
             label={bn ? 'প্রমাণসহ ধারণা' : 'Concepts with evidence'}
             value={formatNumber(totals.conceptsPractised ?? 0)}
             hint={bn ? 'প্রতিটি লার্নিং ডিএনএ-তে আছে' : 'Each appears in Learning DNA'}
             icon="dna"
+            badge
           />
         </div>
 
@@ -200,20 +211,18 @@ export default function CoachPage() {
       </Card>
 
       {plan.mode === 'no-material' ? (
-        <EmptyState
-          icon="library"
+        <PageEmptyState
+          accent="99, 102, 241"
+          illustration={<CoachArt />}
+          pills={[bn ? 'এআই কোচ' : 'AI coach', bn ? 'বেসলাইন কুইজ' : 'Baseline quiz']}
           title={bn ? 'এখনো কোচিং করার মতো কিছু নেই' : 'Nothing to coach you from yet'}
-          description={
+          subtitle={
             bn
               ? 'কোচ আপনার নিজের আপলোড করা উপকরণ থেকেই অনুশীলন বেছে নেয়। একটি নথি আপলোড করুন, সে বেসলাইন কুইজ দিয়ে শুরু করতে পারবে।'
               : 'The coach chooses practice from your own uploaded material. Upload a document and it can start you with a baseline quiz.'
           }
-          action={
-            <a className="ls-btn ls-btn--primary ls-btn--md" href="#/materials">
-              <Icon name="upload" size={17} />
-              <span>{bn ? 'উপকরণ যোগ করুন' : 'Add study material'}</span>
-            </a>
-          }
+          primary={{ label: bn ? 'উপকরণ যোগ করুন' : 'Add study material', href: '#/materials', icon: 'upload' }}
+          secondary={{ label: bn ? 'বেসলাইন কুইজ দিন' : 'Take Baseline Quiz', href: '#/quiz', icon: 'quiz' }}
         />
       ) : recommendation ? (
         <Card
