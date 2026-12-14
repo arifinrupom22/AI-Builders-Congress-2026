@@ -192,6 +192,9 @@ export default function ChatPage({ route }) {
   // Reading aloud is opt-in; a student who submits a question should not get
   // unexpected audio from the answer page.
   const [readAloud, setReadAloud] = useState(false);
+  // True while the assistant's answer is being read here. Without it the page
+  // gave the student no way to stop the voice once it started.
+  const [speaking, setSpeaking] = useState(false);
   // A message stays on screen when dictation produced nothing, so a missing
   // microphone or a denied permission cannot look like a dead button.
   const [voiceNotice, setVoiceNotice] = useState(null);
@@ -205,6 +208,22 @@ export default function ChatPage({ route }) {
   const streamRef = useRef(null);
   const canDictate = useMemo(() => speechRecognitionSupported(), []);
   const canSpeak = useMemo(() => speechSynthesisSupported(), []);
+
+  /** Stop the read-aloud from anywhere; the floating dock and Escape both use it. */
+  const stopReading = useCallback(() => {
+    stopSpeaking();
+    setSpeaking(false);
+  }, []);
+
+  // Escape stops the voice, like the answer page does.
+  useEffect(() => {
+    if (!speaking) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') stopReading();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [speaking, stopReading]);
 
   const bn = language === 'bn';
   const readyMaterials = materials.filter((m) => m.status === 'ready');
@@ -369,7 +388,8 @@ export default function ChatPage({ route }) {
         recognitionRef.current = null;
         setListening(false);
       }
-      stopSpeaking();
+      // A new question silences the previous answer, dock included.
+      stopReading();
       setTranscriptReady(false);
       setVoiceNotice(null);
       setAsking(true);
@@ -456,10 +476,18 @@ export default function ChatPage({ route }) {
           const messages = saved.session?.messages ?? [];
           setThread(messages);
           // "Read answers aloud" still works in the thread: the newest answer is
-          // spoken once, and only when the student asked for it.
+          // spoken once, and only when the student asked for it. The dock below
+          // shows a Stop button while it plays.
           if (readAloud && canSpeak) {
             const last = [...messages].reverse().find((message) => message.role === 'assistant');
-            if (last?.content) speakText(last.content, { lang: 'auto' });
+            if (last?.content) {
+              const started = speakText(last.content, {
+                lang: 'auto',
+                onEnd: () => setSpeaking(false),
+                onError: () => setSpeaking(false),
+              });
+              setSpeaking(Boolean(started));
+            }
           }
         } catch {
           /* the answer is stored; opening the session again will show it */
@@ -499,7 +527,7 @@ export default function ChatPage({ route }) {
       return;
     }
     if (requestingMic) return;
-    stopSpeaking();
+    stopReading();
     setError(null);
     setVoiceNotice(null);
 
@@ -653,7 +681,7 @@ export default function ChatPage({ route }) {
                   checked={readAloud}
                   onChange={(e) => {
                     setReadAloud(e.target.checked);
-                    if (!e.target.checked) stopSpeaking();
+                    if (!e.target.checked) stopReading();
                   }}
                 />
                 <span>{bn ? 'উত্তর জোরে পড়ে শোনাও' : 'Read answers aloud'}</span>
@@ -989,6 +1017,26 @@ export default function ChatPage({ route }) {
           </ul>
         )}
       </Card>
+
+      {/* The answer is read here, not only on the answer page, so the stop
+          control travels with it: a spoken answer had no way to be silenced. */}
+      {speaking ? (
+        <div className="voice-dock" role="status" aria-live="polite">
+          <span className="voice-dock__bars" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+          <span className="voice-dock__label">
+            {bn ? 'উত্তরটি পড়ে শোনানো হচ্ছে' : 'Reading the answer aloud'}
+          </span>
+          <button type="button" className="voice-dock__stop" onClick={stopReading}>
+            <Icon name="stop" size={13} />
+            <span>{bn ? 'থামুন' : 'Stop'}</span>
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

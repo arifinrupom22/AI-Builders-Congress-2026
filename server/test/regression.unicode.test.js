@@ -58,6 +58,16 @@ test('concept labels: a file name is never a concept', () => {
   assert.equal(topicLabelFor(''), GENERAL_TOPIC);
   assert.equal(topicLabelFor('# Database transactions'), 'Database transactions');
   assert.equal(topicLabelFor(BANGLA_NAME), GENERAL_TOPIC);
+  // Extraction noise is not a concept the learner can act on.
+  assert.equal(topicLabelFor('= ১ িল টা র]'), GENERAL_TOPIC);
+  assert.equal(topicLabelFor('২'), GENERAL_TOPIC);
+  assert.equal(topicLabelFor('***'), GENERAL_TOPIC);
+  assert.equal(topicLabelFor('(a)'), GENERAL_TOPIC);
+  // Real headings, including Bangla ones, still come through.
+  assert.equal(topicLabelFor('Data Definition Language (DDL)'), 'Data Definition Language (DDL)');
+  assert.equal(topicLabelFor('DBMS 1-Tier Architecture'), 'DBMS 1-Tier Architecture');
+  assert.equal(topicLabelFor('## সালোকসংশ্লেষণ'), 'সালোকসংশ্লেষণ');
+  assert.equal(topicLabelFor('• Transactions'), 'Transactions');
   assert.equal(topicLabelFor(MOJIBAKE_NAME), GENERAL_TOPIC);
   assert.equal(isFileNameLabel('chapter-3.pdf'), true);
   assert.equal(isFileNameLabel('Photosynthesis'), false);

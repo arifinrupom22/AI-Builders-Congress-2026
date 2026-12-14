@@ -538,13 +538,19 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         });
         if (!result.ok) return refuse(result.message, `#/summary${ids}`);
         const documents = result.stats?.documents ?? [];
+        // The summary service reports document names as plain strings; older
+        // callers passed `{ name }` objects. Accept both so the card always
+        // names the document it summarised.
+        const firstName = documents[0];
+        const documentTitle =
+          typeof firstName === 'string' ? firstName : firstName?.name ?? null;
         return {
           ...base,
           answer: result.summary,
           citations: result.citations ?? [],
           build: {
             type: 'summary',
-            title: documents[0]?.name ?? (bn ? 'সারসংক্ষেপ' : 'Study summary'),
+            title: documentTitle ?? (bn ? 'সারসংক্ষেপ' : 'Study summary'),
             count: result.stats?.passagesUsed ?? 0,
             href: `#/summary${ids}`,
             label: bn ? 'সারসংক্ষেপ পৃষ্ঠা খুলুন' : 'Open Study summary',
@@ -563,6 +569,8 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
           topic,
           kind: 'auto',
           language,
+          // Save it, so "Open Visual studio" lists the visual the chat built.
+          persist: true,
         });
         if (!result.ok) return refuse(result.message, `#/studio${ids}`);
         return {
@@ -573,7 +581,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
           citations: result.citations ?? [],
           build: {
             type: 'visual',
-            id: result.visual.id,
+            id: result.record?.id ?? result.visual.id,
             title: result.visual.title,
             kind: result.visual.kind,
             href: `#/studio${ids}`,

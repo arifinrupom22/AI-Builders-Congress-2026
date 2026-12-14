@@ -68,7 +68,8 @@ function fakeBuilders(overrides = {}) {
         ok: true,
         summary: 'A short cited summary.',
         citations: [],
-        stats: { documents: [{ name: 'Chapter 3.pdf' }], passagesUsed: 6 },
+        // The real summary service reports document names as strings.
+        stats: { documents: ['Chapter 3.pdf'], passagesUsed: 6 },
         generationMode: 'demo',
         warnings: [],
         provenance: 'Built locally from your own material.',
@@ -116,12 +117,39 @@ test('the teacher builds a summary and a visual too', async () => {
   const summary = await teacher.answer({ learnerId: 'local', question: 'summary dao' });
   assert.equal(summary.build.type, 'summary');
   assert.equal(summary.answer, 'A short cited summary.');
+  // The card names the document it summarised, not a generic label.
+  assert.equal(summary.build.title, 'Chapter 3.pdf');
+  assert.equal(summary.build.count, 6);
   assert.match(summary.build.href, /^#\/summary/);
 
   const visual = await teacher.answer({ learnerId: 'local', question: 'visual map chai' });
   assert.equal(visual.build.type, 'visual');
   assert.equal(visual.build.kind, 'concept-map');
   assert.match(visual.build.href, /^#\/studio/);
+});
+
+test('a visual built from the chat is the saved one the studio lists', async () => {
+  let asked = null;
+  const builders = fakeBuilders({
+    visuals: {
+      build: async (params) => {
+        asked = params;
+        return {
+          ok: true,
+          visual: { id: 'drawing-1', title: 'Chapter 3 map', kind: 'concept-map' },
+          record: { id: 'saved-visual-1' },
+          citations: [],
+          generationMode: 'demo',
+          warnings: [],
+          provenance: 'Built locally from your own material.',
+        };
+      },
+    },
+  });
+  const result = await teacherWith(builders).answer({ learnerId: 'local', question: 'visual map chai' });
+
+  assert.equal(asked.persist, true);
+  assert.equal(result.build.id, 'saved-visual-1');
 });
 
 test('a refused build says why and still links to the page', async () => {

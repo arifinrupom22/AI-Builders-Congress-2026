@@ -13,7 +13,7 @@
  * refuses with an explanation, and this page shows that explanation rather
  * than an empty deck.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { serverText } from '../lib/serverText.js';
 import { useApp } from '../store/AppContext.jsx';
@@ -224,17 +224,35 @@ function StudySession({ deck, onGraded, onExit, saving }) {
     if (nextQueue.length === 0) setDone(true);
   };
 
+  // A rating is study evidence, so it must survive leaving the page by any
+  // route; saving only on "End session" lost every rating of a student who
+  // clicked a menu link instead, and Learning DNA then showed nothing.
+  const resultsRef = useRef(sessionResults);
+  resultsRef.current = sessionResults;
+  const savedRef = useRef(false);
+
+  const saveResults = (results) => {
+    if (!results?.length || savedRef.current) return;
+    savedRef.current = true;
+    onGraded(results);
+  };
+
   /** Leaving mid-session still keeps the ratings already given. */
   const endSession = () => {
-    if (sessionResults.length > 0) onGraded(sessionResults);
+    saveResults(sessionResults);
     onExit();
   };
 
   useEffect(() => {
-    if (done && sessionResults.length > 0) onGraded(sessionResults);
+    if (done) saveResults(resultsRef.current);
     // Only fire when the session transitions to done.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [done]);
+
+  // Unmount flush: a navigation away from the deck saves what was already
+  // rated, so the evidence is never silently dropped.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => () => saveResults(resultsRef.current), []);
 
   if (done) {
     const counts = { again: 0, hard: 0, good: 0, easy: 0 };

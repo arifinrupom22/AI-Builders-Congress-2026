@@ -17,6 +17,7 @@
  *     is built locally and extractively - sentences quoted unchanged from the
  *     learner's own material, the same way the local study summary works.
  */
+import { randomUUID } from 'node:crypto';
 import { contentTokens, sentences, detectQuestionLanguage } from '../retrieval/tokenize.js';
 import { extractKeyTerms } from '../ai/keyterms.js';
 import { preparePassages, screenPassage } from '../ai/grounding.js';
@@ -122,6 +123,29 @@ const DEFINITION_HINTS = [
 
 const BANGLA_DIGITS = '\u09e6\u09e7\u09e8\u09e9\u09ea\u09eb\u09ec\u09ed\u09ee\u09ef';
 
+/**
+ * Words that recur in every explanation but name nothing. A concept map built
+ * from "one" and "each" is unreadable, so these never become nodes.
+ */
+const GENERIC_TERMS = new Set([
+  'one', 'two', 'three', 'each', 'every', 'other', 'another', 'same', 'such',
+  'first', 'second', 'third', 'next', 'last', 'many', 'much', 'more', 'most',
+  'table', 'thing', 'things', 'part', 'parts', 'example', 'examples', 'note', 'notes',
+  'figure', 'chapter', 'section', 'page', 'kind', 'type', 'types', 'way', 'ways',
+  'using', 'used', 'use', 'uses', 'called', 'like', 'well', 'make', 'made', 'makes',
+  // Modifiers that name nothing on their own. "normal" and "form" became two
+  // separate nodes out of one concept ("normal form"), which read as an error.
+  'normal', 'form', 'forms', 'basic', 'general', 'main', 'whole', 'entire', 'single', 'several',
+  // Third-person verbs: an action is not a concept, and a box labelled
+  // "removes" teaches nothing.
+  'removes', 'stores', 'speeds', 'holds', 'contains', 'includes', 'requires', 'produces',
+  'converts', 'releases', 'describes', 'represents', 'identifies', 'depends', 'creates',
+  'keeps', 'fixes', 'occurs', 'becomes', 'allows', 'provides', 'refers', 'explains',
+  'defines', 'shows', 'gives', 'moves', 'changes', 'increases', 'decreases', 'reduces',
+  'improves', 'protects', 'supports', 'walks', 'survives', 'organises', 'organizes',
+  'minimises', 'minimizes', 'enforces', 'rejects', 'points', 'means',
+]);
+
 function toAsciiDigits(text) {
   return String(text).replace(/[\u09e6-\u09ef]/g, (d) => String(BANGLA_DIGITS.indexOf(d)));
 }
@@ -153,16 +177,30 @@ function clip(text, max) {
  *
  * The old fallback was the first recurring keyword, which produced titles like
  * "sunlight" for a photosynthesis map. Name the subject AND the shape of the
- * page instead.
+ * page instead. A stored file name is not a subject: "dna-notes-1797230010402"
+ * says nothing about the page, so the heading or the strongest term is used
+ * before the file name.
  */
-export function buildTitle({ topic = '', kind, signals, documents = [] }) {
+function cleanSubject(name) {
+  return String(name ?? '')
+    .replace(/\.[^.]+$/, '')
+    .replace(/[_]+/g, ' ')
+    .replace(/\b\d{3,}\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function buildTitle({ topic = '', kind, signals, documents = [], heading = '' }) {
   const requested = String(topic ?? '').replace(/\s+/g, ' ').trim();
   if (requested) return clip(requested, 80);
   const term = signals?.nodeTerms?.[0]?.term ?? signals?.columns?.[0]?.term ?? '';
-  const document = documents[0] ? documents[0].replace(/\.[^.]+$/, '') : '';
-  // The document name is a better subject than the most frequent word: a
-  // photosynthesis map used to be titled "light".
-  const subject = document || term || 'Your material';
+  const headingSubject = cleanSubject(heading);
+  const document = cleanSubject(documents[0]);
+  // A real section heading names the page better than a file name, and a cleaned
+  // file name still beats the most frequent word ("light" for photosynthesis).
+  const usable = (value) => (value.match(/\p{L}/gu) ?? []).length >= 3;
+  const subject =
+    (usable(headingSubject) ? headingSubject : '') || (usable(document) ? document : '') || term || 'Your material';
   const shape =
     { 'concept-map': 'how the ideas connect', flowchart: 'the process step by step', comparison: 'compared', timeline: 'timeline' }[
       kind
@@ -240,17 +278,54 @@ export function detectSignals(passages) {
   // --- recurring terms: the candidate nodes of a concept map ---------------
   const keyTerms = extractKeyTerms(
     passages.map((p) => ({ id: p.passageId, documentName: p.documentName, pageNumber: p.pageNumber, heading: p.heading, text: p.text })),
-    { limit: 12, minCount: 2 },
+    { limit: 16, minCount: 2 },
   );
-  const nodeTerms = keyTerms.slice(0, MAX_NODES);
+  // Function words and counting words repeat in any text and are not concepts.
+  // Leaving them in produced nodes like "one" that no student can study.
+  const isGeneric = (term) => {
+    const word = term.term.toLowerCase();
+    return GENERIC_TERMS.has(word) || GENERIC_TERMS.has(word.replace(/s$/, ''));
+  };
+  /** A whole-word position, so "key" does not match inside "non-key". */
+  const wordIndex = (text, word) => {
+    const escaped = String(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'iu').exec(text);
+    return match ? match.index : -1;
+  };
+  const nodeTerms = keyTerms
+    .filter((term) => term.term.length >= 3 && !isGeneric(term))
+    .slice(0, MAX_NODES);
 
   // --- relations between recurring terms -----------------------------------
-  const nodeStems = new Set(nodeTerms.map((t) => t.stem));
+  // A link must be stated, and it must run in the direction the sentence runs:
+  // the first concept sits before the relation verb, the second after it. The
+  // old code joined the first two terms it found in a sentence, which produced
+  // arrows like "tables -> one" that the material never says.
   for (const entry of all) {
-    const present = [...entry.stems].filter((stem) => nodeStems.has(stem));
+    // Only a concept the sentence actually names (as a word) can take part in
+    // its relation; a substring hit such as "key" inside "non-key" produced
+    // links the sentence never made.
+    const present = nodeTerms
+      .map((term) => ({ stem: term.stem, at: wordIndex(entry.text, term.term) }))
+      .filter((item) => item.at >= 0);
     if (present.length < 2) continue;
-    const cue = RELATION_CUES.map((re) => re.exec(entry.text)?.[0]).find(Boolean) ?? null;
-    relations.push({ ...entry, fromStem: present[0], toStem: present[1], cue });
+    const lowered = entry.text.toLowerCase();
+    let cueMatch = null;
+    for (const cue of RELATION_CUES) {
+      cue.lastIndex = 0;
+      const match = cue.exec(entry.text);
+      if (match) {
+        cueMatch = { text: match[0], at: match.index };
+        break;
+      }
+    }
+    if (!cueMatch) continue;
+    // Nearest mention on each side of the verb.
+    const positions = present.filter((item) => item.at >= 0);
+    const before = positions.filter((p) => p.at < cueMatch.at).sort((a, b) => b.at - a.at)[0];
+    const after = positions.filter((p) => p.at > cueMatch.at).sort((a, b) => a.at - b.at)[0];
+    if (!before || !after || before.stem === after.stem) continue;
+    relations.push({ ...entry, fromStem: before.stem, toStem: after.stem, cue: cueMatch.text });
   }
 
   // --- comparison language -------------------------------------------------
@@ -332,10 +407,17 @@ export function chooseKind(signals) {
 
 // --- local (extractive) builders --------------------------------------------
 
-function findTermSentence(stem, entries) {
-  // Prefer a definition-shaped sentence, then the earliest clear mention.
+/**
+ * One sentence that explains a term, never one already used for another node.
+ * Two nodes quoting the same sentence read as a copy-paste error, which is what
+ * a map of "tables", "columns" and "database" used to look like.
+ */
+function findTermSentence(stem, entries, usedTexts) {
+  // Prefer a sentence that defines the term over a passing mention.
   const mentioning = entries.filter((e) => e.stems.has(stem) && e.text.length >= 30);
-  return mentioning.find((e) => DEFINITION_HINTS.some((re) => re.test(e.text))) ?? mentioning[0] ?? null;
+  const defining = mentioning.filter((e) => DEFINITION_HINTS.some((re) => re.test(e.text)));
+  const pool = [...defining, ...mentioning];
+  return pool.find((e) => !usedTexts.has(e.text.toLowerCase())) ?? null;
 }
 
 /**
@@ -349,9 +431,11 @@ export function buildLocalConceptMap({ signals }) {
 
   const nodes = [];
   const stemToId = new Map();
+  const usedTexts = new Set();
   for (const term of signals.nodeTerms) {
-    const source = findTermSentence(term.stem, entries);
+    const source = findTermSentence(term.stem, entries, usedTexts);
     if (!source) continue;
+    usedTexts.add(source.text.toLowerCase());
     const id = nodeId('concept-map', nodes.length);
     stemToId.set(term.stem, id);
     nodes.push({
@@ -399,7 +483,9 @@ export function buildLocalFlowchart({ passages, signals }) {
 
   const built = steps.slice(0, MAX_STEPS).map((step, index) => ({
     id: nodeId('flowchart', index),
-    label: clip(step.text.replace(/^\W*(step\s*\d+|first|second|third|then|next|finally|lastly|initially|after that|afterwards|subsequently)[:\-,\s]*/i, ''), 90),
+    // Only the lead-in that carries no meaning is dropped. "First normal form"
+    // is a term, so "first/second/third" stay in the label; "Step 2:" does not.
+    label: clip(step.text.replace(/^\W*(step\s*\d+|then|next|finally|lastly|initially|after that|afterwards|subsequently)[:\-–,\s]*/i, ''), 90),
     detail: clip(step.text, 280),
     sourceIds: [step.passage.id],
   }));
@@ -521,6 +607,40 @@ export function normaliseAiVisual(raw, kind, passages) {
   let dropped = 0;
   const nodeIds = new Set();
 
+  /**
+   * Share of a label's meaningful words that the cited passages actually use.
+   * A step such as "Add foreign keys" is a paraphrase; "Define entities" is a
+   * procedure the notes never describe, and this is what tells them apart.
+   */
+  const wordCoverage = (label, sourceIds) => {
+    const text = sourceIds
+      .map((id) => allowed.get(id)?.text ?? '')
+      .join(' ')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ');
+    const words = String(label ?? '')
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((word) => word.length >= 4);
+    if (words.length === 0) return 1;
+    const found = words.filter((word) => text.includes(word)).length;
+    return found / words.length;
+  };
+
+  /** Is `label` actually written in the text of the passages it cites? */
+  const labelIsInSources = (label, sourceIds) => {
+    const text = sourceIds
+      .map((id) => allowed.get(id)?.text ?? '')
+      .join(' ')
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+    const words = String(label ?? '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+    return words.length > 0 && text.includes(words);
+  };
+
   if (kind === 'concept-map') {
     const nodes = [];
     const labelsSeen = new Set();
@@ -534,6 +654,12 @@ export function normaliseAiVisual(raw, kind, passages) {
         dropped += 1;
         continue;
       }
+      // A concept the cited passages never name is a model invention, whatever
+      // the citation id says.
+      if (!labelIsInSources(label, sourceIds)) {
+        dropped += 1;
+        continue;
+      }
       labelsSeen.add(label.toLowerCase());
       const id = nodeId('concept-map', nodes.length);
       nodeIds.add(id);
@@ -544,10 +670,23 @@ export function normaliseAiVisual(raw, kind, passages) {
     const seen = new Set();
     for (const edge of Array.isArray(raw?.edges) ? raw.edges : []) {
       if (edges.length >= MAX_EDGES) break;
-      const from = nodes.find((n) => n.id === edge?.from || n.label === edge?.from)?.id;
-      const to = nodes.find((n) => n.id === edge?.to || n.label === edge?.to)?.id;
+      const fromNode = nodes.find((n) => n.id === edge?.from || n.label === edge?.from);
+      const toNode = nodes.find((n) => n.id === edge?.to || n.label === edge?.to);
+      const from = fromNode?.id;
+      const to = toNode?.id;
       const sourceIds = keepIds(edge?.sourceIds);
       if (!from || !to || from === to || sourceIds.length === 0) {
+        dropped += 1;
+        continue;
+      }
+      // A link is only believable when the passage it cites names both ends.
+      // This is the check that stops a map from claiming database tables
+      // "point to" each other just because both words appear in the document.
+      if (!labelIsInSources(fromNode.label, sourceIds) || !labelIsInSources(toNode.label, sourceIds)) {
+        dropped += 1;
+        continue;
+      }
+      if (edge?.label && !labelIsInSources(edge.label, sourceIds)) {
         dropped += 1;
         continue;
       }
@@ -569,6 +708,11 @@ export function normaliseAiVisual(raw, kind, passages) {
       const sourceIds = keepIds(step?.sourceIds);
       const label = clip(step?.label ?? '', 90);
       if (!label || sourceIds.length === 0 || labelsSeen.has(label.toLowerCase())) {
+        dropped += 1;
+        continue;
+      }
+      // A step the cited passages never describe is an invented procedure.
+      if (wordCoverage(label, sourceIds) < 0.66) {
         dropped += 1;
         continue;
       }
@@ -641,6 +785,11 @@ export function normaliseAiVisual(raw, kind, passages) {
       const dateToken = toAsciiDigits(String(event.when)).toLowerCase().trim();
       const digits = dateToken.match(/\d{4}/)?.[0] ?? dateToken;
       if (digits && !toAsciiDigits(citedText).includes(digits)) {
+        dropped += 1;
+        continue;
+      }
+      // The label must come from the cited sentence too, not only the date.
+      if (wordCoverage(event.label, sourceIds) < 0.5) {
         dropped += 1;
         continue;
       }
@@ -757,7 +906,17 @@ export function createVisualsService({ retrieval, provider, config, logger, stor
   /**
    * @param {{learnerId:string, materialIds?:string[]|null, topic?:string, kind?:string}} params
    */
-  async function build({ learnerId, materialIds = null, topic = '', kind = DEFAULT_VISUAL_KIND, language: requestedLanguage = '' }) {
+  async function build({
+    learnerId,
+    materialIds = null,
+    topic = '',
+    kind = DEFAULT_VISUAL_KIND,
+    language: requestedLanguage = '',
+    // The studio route saves its own record. A caller without a route - the AI
+    // Teacher chat - asks for a saved record instead, so the visual it links to
+    // is the same one the studio's saved list shows.
+    persist = false,
+  }) {
     const requestedKind = kind && kind !== 'auto' ? kind : null;
 
     // --- gather passages, exactly like the summary service does ------------
@@ -1032,7 +1191,15 @@ export function createVisualsService({ retrieval, provider, config, logger, stor
     // --- citations, text version, provenance ---------------------------------
     const used = collectSourceIds(visual);
     const citations = buildCitations(used, passages);
-    const title = aiTitle || buildTitle({ topic: topic.trim(), kind: resolvedKind, signals, documents });
+    const title =
+      aiTitle ||
+      buildTitle({
+        topic: topic.trim(),
+        kind: resolvedKind,
+        signals,
+        documents,
+        heading: passages.find((p) => p.heading)?.heading ?? '',
+      });
     visual.title = title;
     visual.kind = resolvedKind;
     visual.language = language;
@@ -1055,6 +1222,33 @@ export function createVisualsService({ retrieval, provider, config, logger, stor
           ? `Built locally by quoting your own material. The AI provider could not be used: ${fallback.message} Every citation was checked against the passages that were supplied.`
           : `Built locally by detecting the structure in your own material and quoting the sentences that carry it. Every citation was checked against the passages that were supplied, and no AI provider key is configured, so no text left this machine.`;
 
+    const visualSignals = { ...found, kind: resolvedKind, requested: requestedKind, supported };
+    const buildStats = {
+      documents,
+      passagesAvailable: ordered.length,
+      passagesUsed: passages.length,
+      citationCount: citations.length,
+    };
+
+    let record = null;
+    if (persist && typeof store?.saveVisual === 'function') {
+      record = {
+        id: randomUUID(),
+        learnerId,
+        createdAt: new Date().toISOString(),
+        visual,
+        citations,
+        generationMode,
+        provider: providerInfo?.id ?? null,
+        fallback: fallback ?? null,
+        warnings,
+        provenance,
+        signals: visualSignals,
+        stats: buildStats,
+      };
+      await store.saveVisual(record);
+    }
+
     return {
       ok: true,
       visual,
@@ -1064,13 +1258,9 @@ export function createVisualsService({ retrieval, provider, config, logger, stor
       fallback,
       warnings,
       provenance,
-      signals: { ...found, kind: resolvedKind, requested: requestedKind, supported },
-      stats: {
-        documents,
-        passagesAvailable: ordered.length,
-        passagesUsed: passages.length,
-        citationCount: citations.length,
-      },
+      signals: visualSignals,
+      stats: buildStats,
+      ...(record ? { record } : {}),
     };
   }
 

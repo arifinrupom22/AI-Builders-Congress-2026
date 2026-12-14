@@ -265,6 +265,7 @@ export function createDnaService({ store }) {
     for (const attempt of attempts) {
       lastActivityAt = laterOf(lastActivityAt, attempt.createdAt);
       for (const result of attempt.results ?? []) {
+        if (!result) continue;
         // A concept is the section heading the question came from. Older attempts
         // stored the document name as the topic, and a file name is not a
         // concept, so it is replaced with the general label here.
@@ -304,7 +305,10 @@ export function createDnaService({ store }) {
     let ratings = 0;
     let cardsReviewed = 0;
     for (const deck of decks) {
-      for (const card of deck.cards) {
+      // A deck saved by an older build may carry no card list; that is not
+      // evidence, and it must not break the whole profile.
+      for (const card of deck.cards ?? []) {
+        if (!card) continue;
         const reviews = card.stats?.reviews ?? 0;
         if (reviews === 0) continue;
         const label = topicLabelFor(deck.topic);

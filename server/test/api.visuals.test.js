@@ -10,6 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHarness } from './helpers/harness.js';
 import { SAMPLE_TEXT } from './helpers/harness.js';
+import { normaliseAiVisual } from '../src/visuals/service.js';
 
 const COMPUTING_HISTORY = `Charles Babbage began work on the Analytical Engine in 1837, designing a general-purpose mechanical computer.
 
@@ -118,7 +119,14 @@ test('auto: picks a concept map when the material connects recurring terms', asy
     assert.ok(node.label.length > 0);
     assert.ok(node.explanation.length > 10, `node ${node.id} has no real explanation`);
     assert.ok(node.sourceIds.length > 0, `node ${node.id} cites nothing`);
+    // Two boxes quoting one sentence read as a copy-paste mistake.
+    assert.ok(
+      !/^one$|^each$/i.test(node.label),
+      `a counting word was used as a concept: ${node.label}`,
+    );
   }
+  const explanations = record.visual.nodes.map((n) => n.explanation.toLowerCase());
+  assert.equal(new Set(explanations).size, explanations.length, 'each node needs its own explanation');
   for (const edge of record.visual.edges) {
     assert.ok(nodeIds.has(edge.from) && nodeIds.has(edge.to), 'edge points at a node that does not exist');
     assert.notEqual(edge.from, edge.to, 'an edge must connect two different concepts');
@@ -299,6 +307,58 @@ test('scoped generation: a topic visual cites only the passages that mention it'
   const joined = res.body.citations.map((c) => c.snippet.toLowerCase()).join(' ');
   assert.ok(joined.includes('chlorophyll') || joined.includes('light'), `citations drift from the topic: ${joined}`);
   assertGrounded(res.body);
+});
+
+test('ai visual: a link or step the cited passage never states is dropped', () => {
+  const passages = [
+    { id: 'S1', text: 'An index speeds up reading rows at the cost of extra storage and slower writes.' },
+    { id: 'S2', text: 'A foreign key references the primary key of another table.' },
+    { id: 'S3', text: 'A transaction is committed in full or rolled back entirely.' },
+  ];
+
+  // "index stores rows" is stated; "index causes transaction" is not, and the
+  // cited sentence does not name a transaction at all.
+  const { visual } = normaliseAiVisual(
+    {
+      nodes: [
+        { label: 'Index', explanation: 'Speeds up reading rows.', sourceIds: ['S1'] },
+        { label: 'Rows', explanation: 'The records an index finds.', sourceIds: ['S1'] },
+        { label: 'Foreign key', explanation: 'Points at another table.', sourceIds: ['S2'] },
+        { label: 'Primary key', explanation: 'Identifies a row.', sourceIds: ['S2'] },
+        { label: 'Invented idea', explanation: 'Never in the notes.', sourceIds: ['S1'] },
+      ],
+      edges: [
+        { from: 'Index', to: 'Rows', label: 'speeds up', sourceIds: ['S1'] },
+        { from: 'Foreign key', to: 'Primary key', label: 'references', sourceIds: ['S2'] },
+        { from: 'Index', to: 'Primary key', label: 'causes', sourceIds: ['S3'] },
+      ],
+    },
+    'concept-map',
+    passages,
+  );
+
+  // The grounded parts still produce a map; the invented node and the invented
+  // link are gone, and no remaining link contradicts its own citation.
+  assert.ok(visual, 'the grounded parts must still produce a map');
+  assert.ok(!visual.nodes.some((n) => n.label === 'Invented idea'), 'an unnamed concept must be dropped');
+  assert.equal(visual.edges.length, 2, 'only the stated links may remain');
+  const labels = new Map(visual.nodes.map((n) => [n.id, n.label]));
+  const pairs = visual.edges.map((e) => `${labels.get(e.from)}|${labels.get(e.to)}`);
+  assert.deepEqual(pairs.sort(), ['Foreign key|Primary key', 'Index|Rows']);
+
+  // A step the cited passage does not describe is not a step.
+  const steps = normaliseAiVisual(
+    {
+      steps: [
+        { label: 'Index speeds up reading rows', detail: '...', sourceIds: ['S1'] },
+        { label: 'Define entities', detail: '...', sourceIds: ['S1'] },
+        { label: 'Extra storage slows writes', detail: '...', sourceIds: ['S1'] },
+      ],
+    },
+    'flowchart',
+    passages,
+  );
+  assert.equal(steps.visual, null, 'invented steps must not become a flowchart');
 });
 
 test('meta/options lists the four kinds the studio can build', async (t) => {

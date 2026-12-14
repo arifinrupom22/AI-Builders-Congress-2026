@@ -18,7 +18,7 @@ import { useApp } from '../store/AppContext.jsx';
 import { navigate } from '../lib/router.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { RichText } from '../lib/markdown.jsx';
-import { Badge, Button, Card, EmptyState, ErrorPanel, Spinner, SourceCard } from '../components/ui.jsx';
+import { Alert, Badge, Button, Card, EmptyState, ErrorPanel, Spinner, SourceCard } from '../components/ui.jsx';
 import { BuildResult } from '../components/BuildResult.jsx';
 import {
   VOICE_LANGUAGE_OPTIONS,
@@ -67,6 +67,8 @@ const KIND_LABELS = {
     bn: 'প্রযুক্তিগত শব্দটি নিশ্চিত করুন',
   },
   practice: { tone: 'success', label: 'Practice from your material', bn: 'আপনার উপকরণ থেকে অনুশীলন' },
+  // A deck, summary or visual the teacher built from the chat.
+  build: { tone: 'success', label: 'Built from your material', bn: 'আপনার উপকরণ থেকে তৈরি' },
   practice_unavailable: {
     tone: 'warning',
     label: 'Could not build a supported question',

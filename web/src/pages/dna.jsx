@@ -309,7 +309,7 @@ export default function LearningDnaPage() {
           features={[
             {
               icon: 'sitemap',
-              title: bn ? 'ধারণার আয়ত্তের মানচিত্র' : 'Concept mastery map',
+              title: bn ? 'উপকরণ থেকে ধারণা' : 'Concepts from your material',
               description: bn
                 ? 'আপনার পড়ার উপকরণ থেকে নেওয়া নির্দিষ্ট ধারণা ও বিষয়গুলো ট্র্যাক করে।'
                 : 'Tracks specific academic concepts and topics extracted directly from your study material.',
@@ -323,10 +323,10 @@ export default function LearningDnaPage() {
             },
             {
               icon: 'clock',
-              title: bn ? 'সময়ের সাথে মনে থাকা' : 'Retention over time',
+              title: bn ? 'সময়ের সাথে পুনরালোচনা' : 'Recall over time',
               description: bn
-                ? 'সক্রিয় পুনরুচ্চারণের ইতিহাস ও ফ্ল্যাশকার্ড রেটিং দেখে জ্ঞান টিকবে কি না তা অনুমান করে।'
-                : 'Monitors active recall history and flashcard ratings to predict how long knowledge will last.',
+                ? 'সক্রিয় পুনরুচ্চারণের ইতিহাস ও আপনার ফ্ল্যাশকার্ড রেটিং সময়ের সাথে দেখায়, কোনটি আবার দেখা হয়েছে তা বোঝা যায়।'
+                : 'Shows your recall history and flashcard ratings over time, so you can see what you have revisited. Nothing is predicted.',
             },
           ]}
         />
@@ -392,7 +392,11 @@ export default function LearningDnaPage() {
         </div>
 
         <Alert tone="info" title={bn ? 'এই প্রোফাইল কী' : 'What this profile is'}>
-          <p>{profile.disclaimer}</p>
+          <p>
+            {bn
+              ? 'লার্নিং ডিএনএ এই পড়ার প্রোফাইলে রাখা কুইজ উত্তর ও ফ্ল্যাশকার্ড রেটিং সারসংক্ষেপ করে। এটি আপনার অনুশীলনের রেকর্ড, দক্ষতা, আয়ত্ত বা শেখার অগ্রগতির মাপ নয়।'
+              : profile.disclaimer}
+          </p>
         </Alert>
 
         {!profile.hasEnoughData && hasConcepts ? (
