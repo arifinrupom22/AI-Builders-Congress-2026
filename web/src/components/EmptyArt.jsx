@@ -258,61 +258,148 @@ export function StudioArt() {
   );
 }
 
-/** Learning path: stepping stones climbing to a flag. */
+/**
+ * Learning path: an isometric road that climbs from a first platform to a star,
+ * with a book, a compass and small gauges along the way. The four step labels
+ * are placed by the page next to their own platform, so the drawing keeps its
+ * corners and the middle free.
+ */
 export function PathArt() {
-  return wrap(
-    'path',
-    <>
+  return (
+    <svg
+      viewBox="0 0 520 300"
+      role="presentation"
+      aria-hidden="true"
+      focusable="false"
+      className="empty-art"
+      data-art="path"
+    >
       <defs>
         <radialGradient id="path-glow" cx="50%" cy="50%" r="50%">
-          <stop offset="0" stopColor="#10B981" stopOpacity="0.26" />
+          <stop offset="0" stopColor="#10B981" stopOpacity="0.3" />
           <stop offset="1" stopColor="#10B981" stopOpacity="0" />
         </radialGradient>
-        <linearGradient id="path-stone" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#34D399" />
-          <stop offset="1" stopColor="#059669" />
+        <linearGradient id="path-road" x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0" stopColor="#34D399" stopOpacity="0.5" />
+          <stop offset="1" stopColor="#A7F3D0" stopOpacity="0.32" />
         </linearGradient>
+        <radialGradient id="path-pad" cx="50%" cy="35%" r="65%">
+          <stop offset="0" stopColor="#D1FAE5" stopOpacity="0.95" />
+          <stop offset="1" stopColor="#059669" stopOpacity="0.55" />
+        </radialGradient>
+        <radialGradient id="path-star" cx="50%" cy="50%" r="50%">
+          <stop offset="0" stopColor="#ECFDF5" />
+          <stop offset="1" stopColor="#34D399" />
+        </radialGradient>
       </defs>
 
-      <circle cx="182" cy="112" r="102" fill="url(#path-glow)" />
+      <circle cx="270" cy="150" r="160" fill="url(#path-glow)" />
 
+      {/* The faint trail the road follows. */}
       <path
-        d="M62 182c34-6 58-26 72-44 16-21 24-38 44-46 18-8 36-4 52-18"
+        d="M40 288C96 268 150 258 196 224 240 192 300 190 288 146 278 108 344 104 386 96 430 88 448 70 468 44"
         fill="none"
-        stroke="#34D399"
-        strokeOpacity="0.5"
+        stroke="#6EE7B7"
+        strokeOpacity="0.3"
         strokeWidth="2"
-        strokeDasharray="5 7"
+        strokeDasharray="4 9"
         strokeLinecap="round"
       />
 
+      {/* The road itself: a wide glass ribbon with a dashed centre line. */}
       <g className="art-bob">
-        <ellipse cx="76" cy="176" rx="30" ry="9" fill="url(#path-stone)" stroke="#065F46" strokeOpacity="0.35" />
-        <ellipse cx="126" cy="140" rx="26" ry="8" fill="url(#path-stone)" stroke="#065F46" strokeOpacity="0.35" />
-        <ellipse cx="176" cy="102" rx="24" ry="7.5" fill="url(#path-stone)" stroke="#065F46" strokeOpacity="0.35" />
-        <ellipse cx="232" cy="66" rx="22" ry="7" fill="url(#path-stone)" stroke="#065F46" strokeOpacity="0.35" />
-        <g fill="#065F46" fillOpacity="0.45">
-          <circle cx="66" cy="176" r="2.4" />
-          <circle cx="118" cy="140" r="2.2" />
-          <circle cx="168" cy="102" r="2" />
-          <circle cx="224" cy="66" r="1.8" />
+        <path
+          d="M96 252C150 246 168 212 214 202 262 192 300 186 288 146 280 118 340 112 386 96 430 82 448 72 466 50"
+          fill="none"
+          stroke="url(#path-road)"
+          strokeWidth="26"
+          strokeLinecap="round"
+        />
+        <path
+          d="M96 252C150 246 168 212 214 202 262 192 300 186 288 146 280 118 340 112 386 96 430 82 448 72 466 50"
+          fill="none"
+          stroke="#ECFDF5"
+          strokeOpacity="0.35"
+          strokeWidth="2"
+          strokeDasharray="7 11"
+          strokeLinecap="round"
+        />
+      </g>
+
+      {/* Platforms, each a glowing disc on the road. */}
+      {[
+        [110, 244, 28],
+        [212, 202, 24],
+        [288, 146, 24],
+        [386, 96, 22],
+        [466, 50, 26],
+      ].map(([cx, cy, rx]) => (
+        <g key={`${cx}-${cy}`}>
+          <ellipse cx={cx} cy={cy + 6} rx={rx + 6} ry={(rx + 6) / 3} fill="#10B981" fillOpacity="0.12" />
+          <ellipse cx={cx} cy={cy} rx={rx} ry={rx / 3} fill="url(#path-pad)" stroke="#A7F3D0" strokeOpacity="0.5" />
+          <ellipse cx={cx} cy={cy - 2} rx={rx / 2.2} ry={rx / 7} fill="#ECFDF5" fillOpacity="0.75" />
+        </g>
+      ))}
+
+      {/* Flags on the first, third and last platform. */}
+      {[
+        [110, 244],
+        [288, 146],
+        [386, 96],
+      ].map(([cx, cy]) => (
+        <g key={`flag-${cx}`} className="art-bob art-bob--slow">
+          <path d={`M${cx} ${cy - 4}v-34`} stroke="#A7F3D0" strokeWidth="2.4" strokeLinecap="round" />
+          <path d={`M${cx} ${cy - 38}h26l-7 9 7 9h-26Z`} fill="#34D399" fillOpacity="0.9" />
+        </g>
+      ))}
+
+      {/* The goal: a star above the last platform. */}
+      <g className="art-bob">
+        <circle cx="466" cy="24" r="22" fill="#34D399" fillOpacity="0.16" />
+        <path
+          d="m466 10 5.6 11.4 12.6 1.8-9.1 8.9 2.1 12.5-11.2-5.9-11.2 5.9 2.1-12.5-9.1-8.9 12.6-1.8Z"
+          fill="url(#path-star)"
+        />
+      </g>
+
+      {/* An open book beside the second platform. */}
+      <g className="art-bob art-bob--slow" opacity="0.95">
+        <path d="M150 118c-14-8-26-10-38-8v34c12-2 24 0 38 8Z" fill="#A7F3D0" fillOpacity="0.55" stroke="#ECFDF5" strokeOpacity="0.5" />
+        <path d="M150 118c14-8 26-10 38-8v34c-12-2-24 0-38 8Z" fill="#6EE7B7" fillOpacity="0.45" stroke="#ECFDF5" strokeOpacity="0.5" />
+        <path d="M150 118v34" stroke="#ECFDF5" strokeOpacity="0.6" strokeWidth="1.6" />
+        <g stroke="#065F46" strokeOpacity="0.35" strokeWidth="1.6" strokeLinecap="round">
+          <path d="M122 122h18M122 130h18M122 138h14" />
+          <path d="M160 122h18M160 130h18M160 138h14" />
         </g>
       </g>
 
-      <g className="art-bob art-bob--slow">
-        <path d="M272 24v62" stroke="#10B981" strokeWidth="3.4" strokeLinecap="round" />
-        <path d="M272 26h40l-11 13 11 13h-40Z" fill="#10B981" />
-        <path d="M272 26h40l-11 13 11 13h-40Z" fill="none" stroke="#A7F3D0" strokeOpacity="0.55" />
-        <circle cx="272" cy="88" r="5.5" fill="#34D399" />
-        <circle cx="272" cy="88" r="10" fill="#34D399" fillOpacity="0.18" />
+      {/* A compass, and two small ring gauges. */}
+      <g className="art-bob" opacity="0.9">
+        <circle cx="330" cy="248" r="24" fill="#0B3B32" fillOpacity="0.35" stroke="#A7F3D0" strokeOpacity="0.55" />
+        <circle cx="330" cy="248" r="18" fill="none" stroke="#6EE7B7" strokeOpacity="0.35" />
+        <path d="m330 236 6 12-6 12-6-12Z" fill="#ECFDF5" fillOpacity="0.85" />
+      </g>
+      <g fill="none" strokeLinecap="round">
+        <circle cx="232" cy="272" r="14" stroke="#34D399" strokeOpacity="0.25" strokeWidth="4" />
+        <circle cx="232" cy="272" r="14" stroke="#6EE7B7" strokeOpacity="0.7" strokeWidth="4" strokeDasharray="60 88" transform="rotate(-90 232 272)" />
+        <circle cx="424" cy="170" r="16" stroke="#34D399" strokeOpacity="0.25" strokeWidth="4" />
+        <circle cx="424" cy="170" r="16" stroke="#6EE7B7" strokeOpacity="0.7" strokeWidth="4" strokeDasharray="70 101" transform="rotate(-90 424 170)" />
       </g>
 
-      <g fill="#6EE7B7" fillOpacity="0.9">
-        <circle cx="104" cy="60" r="2" />
-        <circle cx="206" cy="150" r="2.2" />
-        <circle cx="300" cy="126" r="1.8" />
+      {/* Short connectors from each label to its platform. */}
+      <g stroke="#6EE7B7" strokeOpacity="0.45" strokeWidth="1.4" fill="none">
+        <path d="M96 232h-14v-8" />
+        <path d="M268 132v-14h-12" />
+        <path d="M410 104h14v10" />
+        <path d="M482 62h14v-10" />
       </g>
-    </>
+
+      <g fill="#A7F3D0" fillOpacity="0.8">
+        <circle cx="70" cy="286" r="2" />
+        <circle cx="356" cy="196" r="2.2" />
+        <circle cx="196" cy="60" r="1.8" />
+      </g>
+    </svg>
   );
 }
 

@@ -43,6 +43,7 @@ export default function PageEmptyState({
   sectionHeading,
   features = [],
   aside = null,
+  pillPlacements = null,
 }) {
   // A bright accent (amber, mint) needs dark text on top of it; a deep one
   // (violet, indigo) needs light text. Pick the readable one instead of always
@@ -61,15 +62,28 @@ export default function PageEmptyState({
         {aside ? <div className="empty-hero__aside empty-hero__aside--left">{aside.left}</div> : null}
 
         <div className="empty-hero__center">
-          <div className="empty-hero__stage">
+          <div className={`empty-hero__stage${pillPlacements ? ' empty-hero__stage--free' : ''}`}>
             <span className="empty-hero__halo" aria-hidden="true" />
             <span className="empty-hero__art">{illustration}</span>
-            {/* The labels sit in the side gutters, never on the drawing. */}
-            {pills.slice(0, 4).map((pill, index) => (
-              <span key={pill} className={`empty-pill empty-pill--${index + 1}`}>
-                {pill}
-              </span>
-            ))}
+            {/* Default: labels sit in the side gutters, never on the drawing.
+                A page that knows where its own points are can pass exact
+                placements instead, so a label sits next to its point. */}
+            {pills.slice(0, 4).map((pill, index) => {
+              const spot = pillPlacements?.[index];
+              return (
+                <span
+                  key={pill}
+                  className={`empty-pill empty-pill--${index + 1}`}
+                  style={
+                    spot
+                      ? { top: spot.top, left: spot.left ?? 'auto', right: spot.right ?? 'auto', bottom: 'auto' }
+                      : undefined
+                  }
+                >
+                  {pill}
+                </span>
+              );
+            })}
           </div>
 
           <h2 className="empty-hero__title">{title}</h2>

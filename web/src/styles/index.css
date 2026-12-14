@@ -8943,6 +8943,20 @@ html.is-neon-cursor * {
   margin-bottom: 30px;
 }
 
+/* A page that places its own labels next to its own points: the drawing fills
+   the stage and the labels sit on it, the way an annotated diagram does. */
+.empty-hero__stage--free {
+  width: min(680px, 100%);
+}
+
+.empty-hero__stage--free .empty-hero__art {
+  width: 100%;
+}
+
+.empty-hero__stage--free .empty-pill {
+  max-width: 26%;
+}
+
 /* A compact centre mark, used where artwork already flanks the copy. */
 .empty-mark {
   display: block;

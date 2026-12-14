@@ -525,8 +525,14 @@ export default function LearningPathPage() {
           pills={[
             bilingual('Step 1: prerequisite', 'ধাপ ১: পূর্বজ্ঞান'),
             bilingual('Step 2: explanation', 'ধাপ ২: ব্যাখ্যা'),
-            bilingual('Step 3: example', 'ধাপ ৩: উদাহরণ'),
-            bilingual('Step 4: recall', 'ধাপ ৪: পুনরুচ্চারণ'),
+            bilingual('Step 3: visual & example', 'ধাপ ৩: ছবি ও উদাহরণ'),
+            bilingual('Step 4: recall & quiz', 'ধাপ ৪: পুনরুচ্চারণ ও কুইজ'),
+          ]}
+          pillPlacements={[
+            { left: '0%', top: '62%' },
+            { left: '34%', top: '34%' },
+            { left: '68%', top: '42%' },
+            { right: '0%', top: '24%' },
           ]}
           title={bilingual('Nothing to learn a path from yet', 'শেখার পথ বানানোর উপকরণ এখনও নেই')}
           subtitle={bilingual(
