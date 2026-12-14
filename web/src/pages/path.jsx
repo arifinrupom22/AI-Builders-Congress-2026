@@ -529,10 +529,10 @@ export default function LearningPathPage() {
             bilingual('Step 4: recall & quiz', 'ধাপ ৪: পুনরুচ্চারণ ও কুইজ'),
           ]}
           pillPlacements={[
-            { left: '0%', top: '62%' },
-            { left: '34%', top: '34%' },
-            { left: '68%', top: '42%' },
-            { right: '0%', top: '24%' },
+            { left: '0%', top: '44%' },
+            { left: '40%', top: '40%' },
+            { left: '66%', top: '92%' },
+            { right: '0%', top: '6%' },
           ]}
           title={bilingual('Nothing to learn a path from yet', 'শেখার পথ বানানোর উপকরণ এখনও নেই')}
           subtitle={bilingual(

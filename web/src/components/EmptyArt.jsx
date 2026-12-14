@@ -259,10 +259,13 @@ export function StudioArt() {
 }
 
 /**
- * Learning path: an isometric road that climbs from a first platform to a star,
- * with a book, a compass and small gauges along the way. The four step labels
- * are placed by the page next to their own platform, so the drawing keeps its
- * corners and the middle free.
+ * Learning path: an isometric road that climbs from a first platform to a star.
+ *
+ * The road has seven points, in this order: step 1, a point with the open book,
+ * a point with the clock, step 2, step 3, a point with the compass, step 4 with
+ * the star inside it. The first and the last point are larger, because the
+ * journey starts and ends there. The four step labels are placed by the page
+ * next to their own point, so the drawing keeps its corners and middle free.
  */
 export function PathArt() {
   return (
@@ -297,7 +300,7 @@ export function PathArt() {
 
       {/* The faint trail the road follows. */}
       <path
-        d="M40 288C96 268 150 258 196 224 240 192 300 190 288 146 278 108 344 104 386 96 430 88 448 70 468 44"
+        d="M56 276S120 230 166 230 214 262 238 262 276 208 296 208 338 240 362 240 400 192 420 190 458 140 466 100"
         fill="none"
         stroke="#6EE7B7"
         strokeOpacity="0.3"
@@ -309,14 +312,14 @@ export function PathArt() {
       {/* The road itself: a wide glass ribbon with a dashed centre line. */}
       <g className="art-bob">
         <path
-          d="M96 252C150 246 168 212 214 202 262 192 300 186 288 146 280 118 340 112 386 96 430 82 448 72 466 50"
+          d="M72 246S120 230 166 230 214 262 238 262 276 208 296 208 338 240 362 240 400 192 420 190 458 140 466 100"
           fill="none"
           stroke="url(#path-road)"
           strokeWidth="26"
           strokeLinecap="round"
         />
         <path
-          d="M96 252C150 246 168 212 214 202 262 192 300 186 288 146 280 118 340 112 386 96 430 82 448 72 466 50"
+          d="M72 246S120 230 166 230 214 262 238 262 276 208 296 208 338 240 362 240 400 192 420 190 458 140 466 100"
           fill="none"
           stroke="#ECFDF5"
           strokeOpacity="0.35"
@@ -326,13 +329,16 @@ export function PathArt() {
         />
       </g>
 
-      {/* Platforms, each a glowing disc on the road. */}
+      {/* Seven points on the road. The first and the last are larger: the
+          journey starts and ends there. */}
       {[
-        [110, 244, 28],
-        [212, 202, 24],
-        [288, 146, 24],
-        [386, 96, 22],
-        [466, 50, 26],
+        [72, 246, 32],
+        [166, 230, 21],
+        [238, 262, 18],
+        [296, 208, 25],
+        [362, 240, 25],
+        [420, 190, 19],
+        [466, 100, 33],
       ].map(([cx, cy, rx]) => (
         <g key={`${cx}-${cy}`}>
           <ellipse cx={cx} cy={cy + 6} rx={rx + 6} ry={(rx + 6) / 3} fill="#10B981" fillOpacity="0.12" />
@@ -341,11 +347,10 @@ export function PathArt() {
         </g>
       ))}
 
-      {/* Flags on the first, third and last platform. */}
+      {/* Flags on the start of step 1 and on step 2. */}
       {[
-        [110, 244],
-        [288, 146],
-        [386, 96],
+        [72, 246],
+        [296, 208],
       ].map(([cx, cy]) => (
         <g key={`flag-${cx}`} className="art-bob art-bob--slow">
           <path d={`M${cx} ${cy - 4}v-34`} stroke="#A7F3D0" strokeWidth="2.4" strokeLinecap="round" />
@@ -353,45 +358,48 @@ export function PathArt() {
         </g>
       ))}
 
-      {/* The goal: a star above the last platform. */}
+      {/* The goal: the star sits inside the last point. */}
       <g className="art-bob">
-        <circle cx="466" cy="24" r="22" fill="#34D399" fillOpacity="0.16" />
+        <circle cx="466" cy="88" r="30" fill="#34D399" fillOpacity="0.18" />
         <path
-          d="m466 10 5.6 11.4 12.6 1.8-9.1 8.9 2.1 12.5-11.2-5.9-11.2 5.9 2.1-12.5-9.1-8.9 12.6-1.8Z"
+          d="m466 64 7.2 14.7 16.2 2.4-11.7 11.4 2.7 16.1-14.4-7.6-14.4 7.6 2.7-16.1-11.7-11.4 16.2-2.4Z"
           fill="url(#path-star)"
         />
       </g>
 
-      {/* An open book beside the second platform. */}
-      <g className="art-bob art-bob--slow" opacity="0.95">
+      {/* An open book beside the second point. The placement sits on the outer
+          group: a CSS float animation on the same element would replace it. */}
+      <g transform="translate(150 190) scale(1.05) translate(-150 -131)">
+        <g className="art-bob art-bob--slow" opacity="0.95">
         <path d="M150 118c-14-8-26-10-38-8v34c12-2 24 0 38 8Z" fill="#A7F3D0" fillOpacity="0.55" stroke="#ECFDF5" strokeOpacity="0.5" />
         <path d="M150 118c14-8 26-10 38-8v34c-12-2-24 0-38 8Z" fill="#6EE7B7" fillOpacity="0.45" stroke="#ECFDF5" strokeOpacity="0.5" />
         <path d="M150 118v34" stroke="#ECFDF5" strokeOpacity="0.6" strokeWidth="1.6" />
         <g stroke="#065F46" strokeOpacity="0.35" strokeWidth="1.6" strokeLinecap="round">
           <path d="M122 122h18M122 130h18M122 138h14" />
           <path d="M160 122h18M160 130h18M160 138h14" />
+          </g>
         </g>
       </g>
 
-      {/* A compass, and two small ring gauges. */}
-      <g className="art-bob" opacity="0.9">
-        <circle cx="330" cy="248" r="24" fill="#0B3B32" fillOpacity="0.35" stroke="#A7F3D0" strokeOpacity="0.55" />
-        <circle cx="330" cy="248" r="18" fill="none" stroke="#6EE7B7" strokeOpacity="0.35" />
-        <path d="m330 236 6 12-6 12-6-12Z" fill="#ECFDF5" fillOpacity="0.85" />
+      {/* A compass beside the sixth point, and a clock ring beside the third. */}
+      <g transform="translate(158 -28)">
+        <g className="art-bob" opacity="0.9">
+          <circle cx="330" cy="248" r="24" fill="#34D399" fillOpacity="0.2" stroke="#A7F3D0" strokeOpacity="0.55" />
+          <circle cx="330" cy="248" r="18" fill="none" stroke="#6EE7B7" strokeOpacity="0.35" />
+          <path d="m330 236 6 12-6 12-6-12Z" fill="#ECFDF5" fillOpacity="0.85" />
+        </g>
       </g>
-      <g fill="none" strokeLinecap="round">
+      <g fill="none" strokeLinecap="round" transform="translate(-40 8)">
         <circle cx="232" cy="272" r="14" stroke="#34D399" strokeOpacity="0.25" strokeWidth="4" />
         <circle cx="232" cy="272" r="14" stroke="#6EE7B7" strokeOpacity="0.7" strokeWidth="4" strokeDasharray="60 88" transform="rotate(-90 232 272)" />
-        <circle cx="424" cy="170" r="16" stroke="#34D399" strokeOpacity="0.25" strokeWidth="4" />
-        <circle cx="424" cy="170" r="16" stroke="#6EE7B7" strokeOpacity="0.7" strokeWidth="4" strokeDasharray="70 101" transform="rotate(-90 424 170)" />
       </g>
 
-      {/* Short connectors from each label to its platform. */}
+      {/* Short connectors from each step label to its own point. */}
       <g stroke="#6EE7B7" strokeOpacity="0.45" strokeWidth="1.4" fill="none">
-        <path d="M96 232h-14v-8" />
-        <path d="M268 132v-14h-12" />
-        <path d="M410 104h14v10" />
-        <path d="M482 62h14v-10" />
+        <path d="M56 228 30 162" />
+        <path d="M296 180v-32" />
+        <path d="M374 252 392 274" />
+        <path d="M478 74 492 46" />
       </g>
 
       <g fill="#A7F3D0" fillOpacity="0.8">
