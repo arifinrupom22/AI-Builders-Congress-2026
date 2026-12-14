@@ -157,6 +157,9 @@ export function chatRouter({ store, teacher, config }) {
           // A generated practice set is stored with its answer so the review
           // page survives a reload. Quiz mode keeps that answer hidden in the UI.
           practice: result.practice ?? null,
+          // A deck, summary or visual built from the chat is stored with its
+          // link, so the card survives a reload and can be opened later.
+          build: result.build ?? null,
           citations: result.citations,
           // What the technical-term correction decided. Stored so the note stays
           // visible after a reload, not only on the first response.

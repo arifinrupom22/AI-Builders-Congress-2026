@@ -12,6 +12,7 @@
 import { useEffect, useRef } from 'react';
 import { RichText } from '../lib/markdown.jsx';
 import { Icon } from './Icons.jsx';
+import { BuildResult } from './BuildResult.jsx';
 
 const KIND_NOTE = {
   general: { en: 'General knowledge', bn: 'সাধারণ জ্ঞান' },
@@ -21,6 +22,7 @@ const KIND_NOTE = {
   ai_unavailable: { en: 'AI did not answer', bn: 'এআই উত্তর দেয়নি' },
   clarification: { en: 'Confirm the term', bn: 'শব্দটি নিশ্চিত করুন' },
   practice: { en: 'Practice from your material', bn: 'উপকরণ থেকে অনুশীলন' },
+  build: { en: 'Built from your material', bn: 'আপনার উপকরণ থেকে তৈরি' },
 };
 
 export function ChatThread({ sessionId, messages = [], liveAnswer = '', asking = false, bn = false, onOpenAnswer }) {
@@ -61,6 +63,7 @@ export function ChatThread({ sessionId, messages = [], liveAnswer = '', asking =
                 onCitation={() => open(index)}
                 className="chat-turn__text"
               />
+              {message.build ? <BuildResult build={message.build} bn={bn} /> : null}
               <div className="chat-turn__foot">
                 {note ? <span className="chat-turn__note">{bn ? note.bn : note.en}</span> : null}
                 {sessionId ? (

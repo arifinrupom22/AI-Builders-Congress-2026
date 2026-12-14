@@ -32,6 +32,7 @@ import {
 } from './prompts.js';
 import { detectAnswerRequest, detectSmallTalk, isFollowUp, isTimeSensitive } from './instructions.js';
 import { detectTopicIntent, cleanTopic } from './topicIntent.js';
+import { detectBuildIntent, detectBuildOffer } from './buildIntent.js';
 import { buildDeterministicQuiz, matchDefinition } from '../quiz/generator.js';
 import { splitSentences } from './extractive-utils.js';
 import {
@@ -161,7 +162,7 @@ function uniqueTopics(passages, limit = 6) {
   return topics;
 }
 
-export function createTeacher({ retrieval, provider, config, logger, liveWeb = null }) {
+export function createTeacher({ retrieval, provider, config, logger, liveWeb = null, builders = null }) {
   const providerInfo = provider
     ? { id: provider.id, label: provider.label, model: provider.model }
     : null;
@@ -461,6 +462,137 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
   }
 
   /**
+   * "Flashcards banao", "summary dao", "visual map chai": the student wants an
+   * artefact, not an explanation.
+   *
+   * The chat does not re-implement generation. It calls the same service the
+   * Flashcards, Study summary and Visual studio pages call, so the deck or
+   * visual the student opens is the one the chat just built. When the material
+   * cannot support it, the reply gives the generator's own reason and a link to
+   * the page, instead of a vague failure.
+   */
+  async function answerBuild({ learnerId, materialIds, question, build }) {
+    const language = detectQuestionLanguage(question) === 'en' ? 'en' : 'bn';
+    const bn = language === 'bn';
+    const topic = build.topic || '';
+    const ids = materialIds && materialIds.length > 0 ? `?ids=${materialIds.join(',')}` : '';
+    const base = {
+      kind: 'build',
+      citations: [],
+      warnings: [],
+      unsupportedQuotes: [],
+      retrieval: null,
+      provider: providerInfo,
+      fallback: null,
+    };
+
+    const refuse = (message, href) => ({
+      ...base,
+      answer: bn
+        ? `এটি এখন তৈরি করা যায়নি। ${message}\n\nপাতাটি খুলে নিজে চেষ্টা করতে পারেন।`
+        : `I could not build that yet. ${message}\n\nYou can try it on the page itself.`,
+      build: { type: build.kind, failed: true, href, reason: message },
+      generationMode: 'instant',
+      provenance:
+        'The generator refused because the material cannot support this artefact; the reason is the generator’s own.',
+    });
+
+    try {
+      if (build.kind === 'flashcards') {
+        const result = await builders.flashcards.generate({
+          learnerId,
+          materialIds,
+          topic,
+          cardCount: 10,
+          language,
+        });
+        if (!result.ok) return refuse(result.message, '#/flashcards');
+        const deck = result.deck;
+        const count = deck.cards?.length ?? 0;
+        return {
+          ...base,
+          answer: bn
+            ? `আপনার নিজের নথি থেকে ${count}টি কার্ডের একটি ডেক তৈরি হয়েছে। প্রতিটি কার্ড উৎসের একটি বাক্য, ফাইল ও পৃষ্ঠা লেখা আছে।`
+            : `Built a deck of ${count} card${count === 1 ? '' : 's'} from your own documents. Each card is a sentence from the source, with its file and page.`,
+          build: {
+            type: 'flashcards',
+            id: deck.id,
+            title: deck.title,
+            count,
+            href: '#/flashcards',
+            label: bn ? 'ফ্ল্যাশকার্ড খুলুন' : 'Open Flashcards',
+          },
+          generationMode: result.generationMode,
+          warnings: result.warnings ?? [],
+          provenance: result.provenance,
+        };
+      }
+
+      if (build.kind === 'summary') {
+        const result = await builders.summary.summarise({
+          learnerId,
+          materialIds,
+          length: 'medium',
+          language,
+          focus: topic,
+        });
+        if (!result.ok) return refuse(result.message, `#/summary${ids}`);
+        const documents = result.stats?.documents ?? [];
+        return {
+          ...base,
+          answer: result.summary,
+          citations: result.citations ?? [],
+          build: {
+            type: 'summary',
+            title: documents[0]?.name ?? (bn ? 'সারসংক্ষেপ' : 'Study summary'),
+            count: result.stats?.passagesUsed ?? 0,
+            href: `#/summary${ids}`,
+            label: bn ? 'সারসংক্ষেপ পৃষ্ঠা খুলুন' : 'Open Study summary',
+          },
+          generationMode: result.generationMode,
+          warnings: result.warnings ?? [],
+          unsupportedQuotes: result.unsupportedQuotes ?? [],
+          provenance: result.provenance,
+        };
+      }
+
+      if (build.kind === 'visual') {
+        const result = await builders.visuals.build({
+          learnerId,
+          materialIds,
+          topic,
+          kind: 'auto',
+          language,
+        });
+        if (!result.ok) return refuse(result.message, `#/studio${ids}`);
+        return {
+          ...base,
+          answer: bn
+            ? `তৈরি হয়েছে: ${result.visual.title}। প্রতিটি অংশ আপনার নথির একটি বাক্য থেকে এসেছে।`
+            : `Built ${result.visual.title}. Every part comes from a sentence in your own documents.`,
+          citations: result.citations ?? [],
+          build: {
+            type: 'visual',
+            id: result.visual.id,
+            title: result.visual.title,
+            kind: result.visual.kind,
+            href: `#/studio${ids}`,
+            label: bn ? 'ভিজ্যুয়াল স্টুডিও খুলুন' : 'Open Visual studio',
+          },
+          generationMode: result.generationMode,
+          warnings: result.warnings ?? [],
+          provenance: result.provenance,
+        };
+      }
+    } catch (err) {
+      logger.warn('build from chat failed', { kind: build.kind, message: err.message });
+      return refuse(err.message, '#/materials');
+    }
+
+    return null;
+  }
+
+  /**
    * "Amk ei topic ar question deu" - the student wants practice questions, not
    * a fact lookup. Built from the same indexed passages the quiz page uses, with
    * the deterministic generator, so every question, option and explanation is
@@ -725,6 +857,35 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     // reply rather than being searched for as a topic.
     if (smallTalk === 'study') return answerStudyIntent({ learnerId, question });
     if (smallTalk) return answerSmallTalk({ learnerId, category: smallTalk, question, onDelta, signal });
+
+    // "flashcards banao", "summary dao", "visual map chai": build the artefact
+    // with the page's own generator and return it with a link.
+    const buildIntent = detectBuildIntent(question);
+    if (buildIntent && builders) {
+      return answerBuild({ learnerId, materialIds, question, build: buildIntent });
+    }
+
+    // "help me create quizzes, flashcards, summaries or visual maps" names
+    // several kinds. Name what the teacher can build and ask which one, rather
+    // than writing a generic essay about the topic.
+    const buildOffer = detectBuildOffer(question);
+    if (buildOffer) {
+      const bn = detectQuestionLanguage(question) !== 'en';
+      return {
+        kind: 'chat',
+        citations: [],
+        warnings: [],
+        unsupportedQuotes: [],
+        retrieval: null,
+        provider: providerInfo,
+        fallback: null,
+        generationMode: 'instant',
+        provenance: 'A capability question needs no retrieval: this reply lists what the teacher can build.',
+        answer: bn
+          ? 'আমি আপনার নিজের উপকরণ থেকে এই তিনটি জিনিস বানাতে পারি:\n\n- ফ্ল্যাশকার্ড — “ফ্ল্যাশকার্ড বানাও”\n- সারসংক্ষেপ — “সারসংক্ষেপ দাও”\n- ভিজ্যুয়াল ম্যাপ — “ভিজ্যুয়াল ম্যাপ চাই”\n\nকোনটি বানাব?'
+          : 'I can build three things from your own material:\n\n- Flashcards — say “flashcards banao”\n- A summary — say “summary dao”\n- A visual map — say “visual map chai”\n\nWhich one should I build?',
+      };
+    }
 
     // "amk ei topic ar question deu" is a request for practice questions. It is
     // not a fact lookup, so it must not be searched as one: that is how the

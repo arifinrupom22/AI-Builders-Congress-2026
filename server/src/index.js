@@ -35,10 +35,19 @@ const ocr = createOcr({ config, logger });
 const retrieval = createRetrievalService({ store, config, logger, embedder });
 const provider = createProvider(config.ai, logger);
 const liveWeb = createLiveWeb({ config, logger });
-const teacher = createTeacher({ retrieval, provider, config, logger, liveWeb });
 const flashcardService = createFlashcardService({ retrieval, provider, config, logger, store });
 const summaryService = createSummaryService({ store, retrieval, provider, config, logger });
 const visualsService = createVisualsService({ retrieval, provider, config, logger, store });
+// The teacher builds flashcards, summaries and visuals through the same
+// services the pages use, so a chat result and a page result are one object.
+const teacher = createTeacher({
+  retrieval,
+  provider,
+  config,
+  logger,
+  liveWeb,
+  builders: { flashcards: flashcardService, summary: summaryService, visuals: visualsService },
+});
 const learningPathService = createLearningPathService({
   retrieval,
   provider,

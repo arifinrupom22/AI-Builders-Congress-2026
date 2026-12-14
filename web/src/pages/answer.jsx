@@ -19,6 +19,7 @@ import { navigate } from '../lib/router.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { RichText } from '../lib/markdown.jsx';
 import { Badge, Button, Card, EmptyState, ErrorPanel, Spinner, SourceCard } from '../components/ui.jsx';
+import { BuildResult } from '../components/BuildResult.jsx';
 import {
   VOICE_LANGUAGE_OPTIONS,
   preferredSpeechLanguage,
@@ -916,6 +917,8 @@ export default function AnswerPage({ route }) {
 
           <RichText text={visible} citations={citations} onCitation={setSource} className="answer__body" />
           {revealing ? <span className="msg__caret" aria-hidden="true" /> : null}
+
+          {message.build ? <BuildResult build={message.build} bn={bn} /> : null}
 
           {message.practice ? (
             <PracticeCard
