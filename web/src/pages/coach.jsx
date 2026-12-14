@@ -148,6 +148,22 @@ export default function CoachPage() {
 
   return (
     <div className="page">
+      {plan.mode === 'no-material' ? (
+        <PageEmptyState
+          accent="99, 102, 241"
+          illustration={<CoachArt />}
+          pills={[bn ? 'দুর্বল ধারণা' : 'Weak concepts', bn ? 'পরের ধাপ' : 'Next step']}
+          title={bn ? 'এখনো কোচিং করার মতো কিছু নেই' : 'Nothing to coach you from yet'}
+          subtitle={
+            bn
+              ? 'কোচ আপনার নিজের আপলোড করা উপকরণ থেকেই অনুশীলন বেছে নেয়। একটি নথি আপলোড করুন, সে বেসলাইন কুইজ দিয়ে শুরু করতে পারবে।'
+              : 'The coach chooses practice from your own uploaded material. Upload a document and it can start you with a baseline quiz.'
+          }
+          primary={{ label: bn ? 'উপকরণ যোগ করুন' : 'Add study material', href: '#/materials', icon: 'upload' }}
+          secondary={{ label: bn ? 'বেসলাইন কুইজ দিন' : 'Take Baseline Quiz', href: '#/quiz', icon: 'quiz' }}
+        />
+      ) : null}
+
       <Card
         title={
           <span className="card-title-with-pill">
@@ -210,21 +226,7 @@ export default function CoachPage() {
         </Alert>
       </Card>
 
-      {plan.mode === 'no-material' ? (
-        <PageEmptyState
-          accent="99, 102, 241"
-          illustration={<CoachArt />}
-          pills={[bn ? 'দুর্বল ধারণা' : 'Weak concepts', bn ? 'পরের ধাপ' : 'Next step']}
-          title={bn ? 'এখনো কোচিং করার মতো কিছু নেই' : 'Nothing to coach you from yet'}
-          subtitle={
-            bn
-              ? 'কোচ আপনার নিজের আপলোড করা উপকরণ থেকেই অনুশীলন বেছে নেয়। একটি নথি আপলোড করুন, সে বেসলাইন কুইজ দিয়ে শুরু করতে পারবে।'
-              : 'The coach chooses practice from your own uploaded material. Upload a document and it can start you with a baseline quiz.'
-          }
-          primary={{ label: bn ? 'উপকরণ যোগ করুন' : 'Add study material', href: '#/materials', icon: 'upload' }}
-          secondary={{ label: bn ? 'বেসলাইন কুইজ দিন' : 'Take Baseline Quiz', href: '#/quiz', icon: 'quiz' }}
-        />
-      ) : recommendation ? (
+      {plan.mode === 'no-material' ? null : recommendation ? (
         <Card
           title={bn ? 'আপনার পরবর্তী অনুশীলন' : 'Your next practice'}
           subtitle={bn ? 'এই সেশনের জন্য কোচের পছন্দ, পেছনের প্রমাণসহ।' : "The coach's choice for this session, with the evidence behind it."}

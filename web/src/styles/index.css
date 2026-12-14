@@ -8870,6 +8870,12 @@ html.is-neon-cursor * {
    with the same glow and the same faint grid, because a permanently black
    block would fight the rest of a light page.
    ========================================================================== */
+/* The empty screen is the page's opening statement, so it comes first even on
+   pages that also show an uploader, a queue summary or a stats card. */
+.page > .empty-hero {
+  order: -1;
+}
+
 .empty-hero {
   position: relative;
   overflow: hidden;

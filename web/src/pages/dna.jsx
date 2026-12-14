@@ -292,6 +292,46 @@ export default function LearningDnaPage() {
 
   return (
     <div className="page">
+      {!hasConcepts ? (
+        <PageEmptyState
+          accent="168, 85, 247"
+          illustration={<DnaArt />}
+          pills={[bn ? 'ধারণা' : 'Concepts', bn ? 'প্রমাণ' : 'Evidence', bn ? 'পুনরুচ্চারণ' : 'Recall', bn ? 'সঠিকতা' : 'Accuracy']}
+          title={bn ? 'লার্নিং ডিএনএ-র কোনো প্রমাণ এখনও নেই' : 'No Learning DNA evidence yet'}
+          subtitle={
+            bn
+              ? 'আপনার লার্নিং ডিএনএ সেই ধারণাগুলো দেখায় যেগুলো আপনি অনুশীলন করেছেন — সঠিকতা, পুনরালোচনার হার ও সময়ের সাথে মনে থাকা। আগে উপকরণ আপলোড করুন, তারপর একটি কুইজ দিন।'
+              : 'Your Learning DNA maps the concepts you have practised, showing accuracy, review frequency and retention over time. Upload study material and take a quiz to start building your profile.'
+          }
+          primary={{ label: bn ? 'উপকরণ যোগ করুন' : 'Add study material', href: '#/materials', icon: 'upload' }}
+          secondary={{ label: bn ? 'অনুশীলন কুইজ দিন' : 'Take Practice Quiz', href: '#/quiz', icon: 'quiz' }}
+          sectionHeading={bn ? 'লার্নিং ডিএনএ কী ট্র্যাক করে' : 'What Learning DNA tracks'}
+          features={[
+            {
+              icon: 'sitemap',
+              title: bn ? 'ধারণার আয়ত্তের মানচিত্র' : 'Concept mastery map',
+              description: bn
+                ? 'আপনার পড়ার উপকরণ থেকে নেওয়া নির্দিষ্ট ধারণা ও বিষয়গুলো ট্র্যাক করে।'
+                : 'Tracks specific academic concepts and topics extracted directly from your study material.',
+            },
+            {
+              icon: 'target',
+              title: bn ? 'প্রকৃত সঠিকতা ও চেষ্টা' : 'Real accuracy and attempts',
+              description: bn
+                ? 'প্রতিটি ধারণায় আপনার প্রকৃত প্রশ্নের উত্তর, সঠিকতা ও আত্মবিশ্বাসের রেটিং লিখে রাখে।'
+                : 'Records your actual question attempts, correct answers and confidence ratings per concept.',
+            },
+            {
+              icon: 'clock',
+              title: bn ? 'সময়ের সাথে মনে থাকা' : 'Retention over time',
+              description: bn
+                ? 'সক্রিয় পুনরুচ্চারণের ইতিহাস ও ফ্ল্যাশকার্ড রেটিং দেখে জ্ঞান টিকবে কি না তা অনুমান করে।'
+                : 'Monitors active recall history and flashcard ratings to predict how long knowledge will last.',
+            },
+          ]}
+        />
+      ) : null}
+
       <Card
         title={bn ? 'লার্নিং ডিএনএ' : 'Learning DNA'}
         subtitle={
@@ -370,45 +410,7 @@ export default function LearningDnaPage() {
         ) : null}
       </Card>
 
-      {!hasConcepts ? (
-        <PageEmptyState
-          accent="168, 85, 247"
-          illustration={<DnaArt />}
-          pills={[bn ? 'ধারণা' : 'Concepts', bn ? 'প্রমাণ' : 'Evidence', bn ? 'পুনরুচ্চারণ' : 'Recall', bn ? 'সঠিকতা' : 'Accuracy']}
-          title={bn ? 'লার্নিং ডিএনএ-র কোনো প্রমাণ এখনও নেই' : 'No Learning DNA evidence yet'}
-          subtitle={
-            bn
-              ? 'আপনার লার্নিং ডিএনএ সেই ধারণাগুলো দেখায় যেগুলো আপনি অনুশীলন করেছেন — সঠিকতা, পুনরালোচনার হার ও সময়ের সাথে মনে থাকা। আগে উপকরণ আপলোড করুন, তারপর একটি কুইজ দিন।'
-              : 'Your Learning DNA maps the concepts you have practised, showing accuracy, review frequency and retention over time. Upload study material and take a quiz to start building your profile.'
-          }
-          primary={{ label: bn ? 'উপকরণ যোগ করুন' : 'Add study material', href: '#/materials', icon: 'upload' }}
-          secondary={{ label: bn ? 'অনুশীলন কুইজ দিন' : 'Take Practice Quiz', href: '#/quiz', icon: 'quiz' }}
-          sectionHeading={bn ? 'লার্নিং ডিএনএ কী ট্র্যাক করে' : 'What Learning DNA tracks'}
-          features={[
-            {
-              icon: 'sitemap',
-              title: bn ? 'ধারণার আয়ত্তের মানচিত্র' : 'Concept mastery map',
-              description: bn
-                ? 'আপনার পড়ার উপকরণ থেকে নেওয়া নির্দিষ্ট ধারণা ও বিষয়গুলো ট্র্যাক করে।'
-                : 'Tracks specific academic concepts and topics extracted directly from your study material.',
-            },
-            {
-              icon: 'target',
-              title: bn ? 'প্রকৃত সঠিকতা ও চেষ্টা' : 'Real accuracy and attempts',
-              description: bn
-                ? 'প্রতিটি ধারণায় আপনার প্রকৃত প্রশ্নের উত্তর, সঠিকতা ও আত্মবিশ্বাসের রেটিং লিখে রাখে।'
-                : 'Records your actual question attempts, correct answers and confidence ratings per concept.',
-            },
-            {
-              icon: 'clock',
-              title: bn ? 'সময়ের সাথে মনে থাকা' : 'Retention over time',
-              description: bn
-                ? 'সক্রিয় পুনরুচ্চারণের ইতিহাস ও ফ্ল্যাশকার্ড রেটিং দেখে জ্ঞান টিকবে কি না তা অনুমান করে।'
-                : 'Monitors active recall history and flashcard ratings to predict how long knowledge will last.',
-            },
-          ]}
-        />
-      ) : (
+      {!hasConcepts ? null : (
         <Card
           title={bn ? 'আপনার রেকর্ডের ধারণা' : 'Concepts in your record'}
           subtitle={
