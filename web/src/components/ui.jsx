@@ -137,6 +137,8 @@ export function EmptyState({ icon = 'compass', title, description, action, child
   );
 }
 
+// A meter is a small chart: its title names the exact value, so the number is
+// available without measuring the filled part by eye.
 export function ProgressBar({ value, max = 100, tone = 'accent', label }) {
   const safeMax = max > 0 ? max : 1;
   const pct = Math.max(0, Math.min(100, (Number(value) || 0) / safeMax * 100));
@@ -148,6 +150,7 @@ export function ProgressBar({ value, max = 100, tone = 'accent', label }) {
       aria-valuemin={0}
       aria-valuemax={100}
       aria-label={label}
+      title={`${label ? `${label}: ` : ''}${Math.round(pct)}%`}
     >
       <span className="ls-meter__fill" style={{ width: `${pct}%` }} />
     </div>

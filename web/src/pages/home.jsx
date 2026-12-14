@@ -14,7 +14,7 @@ import { serverText } from '../lib/serverText.js';
 import { useApp } from '../store/AppContext.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { Alert, Badge, Card, EmptyState, ErrorPanel, LoadingPanel, ProgressBar, StatTile } from '../components/ui.jsx';
-import { formatDueIn, formatNumber, formatPercent, formatRelative, pluralise, truncate } from '../lib/format.js';
+import { dayLabel, formatDueIn, formatNumber, formatPercent, formatRelative, pluralise, truncate } from '../lib/format.js';
 
 /**
  * Pick the single most useful thing to do next from real library and practice
@@ -595,12 +595,28 @@ export default function HomePage() {
                 {activity.map((day) => {
                   const count = day.quizzes + day.sessions + day.uploads;
                   const height = count === 0 ? 4 : Math.min(100, 22 + count * 18);
+                  // The bar shows a shape; a hover shows the numbers behind it.
+                  const parts = [
+                    day.quizzes > 0 ? `${day.quizzes} ${bn ? 'কুইজ' : `quiz${pluralise(day.quizzes, '', 'zes')}`}` : null,
+                    day.sessions > 0 ? `${day.sessions} ${bn ? 'সেশন' : `session${pluralise(day.sessions, '', 's')}`}` : null,
+                    day.uploads > 0 ? `${day.uploads} ${bn ? 'আপলোড' : `upload${pluralise(day.uploads, '', 's')}`}` : null,
+                  ].filter(Boolean);
+                  const detail =
+                    parts.length > 0
+                      ? `${dayLabel(day.day)}\n${parts.join('\n')}`
+                      : `${dayLabel(day.day)}\n${bn ? 'কোনো কাজ নেই' : 'No activity'}`;
                   return (
-                    <div className="spark__col" key={day.day}>
+                    <div
+                      className="spark__col chart-tip"
+                      key={day.day}
+                      data-tip={detail}
+                      tabIndex={0}
+                      role="img"
+                      aria-label={detail.replace('\n', ', ')}
+                    >
                       <span
                         className={`spark__bar${count === 0 ? ' is-empty' : ''}`}
                         style={{ height: `${height}%` }}
-                        title={bn ? `${day.day}: ${count}টি কাজ` : `${day.day}: ${count} action${count === 1 ? '' : 's'}`}
                       />
                       <span className="spark__day">{day.day.slice(8)}</span>
                     </div>

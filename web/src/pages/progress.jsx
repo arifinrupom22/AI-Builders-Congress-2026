@@ -210,8 +210,32 @@ function ActivityChart({ activity, streakDays }) {
         {activity.map((day) => {
           const total = day.quizzes + day.sessions + day.uploads;
           const height = total === 0 ? 3 : Math.max(8, Math.round((total / max) * 100));
+          // Hovering (or focusing) a day shows exactly what made up its bar, so
+          // the chart never leaves the reader guessing from a height alone.
+          const parts = [
+            day.quizzes > 0
+              ? `${day.quizzes} ${bn ? 'কুইজ চেষ্টা' : `quiz attempt${pluralise(day.quizzes, '', 's')}`}`
+              : null,
+            day.sessions > 0
+              ? `${day.sessions} ${bn ? 'অধ্যয়ন সেশন' : `study session${pluralise(day.sessions, '', 's')}`}`
+              : null,
+            day.uploads > 0
+              ? `${day.uploads} ${bn ? 'আপলোড' : `upload${pluralise(day.uploads, '', 's')}`}`
+              : null,
+          ].filter(Boolean);
+          const detail =
+            parts.length > 0
+              ? `${dayLabel(day.day)}\n${parts.join('\n')}`
+              : `${dayLabel(day.day)}\n${bn ? 'কোনো কার্যক্রম নেই' : 'No activity'}`;
           return (
-            <div className="activity__col" key={day.day}>
+            <div
+              className="activity__col chart-tip"
+              key={day.day}
+              data-tip={detail}
+              tabIndex={0}
+              role="img"
+              aria-label={detail.replace('\n', ', ')}
+            >
               <div className="activity__stack" style={{ height: `${height}%` }}>
                 {day.quizzes > 0 ? <span className="activity__seg activity__seg--quiz" style={{ flex: day.quizzes }} /> : null}
                 {day.sessions > 0 ? <span className="activity__seg activity__seg--session" style={{ flex: day.sessions }} /> : null}
