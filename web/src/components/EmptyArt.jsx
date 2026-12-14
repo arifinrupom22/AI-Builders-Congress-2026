@@ -117,8 +117,8 @@ export function PracticeArt() {
       </g>
 
       <g className="art-bob art-bob--slow">
-        <circle cx="262" cy="62" r="26" fill="#F97316" fillOpacity="0.2" stroke="#FDBA74" strokeOpacity="0.6" />
-        <text x="262" y="69" fill="#FFEDD5" fontSize="15" fontFamily="var(--font-ui)" fontWeight="600" textAnchor="middle">
+        <circle cx="262" cy="62" r="26" fill="#F97316" fillOpacity="0.85" stroke="#FFEDD5" strokeOpacity="0.6" />
+        <text x="262" y="69" fill="#FFF7ED" fontSize="15" fontFamily="var(--font-ui)" fontWeight="600" textAnchor="middle">
           3/3
         </text>
       </g>

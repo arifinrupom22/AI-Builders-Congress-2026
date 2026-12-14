@@ -8873,7 +8873,7 @@ html.is-neon-cursor * {
 .empty-hero {
   position: relative;
   overflow: hidden;
-  padding: clamp(24px, 4vw, 52px) clamp(20px, 4vw, 52px);
+  padding: clamp(18px, 2.6vw, 34px) clamp(20px, 3.4vw, 44px);
   border: 1px solid var(--c-border);
   border-radius: var(--r-lg);
   background:
@@ -8931,9 +8931,9 @@ html.is-neon-cursor * {
 
 .empty-hero__stage {
   position: relative;
-  width: min(430px, 100%);
-  padding: 38px 0 42px;
-  margin-bottom: var(--s2);
+  width: min(520px, 100%);
+  padding: 0;
+  margin-bottom: 30px;
 }
 
 /* A compact centre mark, used where artwork already flanks the copy. */
@@ -9032,30 +9032,18 @@ html.is-neon-cursor * {
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
-/* The pills sit in the strip above and below the artwork, never on top of it,
-   so a label can not cover a busier part of the drawing. */
+/* Each drawing keeps its top-left and bottom-right corners clear, so the two
+   labels sit there: close to the picture, but never on top of it. */
 .empty-pill--1 {
-  top: 0;
-  left: 2%;
+  top: 1%;
+  left: 0;
   animation-delay: -1.2s;
 }
 
 .empty-pill--2 {
-  top: 0;
-  right: 2%;
-  animation-delay: -3.4s;
-}
-
-.empty-pill--3 {
-  bottom: 0;
-  left: 5%;
-  animation-delay: -4.6s;
-}
-
-.empty-pill--4 {
-  bottom: 0;
-  right: 5%;
-  animation-delay: -6.1s;
+  bottom: 15%;
+  right: 0;
+  animation-delay: -4.2s;
 }
 
 .empty-hero__title {
@@ -9170,7 +9158,7 @@ html.is-neon-cursor * {
 /* The feature list under the hero. */
 .empty-features {
   position: relative;
-  margin-top: clamp(28px, 4.5vw, 48px);
+  margin-top: clamp(24px, 3.4vw, 38px);
 }
 
 .empty-features__title {
@@ -9271,6 +9259,127 @@ html.is-neon-cursor * {
   .empty-pill {
     animation: none !important;
   }
+}
+
+/* ============================================================================
+   Empty screens, light theme
+   ----------------------------------------------------------------------------
+   The dark screen is a night sky. The light one is paper: the accent glow is
+   cut back to the top of the card, and every edge gets a real border and a
+   small shadow, so the panel, the drawing and the labels do not wash out.
+   ========================================================================== */
+[data-theme='light'] .empty-hero {
+  border-color: rgba(16, 27, 46, 0.09);
+  background:
+    radial-gradient(46% 40% at 50% 24%, rgba(var(--empty-rgb), 0.13), transparent 72%),
+    linear-gradient(180deg, #ffffff, #fbfcff);
+  box-shadow:
+    0 26px 50px -36px rgba(16, 27, 46, 0.4),
+    inset 0 1px 0 #ffffff;
+}
+
+[data-theme='light'] .empty-hero__mesh {
+  opacity: 0.055;
+  color: #0f1b2e;
+  background-size: 40px 40px;
+}
+
+[data-theme='light'] .empty-hero__halo {
+  inset: 22% 16%;
+  background: radial-gradient(closest-side, rgba(var(--empty-rgb), 0.09), transparent 72%);
+  filter: blur(22px);
+}
+
+[data-theme='light'] .empty-art {
+  filter: saturate(1.26) contrast(1.09) drop-shadow(0 12px 16px rgba(16, 27, 46, 0.1));
+}
+
+[data-theme='light'] .empty-pill {
+  border-color: rgba(var(--empty-rgb), 0.36);
+  background: #ffffff;
+  color: #33415c;
+  box-shadow: 0 6px 16px -10px rgba(16, 27, 46, 0.5);
+}
+
+[data-theme='light'] .empty-hero__title {
+  color: #0d1728;
+}
+
+[data-theme='light'] .empty-hero__sub {
+  color: #57657d;
+}
+
+[data-theme='light'] .empty-cta--ghost {
+  border-color: rgba(16, 27, 46, 0.14);
+  background: #ffffff;
+  color: #26324a;
+  box-shadow: 0 2px 6px -2px rgba(16, 27, 46, 0.12);
+}
+
+[data-theme='light'] .empty-cta--ghost:hover {
+  background: #f6f8fc;
+  border-color: rgba(16, 27, 46, 0.24);
+}
+
+[data-theme='light'] .empty-badge {
+  border-color: rgba(16, 27, 46, 0.12);
+  background: rgba(255, 255, 255, 0.85);
+  color: #47546c;
+}
+
+[data-theme='light'] .empty-features__title {
+  color: #7a879c;
+}
+
+[data-theme='light'] .empty-feature {
+  border-color: rgba(16, 27, 46, 0.09);
+  background: color-mix(in srgb, rgb(var(--empty-rgb)) 3%, #ffffff);
+  box-shadow:
+    0 1px 2px rgba(16, 27, 46, 0.04),
+    0 12px 26px -24px rgba(16, 27, 46, 0.45);
+}
+
+[data-theme='light'] .empty-feature__icon {
+  border-color: rgba(var(--empty-rgb), 0.42);
+  background: rgba(var(--empty-rgb), 0.15);
+  color: color-mix(in srgb, rgb(var(--empty-rgb)) 38%, #0b0f19);
+}
+
+[data-theme='light'] .empty-cta--primary {
+  box-shadow:
+    0 10px 20px -12px rgba(var(--empty-rgb), 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+[data-theme='light'] .empty-feature__title {
+  color: #16202f;
+}
+
+[data-theme='light'] .empty-feature__body {
+  color: #5b6880;
+}
+
+[data-theme='light'] .empty-hero .empty-feature:hover {
+  border-color: rgba(var(--empty-rgb), 0.4);
+}
+
+[data-theme='light'] .stat-tile__aura {
+  background: radial-gradient(closest-side, rgba(245, 158, 11, 0.14), transparent 72%);
+}
+
+[data-theme='light'] .deck-empty {
+  border-color: rgba(16, 27, 46, 0.18);
+  background: #ffffff;
+}
+
+[data-theme='light'] .deck-empty__icon {
+  color: #7e22ce;
+}
+
+[data-theme='light'] .honest-pills li {
+  border-color: rgba(16, 27, 46, 0.12);
+  background: rgba(255, 255, 255, 0.7);
+  color: #4c5a72;
 }
 
 /* --- Review: a stat tile with a raised icon badge -------------------------- */

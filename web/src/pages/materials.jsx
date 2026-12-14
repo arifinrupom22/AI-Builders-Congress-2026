@@ -1552,11 +1552,7 @@ export default function MaterialsPage() {
         <PageEmptyState
           accent="14, 165, 233"
           illustration={<MaterialsArt />}
-          pills={[
-            bilingual('Stays on this machine', 'এই মেশিনেই থাকে'),
-            bilingual('OCR for scans', 'স্ক্যানে OCR'),
-            bilingual('Cited pages', 'উদ্ধৃত পৃষ্ঠা'),
-          ]}
+          pills={[bilingual('Stays on this machine', 'এই মেশিনেই থাকে'), bilingual('Cited pages', 'উদ্ধৃত পৃষ্ঠা')]}
           title={bilingual('Your library is empty', 'আপনার লাইব্রেরি এখন খালি')}
           subtitle={bilingual(
             'Add a lecture note, a chapter, slides, your own notes or a photo of a page: PDF, Word (.docx, .doc), Markdown (.md), plain text (.txt), PNG and JPEG all work — in Bangla or English. Scanned pages and images are read with OCR.',

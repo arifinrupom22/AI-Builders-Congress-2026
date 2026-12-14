@@ -901,7 +901,7 @@ export default function QuizPage({ route }) {
         <PageEmptyState
           accent="249, 115, 22"
           illustration={<PracticeArt />}
-          pills={[bilingual('cited answers', 'উদ্ধৃত উত্তর'), bilingual('recorded score', 'সংরক্ষিত ফলাফল')]}
+          pills={[bilingual('Cited answers', 'উদ্ধৃত উত্তর'), bilingual('Recorded score', 'সংরক্ষিত ফলাফল')]}
           title={bilingual('Nothing to practise yet', 'অনুশীলন করার মতো কিছু এখনও নেই')}
           subtitle={bilingual(
             'Practice questions are written from your indexed passages, so upload a study material first.',
