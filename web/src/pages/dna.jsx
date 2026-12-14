@@ -355,7 +355,7 @@ export default function LearningDnaPage() {
           <p>{profile.disclaimer}</p>
         </Alert>
 
-        {!profile.hasEnoughData ? (
+        {!profile.hasEnoughData && hasConcepts ? (
           <Alert tone="warning" title={bn ? 'এখনও যথেষ্ট অনুশীলনের তথ্য নেই' : INSUFFICIENT} icon="info">
             <p>
               {hasConcepts
@@ -374,12 +374,7 @@ export default function LearningDnaPage() {
         <PageEmptyState
           accent="168, 85, 247"
           illustration={<DnaArt />}
-          pills={[
-            bn ? 'ধারণার আয়ত্ত' : 'Concept mastery',
-            bn ? 'প্রমাণের ছাপ' : 'Evidence profile',
-            bn ? 'মনে রাখার ইতিহাস' : 'Recall history',
-            bn ? 'সঠিকতার হার' : 'Accuracy rate',
-          ]}
+          pills={[bn ? 'ধারণা' : 'Concepts', bn ? 'প্রমাণ' : 'Evidence', bn ? 'পুনরুচ্চারণ' : 'Recall', bn ? 'সঠিকতা' : 'Accuracy']}
           title={bn ? 'লার্নিং ডিএনএ-র কোনো প্রমাণ এখনও নেই' : 'No Learning DNA evidence yet'}
           subtitle={
             bn

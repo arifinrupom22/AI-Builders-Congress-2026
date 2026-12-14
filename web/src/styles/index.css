@@ -8931,8 +8931,9 @@ html.is-neon-cursor * {
 
 .empty-hero__stage {
   position: relative;
-  width: min(380px, 100%);
-  margin-bottom: var(--s3);
+  width: min(430px, 100%);
+  padding: 38px 0 42px;
+  margin-bottom: var(--s2);
 }
 
 /* A compact centre mark, used where artwork already flanks the copy. */
@@ -9003,9 +9004,22 @@ html.is-neon-cursor * {
   font-size: 11.5px;
   font-weight: 560;
   letter-spacing: 0.005em;
+  max-width: 47%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   box-shadow: 0 10px 22px -16px rgba(16, 27, 46, 0.6);
-  animation: art-float 8.5s ease-in-out infinite;
+  animation: pill-float 8.5s ease-in-out infinite;
+}
+
+@keyframes pill-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
 }
 
 [data-theme='dark'] .empty-pill {
@@ -9018,27 +9032,29 @@ html.is-neon-cursor * {
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
+/* The pills sit in the strip above and below the artwork, never on top of it,
+   so a label can not cover a busier part of the drawing. */
 .empty-pill--1 {
-  top: 4%;
-  left: -2%;
+  top: 0;
+  left: 2%;
   animation-delay: -1.2s;
 }
 
 .empty-pill--2 {
-  top: 10%;
-  right: -3%;
+  top: 0;
+  right: 2%;
   animation-delay: -3.4s;
 }
 
 .empty-pill--3 {
-  bottom: 22%;
-  left: -4%;
+  bottom: 0;
+  left: 5%;
   animation-delay: -4.6s;
 }
 
 .empty-pill--4 {
-  bottom: 8%;
-  right: -1%;
+  bottom: 0;
+  right: 5%;
   animation-delay: -6.1s;
 }
 

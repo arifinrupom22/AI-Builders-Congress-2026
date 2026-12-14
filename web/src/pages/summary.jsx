@@ -218,7 +218,7 @@ export default function SummaryPage() {
             },
             {
               icon: 'sparkles',
-              title: bilingual('Key takeaways', 'মূল বিষয়'),
+              title: bilingual('Core ideas and terms', 'মূল ধারণা ও পরিভাষা'),
               description: bilingual(
                 'Get the core ideas, key terms and a study order for the whole document.',
                 'পুরো নথির মূল ধারণা, মূল পরিভাষা ও পড়ার ক্রম পান।',

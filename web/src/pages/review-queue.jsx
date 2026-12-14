@@ -453,7 +453,6 @@ export default function ReviewQueuePage() {
         <PageEmptyState
           accent="217, 119, 6"
           illustration={<ReviewArt />}
-          pills={[bn ? 'পুনরালোচনা' : 'Revision', bn ? '০টি কার্ড বাকি' : '0 cards due']}
           title={bn ? 'পুনরালোচনার জন্য এখনও কোনো ফ্ল্যাশকার্ড নেই' : 'No flashcards to review yet'}
           subtitle={
             bn

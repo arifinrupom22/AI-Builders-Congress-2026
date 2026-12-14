@@ -214,7 +214,7 @@ export default function CoachPage() {
         <PageEmptyState
           accent="99, 102, 241"
           illustration={<CoachArt />}
-          pills={[bn ? 'এআই কোচ' : 'AI coach', bn ? 'বেসলাইন কুইজ' : 'Baseline quiz']}
+          pills={[bn ? 'দুর্বল ধারণা' : 'Weak concepts', bn ? 'পরের ধাপ' : 'Next step']}
           title={bn ? 'এখনো কোচিং করার মতো কিছু নেই' : 'Nothing to coach you from yet'}
           subtitle={
             bn

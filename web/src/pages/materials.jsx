@@ -10,6 +10,8 @@ import { api } from '../lib/api.js';
 import { useApp } from '../store/AppContext.jsx';
 import { useRoute } from '../lib/router.jsx';
 import { Icon } from '../components/Icons.jsx';
+import PageEmptyState from '../components/PageEmptyState.jsx';
+import { MaterialsArt } from '../components/EmptyArt.jsx';
 import {
   Alert,
   Badge,
@@ -1546,6 +1548,60 @@ export default function MaterialsPage() {
         />
       ) : null}
 
+      {materials.length === 0 && materialsState !== 'loading' && materialsState !== 'error' ? (
+        <PageEmptyState
+          accent="14, 165, 233"
+          illustration={<MaterialsArt />}
+          pills={[
+            bilingual('Stays on this machine', 'এই মেশিনেই থাকে'),
+            bilingual('OCR for scans', 'স্ক্যানে OCR'),
+            bilingual('Cited pages', 'উদ্ধৃত পৃষ্ঠা'),
+          ]}
+          title={bilingual('Your library is empty', 'আপনার লাইব্রেরি এখন খালি')}
+          subtitle={bilingual(
+            'Add a lecture note, a chapter, slides, your own notes or a photo of a page: PDF, Word (.docx, .doc), Markdown (.md), plain text (.txt), PNG and JPEG all work — in Bangla or English. Scanned pages and images are read with OCR.',
+            'লেকচার নোট, অধ্যায়, স্লাইড, নিজের নোট বা পাতার ছবি যোগ করুন: PDF, Word (.docx, .doc), Markdown (.md), সাধারণ টেক্সট (.txt), PNG ও JPEG — বাংলা বা ইংরেজিতে চলবে। স্ক্যান করা পাতা ও ছবি OCR দিয়ে পড়া হয়।',
+          )}
+          primary={{
+            label: bilingual('Upload a document', 'একটি নথি আপলোড করুন'),
+            icon: 'upload',
+            onClick: () => {
+              const input = document.getElementById('material-file');
+              if (!input) return;
+              input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              input.click();
+            },
+          }}
+          sectionHeading={bilingual('What this library does', 'এই লাইব্রেরি কী করে')}
+          features={[
+            {
+              icon: 'file',
+              title: bilingual('The formats you already have', 'আপনার কাছে থাকা ফরম্যাট'),
+              description: bilingual(
+                'PDF, Word, Markdown, plain text and page photos. Scanned pages are read with OCR.',
+                'PDF, Word, Markdown, সাধারণ টেক্সট ও পাতার ছবি। স্ক্যান করা পাতা OCR দিয়ে পড়া হয়।',
+              ),
+            },
+            {
+              icon: 'quote',
+              title: bilingual('Page-level references', 'পৃষ্ঠা-পর্যায়ের সূত্র'),
+              description: bilingual(
+                'Every passage keeps the file and page it came from, so an answer can be checked.',
+                'প্রতিটি অংশ তার ফাইল ও পৃষ্ঠা ধরে রাখে, তাই উত্তর যাচাই করা যায়।',
+              ),
+            },
+            {
+              icon: 'search',
+              title: bilingual('Search across every document', 'সব নথিতে খোঁজ'),
+              description: bilingual(
+                'Text is split into passages and indexed on this machine, then searched in Bangla or English.',
+                'লেখা অংশে ভাগ করে এই মেশিনেই ইনডেক্স হয়, তারপর বাংলা বা ইংরেজিতে খোঁজা যায়।',
+              ),
+            },
+          ]}
+        />
+      ) : (
+        <>
       <div className="library">
         <CollectionsRail subjects={subjects} counts={counts} subject={subject} setSubject={setSubject} />
 
@@ -1649,6 +1705,8 @@ export default function MaterialsPage() {
       </div>
 
       <SearchPanel materials={materials} />
+        </>
+      )}
 
       <Alert tone="info" title={bilingual('How your files are handled', 'আপনার ফাইল কীভাবে পরিচালিত হয়')}>
         <p>

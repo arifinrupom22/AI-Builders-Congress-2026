@@ -968,10 +968,10 @@ export default function StudioPage() {
           accent="139, 92, 246"
           illustration={<StudioArt />}
           pills={[
-            bn ? 'ধারণা মানচিত্র' : 'Concept map',
-            bn ? 'ফ্লোচার্ট' : 'Flowchart',
-            bn ? 'সময়রেখা' : 'Timeline',
-            bn ? 'তুলনা টেবিল' : 'Tables',
+            bn ? 'সংযুক্ত শব্দ' : 'Linked terms',
+            bn ? 'ধাপের ক্রম' : 'Step order',
+            bn ? 'ঘটনার ক্রম' : 'Event order',
+            bn ? 'তুলনার ঘর' : 'Compared cells',
           ]}
           title={bn ? 'এখনো ছবি বানানোর মতো কিছু নেই' : 'Nothing to visualise yet'}
           subtitle={

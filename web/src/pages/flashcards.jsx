@@ -507,9 +507,7 @@ export default function FlashcardsPage() {
             ? bn
               ? `${decks.length}টি ডেক · প্রতিটি উত্তর তার নথি ও পৃষ্ঠা দেখায়`
               : `${decks.length} deck${pluralise(decks.length, '', 's')} · every answer cites its document and page`
-            : bn
-              ? 'এখনো কোনো ডেক নেই।'
-              : 'No decks yet.'
+            : undefined
         }
         actions={
           <Button variant="ghost" size="sm" icon="refresh" onClick={loadDecks}>

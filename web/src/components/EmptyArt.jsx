@@ -23,6 +23,120 @@ const wrap = (label, children) => (
   </svg>
 );
 
+/** My Materials: a small shelf of documents with an upload arrow. */
+export function MaterialsArt() {
+  return wrap(
+    'materials',
+    <>
+      <defs>
+        <linearGradient id="mat-sheet" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#BAE6FD" stopOpacity="0.95" />
+          <stop offset="1" stopColor="#0EA5E9" stopOpacity="0.5" />
+        </linearGradient>
+        <radialGradient id="mat-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0" stopColor="#0EA5E9" stopOpacity="0.4" />
+          <stop offset="1" stopColor="#0EA5E9" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+
+      <circle cx="180" cy="112" r="98" fill="url(#mat-glow)" />
+
+      {/* Two sheets behind, so the shelf reads as a stack of paper. */}
+      <g opacity="0.55">
+        <path d="M112 96 178 118 148 156 82 134Z" fill="url(#mat-sheet)" />
+        <path d="M104 84 170 106 140 144 74 122Z" fill="url(#mat-sheet)" />
+      </g>
+
+      <g className="art-bob">
+        <path d="M128 58 200 82 168 132 96 108Z" fill="url(#mat-sheet)" />
+        <path d="M128 58 200 82 168 132 96 108Z" fill="none" stroke="#E0F2FE" strokeOpacity="0.5" />
+        <g stroke="#0C4A6E" strokeOpacity="0.4" strokeWidth="2.4" strokeLinecap="round">
+          <path d="M128 76 176 92" />
+          <path d="M122 86 186 107" />
+          <path d="M116 96 158 110" />
+        </g>
+      </g>
+
+      {/* Upload arrow, drawn as a small glass badge. */}
+      <g className="art-bob art-bob--slow">
+        <circle cx="248" cy="74" r="24" fill="#0284C7" fillOpacity="0.22" stroke="#7DD3FC" strokeOpacity="0.55" />
+        <path d="M248 86V62" stroke="#E0F2FE" strokeWidth="3.2" strokeLinecap="round" />
+        <path d="m238 71 10-10 10 10" fill="none" stroke="#E0F2FE" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+
+      {/* Format chips, the honest set the page accepts. */}
+      <g className="art-bob" opacity="0.95">
+        <rect x="210" y="118" width="34" height="17" rx="6" fill="#0C4A6E" fillOpacity="0.65" stroke="#7DD3FC" strokeOpacity="0.45" />
+        <text x="218" y="130" fill="#BAE6FD" fontSize="9" fontFamily="var(--font-ui)">PDF</text>
+        <rect x="250" y="132" width="42" height="17" rx="6" fill="#0C4A6E" fillOpacity="0.65" stroke="#7DD3FC" strokeOpacity="0.45" />
+        <text x="256" y="144" fill="#BAE6FD" fontSize="9" fontFamily="var(--font-ui)">DOCX</text>
+        <rect x="222" y="152" width="30" height="17" rx="6" fill="#0C4A6E" fillOpacity="0.65" stroke="#7DD3FC" strokeOpacity="0.45" />
+        <text x="229" y="164" fill="#BAE6FD" fontSize="9" fontFamily="var(--font-ui)">OCR</text>
+      </g>
+
+      <g fill="#7DD3FC" fillOpacity="0.85">
+        <circle cx="84" cy="70" r="2" />
+        <circle cx="150" cy="176" r="2.2" />
+        <circle cx="300" cy="96" r="1.8" />
+      </g>
+    </>
+  );
+}
+
+/** Practice: a marked quiz sheet with a score badge. */
+export function PracticeArt() {
+  return wrap(
+    'practice',
+    <>
+      <defs>
+        <radialGradient id="prac-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0" stopColor="#F97316" stopOpacity="0.38" />
+          <stop offset="1" stopColor="#F97316" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="prac-sheet" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#FED7AA" stopOpacity="0.95" />
+          <stop offset="1" stopColor="#F97316" stopOpacity="0.45" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="180" cy="112" r="100" fill="url(#prac-glow)" />
+
+      <g className="art-bob">
+        <rect x="104" y="48" width="152" height="126" rx="14" fill="#431407" fillOpacity="0.5" stroke="#FDBA74" strokeOpacity="0.4" />
+        <rect x="104" y="48" width="152" height="26" rx="14" fill="#9A3412" fillOpacity="0.5" />
+        <g stroke="#FFEDD5" strokeOpacity="0.6" strokeWidth="2.6" strokeLinecap="round">
+          <path d="M122 92h74" />
+          <path d="M122 106h52" />
+        </g>
+        <g stroke="#FDBA74" strokeOpacity="0.35" strokeWidth="2" strokeLinecap="round">
+          <rect x="122" y="120" width="104" height="16" rx="6" fill="#7C2D12" fillOpacity="0.35" />
+          <rect x="122" y="142" width="104" height="16" rx="6" fill="#7C2D12" fillOpacity="0.35" />
+        </g>
+        <path d="m130 126 4 4 7-8" fill="none" stroke="#6EE7B7" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="m130 148 4 4 7-8" fill="none" stroke="#FDBA74" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+
+      <g className="art-bob art-bob--slow">
+        <circle cx="262" cy="62" r="26" fill="#F97316" fillOpacity="0.2" stroke="#FDBA74" strokeOpacity="0.6" />
+        <text x="262" y="69" fill="#FFEDD5" fontSize="15" fontFamily="var(--font-ui)" fontWeight="600" textAnchor="middle">
+          3/3
+        </text>
+      </g>
+
+      <g className="art-bob" opacity="0.9">
+        <rect x="56" y="128" width="12" height="26" rx="4" fill="#FDBA74" fillOpacity="0.7" />
+        <rect x="74" y="114" width="12" height="40" rx="4" fill="#FDBA74" fillOpacity="0.55" />
+        <rect x="92" y="140" width="12" height="14" rx="4" fill="#FDBA74" fillOpacity="0.4" />
+      </g>
+
+      <g fill="#FDBA74" fillOpacity="0.85">
+        <circle cx="286" cy="130" r="2" />
+        <circle cx="150" cy="190" r="2" />
+      </g>
+    </>
+  );
+}
+
 /** Study summary: an isometric document being scanned, with a finding badge. */
 export function SummaryArt() {
   return wrap(
@@ -151,12 +265,12 @@ export function PathArt() {
     <>
       <defs>
         <radialGradient id="path-glow" cx="50%" cy="50%" r="50%">
-          <stop offset="0" stopColor="#10B981" stopOpacity="0.4" />
+          <stop offset="0" stopColor="#10B981" stopOpacity="0.26" />
           <stop offset="1" stopColor="#10B981" stopOpacity="0" />
         </radialGradient>
         <linearGradient id="path-stone" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#6EE7B7" stopOpacity="0.95" />
-          <stop offset="1" stopColor="#10B981" stopOpacity="0.55" />
+          <stop offset="0" stopColor="#34D399" />
+          <stop offset="1" stopColor="#059669" />
         </linearGradient>
       </defs>
 
@@ -173,11 +287,11 @@ export function PathArt() {
       />
 
       <g className="art-bob">
-        <ellipse cx="76" cy="176" rx="30" ry="9" fill="url(#path-stone)" stroke="#059669" strokeOpacity="0.45" />
-        <ellipse cx="126" cy="140" rx="26" ry="8" fill="url(#path-stone)" stroke="#059669" strokeOpacity="0.45" />
-        <ellipse cx="176" cy="102" rx="24" ry="7.5" fill="url(#path-stone)" stroke="#059669" strokeOpacity="0.45" />
-        <ellipse cx="232" cy="66" rx="22" ry="7" fill="url(#path-stone)" stroke="#059669" strokeOpacity="0.45" />
-        <g fill="#047857" fillOpacity="0.55">
+        <ellipse cx="76" cy="176" rx="30" ry="9" fill="url(#path-stone)" stroke="#065F46" strokeOpacity="0.35" />
+        <ellipse cx="126" cy="140" rx="26" ry="8" fill="url(#path-stone)" stroke="#065F46" strokeOpacity="0.35" />
+        <ellipse cx="176" cy="102" rx="24" ry="7.5" fill="url(#path-stone)" stroke="#065F46" strokeOpacity="0.35" />
+        <ellipse cx="232" cy="66" rx="22" ry="7" fill="url(#path-stone)" stroke="#065F46" strokeOpacity="0.35" />
+        <g fill="#065F46" fillOpacity="0.45">
           <circle cx="66" cy="176" r="2.4" />
           <circle cx="118" cy="140" r="2.2" />
           <circle cx="168" cy="102" r="2" />
@@ -590,6 +704,8 @@ export function ProgressTrendAside() {
 }
 
 export default {
+  MaterialsArt,
+  PracticeArt,
   SummaryArt,
   StudioArt,
   PathArt,

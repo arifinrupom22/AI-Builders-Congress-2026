@@ -345,9 +345,6 @@ export default function ProgressPage() {
           ]}
         />
         <ReviewQueueCard />
-        <Alert tone="info" title={bn ? 'এই পাতায় কী দেখা যাবে' : 'What this page will show'}>
-          <p>{serverText(overview.disclaimer, bn)}</p>
-        </Alert>
       </div>
     );
   }

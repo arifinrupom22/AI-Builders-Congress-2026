@@ -10,6 +10,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useApp } from '../store/AppContext.jsx';
 import { Icon } from '../components/Icons.jsx';
+import PageEmptyState from '../components/PageEmptyState.jsx';
+import { PracticeArt } from '../components/EmptyArt.jsx';
 import { ScopePicker } from '../components/ScopePicker.jsx';
 import {
   Alert,
@@ -896,19 +898,44 @@ export default function QuizPage({ route }) {
   return (
     <div className="page">
       {readyMaterials.length === 0 ? (
-        <EmptyState
-          icon="library"
-          title={bilingual('Nothing to quiz you on yet', 'এখনও কুইজ করার মতো কিছু নেই')}
-          description={bilingual(
+        <PageEmptyState
+          accent="249, 115, 22"
+          illustration={<PracticeArt />}
+          pills={[bilingual('cited answers', 'উদ্ধৃত উত্তর'), bilingual('recorded score', 'সংরক্ষিত ফলাফল')]}
+          title={bilingual('Nothing to practise yet', 'অনুশীলন করার মতো কিছু এখনও নেই')}
+          subtitle={bilingual(
             'Practice questions are written from your indexed passages, so upload a study material first.',
             'অনুশীলনের প্রশ্ন আপনার ইনডেক্স করা অংশ থেকে লেখা হয়, তাই আগে পড়ার উপকরণ আপলোড করুন।',
           )}
-          action={
-            <a className="ls-btn ls-btn--primary ls-btn--md" href="#/materials">
-              <Icon name="upload" size={17} />
-              <span>{bilingual('Add study material', 'পড়ার উপকরণ যোগ করুন')}</span>
-            </a>
-          }
+          primary={{ label: bilingual('Add study material', 'পড়ার উপকরণ যোগ করুন'), href: '#/materials', icon: 'upload' }}
+          secondary={{ label: bilingual('View Progress', 'অগ্রগতি দেখুন'), href: '#/progress', icon: 'chart' }}
+          sectionHeading={bilingual('How practice works', 'অনুশীলন কীভাবে কাজ করে')}
+          features={[
+            {
+              icon: 'quiz',
+              title: bilingual('Questions from your pages', 'আপনার পাতার প্রশ্ন'),
+              description: bilingual(
+                'Every question is built from a passage you uploaded, never from a general question bank.',
+                'প্রতিটি প্রশ্ন আপনার আপলোড করা অংশ থেকেই তৈরি হয়, সাধারণ প্রশ্নভান্ডার থেকে নয়।',
+              ),
+            },
+            {
+              icon: 'quote',
+              title: bilingual('Answer with its source', 'উৎসসহ উত্তর'),
+              description: bilingual(
+                'Each answer shows the file and page it came from, so you can check it.',
+                'প্রতিটি উত্তর তার ফাইল ও পৃষ্ঠা দেখায়, যাতে আপনি যাচাই করতে পারেন।',
+              ),
+            },
+            {
+              icon: 'target',
+              title: bilingual('Recorded attempts', 'সংরক্ষিত চেষ্টা'),
+              description: bilingual(
+                'Your answers and accuracy are saved; a missed topic becomes the next suggestion.',
+                'আপনার উত্তর ও সঠিকতা সংরক্ষিত হয়; ভুল বিষয়ই পরের পরামর্শ হয়।',
+              ),
+            },
+          ]}
         />
       ) : (
         <GeneratorForm
