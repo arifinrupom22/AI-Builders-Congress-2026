@@ -932,7 +932,9 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         // memory when live sources can settle it.
         logger.info('current question, checking live sources', { learnerId });
         try {
-          live = await liveWeb.search({ query: askedQuestion, language, timeSensitive });
+          // The search reads the script of the question itself to pick its
+          // edition, so it takes no separate language argument.
+          live = await liveWeb.search({ query: askedQuestion, timeSensitive });
         } catch (err) {
           logger.warn('live web lookup failed', { learnerId, message: err.message });
         }

@@ -58,9 +58,10 @@ test('a multi-page document is summarised in sequential pages that cover every p
   assert.equal(stats.passagesUsed, stats.passagesAvailable);
   assert.equal(stats.summaryPages, pages.length);
 
-  // Section headings in the combined summary and unique citation ids.
-  assert.match(summary, /## Section 1/);
-  assert.match(summary, /## Section 2/);
+  // Section headings in the combined summary name the document each part came
+  // from, and unique citation ids.
+  assert.match(summary, /## control-systems\.pdf \(part 1 of \d+\)/);
+  assert.match(summary, /## control-systems\.pdf \(part 2 of \d+\)/);
   const ids = citations.map((c) => c.id);
   assert.equal(new Set(ids).size, ids.length, 'citation ids are unique across summary pages');
 });
@@ -116,4 +117,27 @@ test('summary pagination metadata keeps summary pages and PDF pages distinct', a
   assert.equal(ranges[0].from, 1);
   // Original pages never exceed the real document.
   for (const range of ranges) assert.ok(range.to <= 4);
+});
+
+test('a summary of several documents gives each document its own section', async (t) => {
+  // Mixing documents in one call made the model summarise the one it found most
+  // interesting and leave the others out, while the header still claimed every
+  // selected document had been covered.
+  const h = await createHarness({ env: { retrieval: { summaryChars: 3000 } } });
+  t.after(() => h.close());
+
+  const first = makePdf([pageText(1)]);
+  const second = makePdf([
+    'Chapter 1 explains photosynthesis in plants with full sentences.\n\nChlorophyll absorbs light so the plant can make glucose from carbon dioxide and water.',
+  ]);
+  assert.equal((await h.api.upload('control-systems.pdf', first, { mimeType: 'application/pdf' })).status, 201);
+  assert.equal((await h.api.upload('photosynthesis.pdf', second, { mimeType: 'application/pdf' })).status, 201);
+
+  const res = await h.api.post('/api/summary', { length: 'brief' });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+
+  const documents = res.body.pages.map((page) => page.document);
+  assert.deepEqual(new Set(documents), new Set(['control-systems.pdf', 'photosynthesis.pdf']));
+  assert.match(res.body.summary, /## control-systems\.pdf/);
+  assert.match(res.body.summary, /## photosynthesis\.pdf/);
 });

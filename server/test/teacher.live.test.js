@@ -533,3 +533,125 @@ test('a Bangla question with an English topic falls back to the English edition'
   assert.match(result.results[0].title, /Photosynthesis/);
   assert.match(result.results[0].url, /en\.wikipedia\.org/);
 });
+
+test('a clock time is not an office, so no office article is fetched', async () => {
+  // "9 pm er class kobe" contains "pm". The office article for the prime
+  // minister was fetched for it and its infobox was pushed into the answer.
+  const requested = [];
+  const live = createLiveWeb({
+    config: { live: { enabled: true, timeoutMs: 1000, maxResults: 4 } },
+    logger: { info() {}, warn() {} },
+    fetchImpl: async (url) => {
+      requested.push(url);
+      if (url.includes('news.google.com')) {
+        return {
+          ok: true,
+          text: async () =>
+            '<rss><channel><item><title>Class schedule for tonight - Campus Times</title><link>https://example.com/class</link><pubDate>Sun, 13 Dec 2026 06:00:00 GMT</pubDate><source>Campus Times</source><description>The class starts at nine.</description></item></channel></rss>',
+        };
+      }
+      return { ok: true, json: async () => ({ query: { search: [] } }) };
+    },
+  });
+
+  assert.equal(isTimeSensitive('9 pm er class kobe?'), false, 'a clock time is not current affairs');
+  const result = await live.search({ query: '9 pm er class kobe?', timeSensitive: true });
+  assert.equal(result.used, true);
+  assert.match(result.results[0].title, /Class schedule/);
+  assert.equal(
+    requested.some((url) => url.includes('action=parse')),
+    false,
+    'a time must not trigger the office article',
+  );
+});
+
+test('a question about what an office-holder did keeps the reporting', async () => {
+  // "What did the president say today" is a news question. The office article
+  // replaced that reporting with the same infobox used for "who is president".
+  const requested = [];
+  const live = createLiveWeb({
+    config: { live: { enabled: true, timeoutMs: 1000, maxResults: 4 } },
+    logger: { info() {}, warn() {} },
+    fetchImpl: async (url) => {
+      requested.push(url);
+      if (url.includes('news.google.com')) {
+        return {
+          ok: true,
+          text: async () =>
+            '<rss><channel><item><title>President speech draws thousands - Daily Star</title><link>https://example.com/speech</link><pubDate>Sun, 13 Dec 2026 06:00:00 GMT</pubDate><source>Daily Star</source><description>The president spoke in Dhaka.</description></item></channel></rss>',
+        };
+      }
+      if (url.includes('action=parse')) {
+        return { ok: true, json: async () => ({ parse: { wikitext: '|incumbent= Someone Else' } }) };
+      }
+      if (url.includes('/api/rest_v1/page/summary/')) {
+        return {
+          ok: true,
+          json: async () => ({
+            extract: 'The president is the head of state.',
+            timestamp: '2026-11-28T05:26:28Z',
+            content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/President' } },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          query: {
+            search: [
+              { title: 'President of Bangladesh', snippet: 'Head of state', timestamp: '2026-11-28T05:26:28Z' },
+            ],
+          },
+        }),
+      };
+    },
+  });
+
+  const result = await live.search({ query: 'president speech niye ki khobor', timeSensitive: true });
+  assert.equal(result.used, true);
+  assert.match(result.results[0].title, /President speech/);
+  assert.equal(
+    result.results.some((row) => row.incumbent),
+    false,
+    'the infobox must not replace the reporting the student asked for',
+  );
+});
+
+test('an office article for a country the question never named is rejected', async () => {
+  // "president er speech niye ki khobor" names no country. The office search
+  // returned "President of the United States", and the answer told a
+  // Bangladesh-focused student about a president they never asked about.
+  const requested = [];
+  const live = createLiveWeb({
+    config: { live: { enabled: true, timeoutMs: 1000, maxResults: 4 } },
+    logger: { info() {}, warn() {} },
+    fetchImpl: async (url) => {
+      requested.push(url);
+      if (url.includes('news.google.com')) return { ok: true, text: async () => '<rss><channel></channel></rss>' };
+      if (url.includes('action=parse')) {
+        return { ok: true, json: async () => ({ parse: { wikitext: '|incumbent= Donald Trump' } }) };
+      }
+      if (url.includes('/api/rest_v1/page/summary/')) {
+        return {
+          ok: true,
+          json: async () => ({
+            extract: 'The president of the United States is the head of state.',
+            timestamp: '2026-12-11T05:26:28Z',
+            content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/President_of_the_United_States' } },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          query: { search: [{ title: 'President of the United States', snippet: 'Head of state' }] },
+        }),
+      };
+    },
+  });
+
+  const result = await live.search({ query: 'president er speech niye ki khobor aj?', timeSensitive: true });
+  assert.equal(result.used, false, 'an unrelated country must not supply the answer');
+  assert.equal(result.results.length, 0);
+  assert.equal(requested.some((url) => url.includes('action=parse')), false);
+});

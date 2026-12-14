@@ -62,9 +62,38 @@ const OFFICE_TITLE =
 /** The Bangla titles that do the same in the Bangla edition. */
 const BANGLA_OFFICE_TITLE = /\u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0|\u09b0\u09be\u09b7\u09cd\u099f\u09cd\u09b0\u09aa\u09a4\u09bf|\u09aa\u09cd\u09b0\u09a7\u09be\u09a8 \u0989\u09aa\u09a6\u09c7\u09b7\u09cd\u099f\u09be|\u09aa\u09cd\u09b0\u09a7\u09be\u09a8 \u09ac\u09bf\u099a\u09be\u09b0\u09aa\u09a4\u09bf/;
 
+/**
+ * A clock time is not an office.
+ *
+ * "9 pm er class" contains "pm", so the office article for the prime minister
+ * was fetched for a question about a class time and its infobox was pushed into
+ * the answer. Times are removed before the office words are read.
+ */
+const CLOCK_TIME = /\b\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)\b/gi;
+
 /** The office a question asks about, or null when it asks about no office. */
 function officeFor(text) {
-  return OFFICE_LABELS.find((entry) => entry.re.test(String(text ?? ''))) ?? null;
+  const cleaned = String(text ?? '').replace(CLOCK_TIME, ' ');
+  return OFFICE_LABELS.find((entry) => entry.re.test(cleaned)) ?? null;
+}
+
+/**
+ * Does the question ask *who holds* the office, rather than about the office?
+ *
+ * The office article settles "who is the prime minister" and nothing else. A
+ * question about what the office-holder did or said is a news question, and
+ * answering it with the same infobox replaced the reporting the student asked
+ * for - which is why the office article is only used alone for a who-question.
+ */
+function asksWhoHoldsOffice(text) {
+  const value = String(text ?? '');
+  if (/\bwho (?:is|are|holds|leads|runs)\b/i.test(value)) return true;
+  if (/\b(?:nam|name)\b/i.test(value)) return true;
+  if (/\b(?:ke|kaun)\b/i.test(value)) return true;
+  // Bangla "কে" (who) as a whole word, not the "কে" inside "কেন" or "কেমন".
+  if (/\u0995\u09c7(?![\u0980-\u09ff])/u.test(value)) return true;
+  if (/\u09a8\u09be\u09ae/u.test(value)) return true;
+  return false;
 }
 
 /**
@@ -92,6 +121,24 @@ function officeSearchQueries(query, label) {
   if (subject.length > 0) queries.push(`${subject.join(' ')} ${label}`);
   queries.push(label);
   return [...new Set(queries)];
+}
+
+/**
+ * The words that name the office's subject - a country, a company, a club.
+ *
+ * "president er speech niye ki khobor" names no country, and the office search
+ * returned "President of the United States" for it, so the answer told a
+ * Bangladesh-focused student about a president they never asked about. An
+ * office article is used only when the question names the thing the office
+ * belongs to.
+ */
+function officeSubjectTerms(query, label) {
+  const labelTokens = label.toLowerCase().split(/\s+/);
+  return relevanceTerms(buildLiveQuery(query, 8)).filter(
+    (term) =>
+      !labelTokens.includes(term) &&
+      !termStems(term).some((stem) => labelTokens.includes(stem)),
+  );
 }
 
 /**
@@ -231,15 +278,15 @@ const QUERY_NOISE = new Set([
   'bolo', 'bolun', 'dao', 'din', 'koro', 'kore', 'korte', 'korbo', 'hocche', 'hoyeche',
   'ache', 'achhe', 'aache', 'ekhon', 'akhon', 'aj', 'ajk', 'ajke', 'toh', 'ta', 'eta',
   'eita', 'er', 'amar', 'amake', 'amader', 'apni', 'tumi', 'please', 'plz', 'tell',
-  'onek', 'din', 'dhore', 'dekhini', 'dekhi', 'janina', 'jani', 'update', 'ekhonkar',
+  'onek', 'dhore', 'dekhini', 'dekhi', 'janina', 'jani', 'update', 'ekhonkar',
   'ekhono', 'kothin', 'bhalo', 'valo', 'dorkar', 'lagbe', 'hobe', 'hoy', 'chilo',
-  'vabe', 'vhabe', 'bhabe', 'hoi', 'holo', 'kivabe', 'chole', 'bole', 'mone',
-  'me', 'about', 'what', 'which', 'who', 'whom', 'is', 'are', 'was', 'were', 'the',
+  'vabe', 'vhabe', 'bhabe', 'hoi', 'holo', 'chole', 'bole', 'mone',
+  'me', 'about', 'what', 'which', 'who', 'whom', 'is', 'are', 'was', 'were',
   'of', 'in', 'on', 'at', 'to', 'for', 'and', 'or', 'a', 'an', 'do', 'does', 'did',
   'explain', 'describe', 'say', 'give', 'now', 'today', 'current', 'currently',
-  'how', 'much', 'many', 'cost', 'name', 'er', 'bolto', 'boltoh',
+  'how', 'much', 'many', 'cost', 'name', 'boltoh',
   'কি', 'কী', 'কেন', 'কিভাবে', 'কীভাবে', 'বলো', 'বলেন', 'দাও', 'দিন', 'করো', 'করে',
-  'কর্তে', 'করব', 'হচ্ছে', 'হয়েছে', 'আছে', 'এখন', 'আজ', 'তাহলে', 'এটা', 'ওটা', 'এর',
+  'কর্তে', 'করব', 'হচ্ছে', 'হয়েছে', 'আছে', 'এখন', 'আজ', 'তাহলে', 'এটা', 'ওটা',
   'আমার', 'আমাকে', 'আমাদের', 'আপনি', 'তুমি', 'এবং', 'বা', 'একটা', 'একটি', 'কোন',
   'কত', 'কতটা', 'কতো', 'কতজন', 'কখন', 'কোথায়', 'সহজ', 'সহজে', 'বুঝাও', 'বুঝিয়ে',
   'একটু', 'জানতে', 'চাই', 'বলুন', 'হয়', 'যায়', 'দিকে', 'সম্পর্কে',
@@ -323,13 +370,15 @@ function termStems(term) {
   return [...stems];
 }
 
-/** A result that shares no distinctive term with the question is noise, not context. */
-function isRelevant(result, terms) {
-  if (terms.length === 0) return true;
+/**
+ * A result that shares no distinctive term with the question is noise, not
+ * context. `wanted` is passed in because it is the same for every result of one
+ * query, and recomputing it for each headline only costs time.
+ */
+function isRelevant(result, wanted) {
+  if (wanted.length === 0) return true;
   const haystack = `${result.title ?? ''} ${result.snippet ?? ''}`.toLowerCase();
-  return relevanceWanted(terms).some((term) =>
-    termStems(term).some((stem) => haystack.includes(stem)),
-  );
+  return wanted.some((term) => termStems(term).some((stem) => haystack.includes(stem)));
 }
 
 /**
@@ -410,12 +459,24 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
     // back to unrelated Bangla headlines.
     const label = edition === 'bn' ? office.bn : office.en;
     const titlePattern = edition === 'bn' ? BANGLA_OFFICE_TITLE : OFFICE_TITLE;
+    // One article per subject: "President of the United States" is not an
+    // answer to a question that never named the United States. Only a subject
+    // word from the question may pick the article.
+    const subjectTerms = officeSubjectTerms(query, label);
+    if (subjectTerms.length === 0) return null;
     // `intitle:` keeps the search on office articles; without it the office page
     // never reached the top five results for a question with news words in it.
     let page = null;
     for (const search of officeSearchQueries(query, label)) {
       const rows = await wikiLookup(`${search} intitle:"${label}"`, edition, 5);
-      page = rows.find((row) => titlePattern.test(row.title) && row.title.includes(label)) ?? null;
+      page =
+        rows.find((row) => {
+          if (!titlePattern.test(row.title) || !row.title.includes(label)) return false;
+          const title = row.title.toLowerCase();
+          return subjectTerms.some((term) =>
+            termStems(term).some((stem) => title.includes(stem)),
+          );
+        }) ?? null;
       if (page) break;
     }
     if (!page) return null;
@@ -510,14 +571,14 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
 
       /** Keep the distinct results that share a term with the query. */
       const collect = (results, query) => {
-        const terms = relevanceTerms(query);
+        const wanted = relevanceWanted(relevanceTerms(query));
         const seen = new Set();
         const unique = [];
         for (const result of results) {
           // Feeding "Iron Man finally suits up" to a question about a prime
           // minister reads as a wrong answer, so a headline with no shared word
           // with the question is dropped rather than passed to the model.
-          if (!isRelevant(result, terms)) continue;
+          if (!isRelevant(result, wanted)) continue;
           const key = result.title.toLowerCase().slice(0, 90);
           if (seen.has(key)) continue;
           seen.add(key);
@@ -555,15 +616,17 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
               if (news.length > 0) break;
             }
             // Who holds an office is a fact about the office, and the office
-            // article states it even when no recent headline does. It goes
-            // first so the model reads it before the older reporting.
-            // When the office article was found it is the answer, so it goes
-            // alone: news headlines about the same country name other people,
-            // and mixing them in is what let an "Israel's new PM" story into a
-            // question about Bangladesh.
+            // article states it even when no recent headline does. It is the
+            // whole answer only for a who-question: news headlines about the
+            // same country name other people, and mixing them in is what let an
+            // "Israel's new PM" story into a question about Bangladesh.
+            //
+            // For every other office question ("what did the president say
+            // today") the reporting is the answer, so the article is used only
+            // when no headline was found at all.
             const office = await officeContext(query, lookupEdition, officeFor(text));
-            if (office) return [office];
-            return news;
+            if (office && asksWhoHoldsOffice(text)) return [office];
+            return news.length > 0 ? news : office ? [office] : news;
           }
           return await wikiLookup(query, lookupEdition, maxResults);
         } catch (err) {

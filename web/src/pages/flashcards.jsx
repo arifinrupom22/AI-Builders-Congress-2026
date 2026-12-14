@@ -62,7 +62,7 @@ function shuffle(items) {
   return copy;
 }
 
-function GeneratorForm({ limits, materials, onGenerated, busy, setBusy }) {
+function GeneratorForm({ limits, materials, onGenerated, onError, busy, setBusy }) {
   const { language: uiLanguage } = useApp();
   const bn = uiLanguage === 'bn';
   const [topic, setTopic] = useState('');
@@ -83,6 +83,10 @@ function GeneratorForm({ limits, materials, onGenerated, busy, setBusy }) {
         language: language === 'auto' ? null : language,
       });
       onGenerated(result);
+    } catch (err) {
+      // Without this the request failed silently: the button stopped loading
+      // and the page stayed as it was, so it looked as if nothing happened.
+      onError?.(err);
     } finally {
       setBusy(false);
     }
@@ -162,7 +166,7 @@ function GenerationNotices({ meta }) {
   return (
     <>
       {meta?.warnings?.length ? (
-        <Alert tone="warning" title={bn ? 'চাওয়ার তুলনায় কম কার্ড' : 'Fewer cards than you asked for'}>
+        <Alert tone="warning" title={bn ? 'এই কার্ডগুলো সম্পর্কে' : 'About these cards'}>
           <ul className="ls-list ls-list--compact">
             {meta.warnings.map((warning, i) => (
               <li key={warning.code ?? i}>{warning.message}</li>
@@ -203,17 +207,25 @@ function StudySession({ deck, onGraded, onExit, saving }) {
   const seen = new Set(sessionResults.map((r) => r.cardId)).size;
 
   const grade = (gradeId) => {
-    setSessionResults((results) => [...results, { cardId: currentId, grade: gradeId }]);
-    setQueue((remaining) => {
-      const next = remaining.slice(1);
-      // "Again" re-queues the card unless it has already come round twice,
-      // which keeps a forgotten card from looping forever in one session.
-      const alreadyRepeated = sessionResults.filter((r) => r.cardId === currentId).length >= 1;
-      if (gradeId === 'again' && !alreadyRepeated) return [...next, currentId];
-      return next;
-    });
+    const remaining = queue.slice(1);
+    // "Again" re-queues the card unless it has already come round twice, which
+    // keeps a forgotten card from looping forever in one session. The next queue
+    // is computed here, not inside the updater, so "is the session over?" is
+    // asked of the queue that really follows this rating - the old code checked
+    // the queue before the re-queue and ended the session on a card it had just
+    // put back.
+    const alreadyRepeated = sessionResults.filter((r) => r.cardId === currentId).length >= 1;
+    const nextQueue = gradeId === 'again' && !alreadyRepeated ? [...remaining, currentId] : remaining;
+    setSessionResults([...sessionResults, { cardId: currentId, grade: gradeId }]);
+    setQueue(nextQueue);
     setRevealed(false);
-    if (queue.length <= 1) setDone(true);
+    if (nextQueue.length === 0) setDone(true);
+  };
+
+  /** Leaving mid-session still keeps the ratings already given. */
+  const endSession = () => {
+    if (sessionResults.length > 0) onGraded(sessionResults);
+    onExit();
   };
 
   useEffect(() => {
@@ -277,8 +289,8 @@ function StudySession({ deck, onGraded, onExit, saving }) {
       title={deck.title}
       subtitle={
         bn
-          ? `কার্ড ${seen + 1}/${total} · ${deck.language === 'bn' ? 'বাংলা' : 'English'}`
-          : `Card ${seen + 1} of ${total} · ${deck.language === 'bn' ? 'বাংলা' : 'English'}`
+          ? `কার্ড ${Math.min(seen + 1, total)}/${total} · ${deck.language === 'bn' ? 'বাংলা' : 'English'}`
+          : `Card ${Math.min(seen + 1, total)} of ${total} · ${deck.language === 'bn' ? 'বাংলা' : 'English'}`
       }
     >
       <div className="quiz-progress">
@@ -340,14 +352,14 @@ function StudySession({ deck, onGraded, onExit, saving }) {
       </div>
 
       <div className="quiz-submit">
-        <Button variant="ghost" icon="close" onClick={onExit}>
+        <Button variant="ghost" icon="close" onClick={endSession}>
           {bn ? 'সেশন শেষ করুন' : 'End session'}
         </Button>
         {sessionResults.length > 0 ? (
           <span className="muted-xs">
             {bn
-              ? `এখন পর্যন্ত ${sessionResults.length}টি রেটিং — ডেক শেষ হলে সংরক্ষিত হবে।`
-              : `${sessionResults.length} rating${pluralise(sessionResults.length, '', 's')} so far — they are saved when the deck ends.`}
+              ? `এখন পর্যন্ত ${sessionResults.length}টি রেটিং — সেশন শেষ করলেও সংরক্ষিত থাকবে।`
+              : `${sessionResults.length} rating${pluralise(sessionResults.length, '', 's')} so far — they are kept when you end the session.`}
           </span>
         ) : null}
       </div>
@@ -431,6 +443,10 @@ export default function FlashcardsPage() {
           materials={materials}
           busy={busy}
           setBusy={setBusy}
+          onError={(err) => {
+            setMeta(null);
+            setError(err);
+          }}
           onGenerated={(payload) => {
             setMeta({
               warnings: payload.warnings ?? [],

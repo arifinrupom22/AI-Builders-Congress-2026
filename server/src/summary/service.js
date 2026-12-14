@@ -374,7 +374,28 @@ export function createSummaryService({ store, retrieval, provider, config, logge
     // is longer than one call is split into sequential chunks instead of being
     // sampled, so a fact on the final page is never silently dropped.
     const budget = safeLength === 'detailed' ? config.retrieval.summaryChars * 1.6 : config.retrieval.summaryChars;
-    const chunks = planSummaryChunks(ordered, Math.round(budget));
+    // One document per chunk. Mixing three unrelated documents in a single
+    // call made the model summarise whichever one it found most interesting and
+    // leave the others out, while the header still claimed every document had
+    // been covered. Each document now gets its own summary section.
+    const chunks = [];
+    const byDocument = new Map();
+    for (const passage of ordered) {
+      const key = String(passage.documentName ?? 'Document');
+      if (!byDocument.has(key)) byDocument.set(key, []);
+      byDocument.get(key).push(passage);
+    }
+    for (const [documentName, documentPassages] of byDocument) {
+      const parts = planSummaryChunks(documentPassages, Math.round(budget));
+      parts.forEach((part, index) => {
+        chunks.push({
+          documentName,
+          documentPart: index + 1,
+          documentParts: parts.length,
+          passages: part,
+        });
+      });
+    }
 
     if (!overviewSource && documents.length === 1 && ordered.length > 0) {
       const candidate = ordered.find((p) => p.text.trim().length >= 40) ?? ordered[0];
@@ -395,7 +416,10 @@ export function createSummaryService({ store, retrieval, provider, config, logge
     let lastError = null;
 
     for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
-      const chunk = chunks[chunkIndex];
+      const chunk = chunks[chunkIndex].passages;
+      const documentName = chunks[chunkIndex].documentName;
+      const documentPart = chunks[chunkIndex].documentPart;
+      const documentParts = chunks[chunkIndex].documentParts;
       if (chunk.length === 0) continue;
 
       const prepared = preparePassages(chunk.map((p) => ({ ...p, score: undefined })), {
@@ -485,6 +509,9 @@ export function createSummaryService({ store, retrieval, provider, config, logge
       pages.push({
         page: chunkIndex + 1,
         total: chunks.length,
+        document: documentName,
+        documentPart,
+        documentParts,
         summary: cleanedChunk,
         citations: validated.citations,
         generationMode: chunkLive ? 'live' : 'demo',
@@ -514,8 +541,15 @@ export function createSummaryService({ store, retrieval, provider, config, logge
         ? finalPages[0]?.summary ?? ''
         : finalPages
             .map(
-              (page) =>
-                `## Section ${page.page}${page.pageRange ? ` (pages ${page.pageRange.from}\u2013${page.pageRange.to})` : ''}\n\n${page.summary}`,
+              (page) => {
+                const label = page.document
+                  ? `${page.document}${(page.documentParts ?? 1) > 1 ? ` (part ${page.documentPart} of ${page.documentParts})` : ''}`
+                  : `Section ${page.page}`;
+                const range = page.pageRange
+                  ? ` (pages ${page.pageRange.from}\u2013${page.pageRange.to})`
+                  : '';
+                return `## ${label}${range}\n\n${page.summary}`;
+              },
             )
             .join('\n\n');
     const cleaned = clampAnswer(combined);

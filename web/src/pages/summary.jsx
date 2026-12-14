@@ -384,6 +384,8 @@ export default function SummaryPage() {
                       `Summary Page ${activePage?.page ?? 1} of ${summaryPages.length}`,
                       `সারসংক্ষেপ পৃষ্ঠা ${activePage?.page ?? 1} / ${summaryPages.length}`,
                     )}
+                    {activePage?.document ? ` · ${activePage.document}` : ''}
+                    {' '}
                   </strong>
                   <span className="muted-xs">
                     {activePage?.pageRange

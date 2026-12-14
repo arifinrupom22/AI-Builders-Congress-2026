@@ -233,7 +233,10 @@ const TIME_SENSITIVE_BANGLA_RE =
  * @returns {boolean} true when the answer depends on live/current information
  */
 export function isTimeSensitive(question) {
-  const text = String(question ?? '');
+  // A clock time is not an office and not a current fact: "9 pm er class kobe"
+  // contains "pm", so it was sent to the news lookup and answered with an
+  // unrelated sports headline.
+  const text = String(question ?? '').replace(/\b\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)\b/gi, ' ');
   if (!text.trim()) return false;
   return TIME_SENSITIVE_RE.test(text) || TIME_SENSITIVE_BANGLA_RE.test(text);
 }

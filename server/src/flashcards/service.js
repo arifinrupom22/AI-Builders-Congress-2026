@@ -416,7 +416,7 @@ export function createFlashcardService({ store, retrieval, provider, config, log
             if (untraceable > 0) {
               warnings.push({
                 code: 'untraceable_cards_dropped',
-                message: `${untraceable} generated card(s) were dropped because their answer could not be found in the cited passage. Nothing unverified was kept.`,
+                message: `${untraceable} generated card${untraceable === 1 ? ' was' : 's were'} dropped because the answer could not be found in the cited passage. Nothing unverified was kept.`,
               });
             }
           } else {
@@ -442,21 +442,21 @@ export function createFlashcardService({ store, retrieval, provider, config, log
     // Fill a short AI deck from definition sentences in the same material. Cards
     // whose answer could not be verified are never replaced by an invented one,
     // only by a real quoted sentence.
+    let localAdded = 0;
     if (cards.length > 0 && cards.length < count) {
       const extra = buildLocalCards({ passages, cardCount: count + cards.length, language: lang });
       const seenAnswers = new Set(cards.map((card) => card.answer.toLowerCase()));
-      let added = 0;
       for (const candidate of extra.cards ?? []) {
         if (cards.length >= count) break;
         if (seenAnswers.has(candidate.answer.toLowerCase())) continue;
         seenAnswers.add(candidate.answer.toLowerCase());
         cards.push({ ...candidate, id: `c${cards.length + 1}`, generationMode: 'demo' });
-        added += 1;
+        localAdded += 1;
       }
-      if (added > 0) {
+      if (localAdded > 0) {
         warnings.push({
           code: 'local_cards_added',
-          message: `${added} extra card${added === 1 ? '' : 's'} were built locally from definitions in your material to reach the number you asked for.`,
+          message: `${localAdded} extra card${localAdded === 1 ? ' was' : 's were'} built locally from definitions in your material to reach the number you asked for.`,
         });
       }
     }
@@ -476,6 +476,15 @@ export function createFlashcardService({ store, retrieval, provider, config, log
           warnings.find((w) => w.code === 'partial_deck')?.message ??
           'The selected material does not contain enough complete statements to build a flashcard. Try another document.',
       };
+    }
+
+    // A deck that came back short must say so. Without this the student asked
+    // for ten cards, received four, and nothing explained the difference.
+    if (cards.length < count && !warnings.some((w) => w.code === 'partial_deck')) {
+      warnings.push({
+        code: 'fewer_cards',
+        message: `Built ${cards.length} of the ${count} cards you asked for: the sentences in your material that survived the checks could not support more without inventing facts.`,
+      });
     }
 
     const documents = [...new Set(cards.map((c) => c.source?.documentName).filter(Boolean))];
@@ -504,7 +513,9 @@ export function createFlashcardService({ store, retrieval, provider, config, log
       warnings,
       provenance:
         generationMode === 'live'
-          ? `${providerInfo.label} (${providerInfo.model}) wrote these cards from ${cards.length} verified card${cards.length === 1 ? '' : 's'}. Every answer was checked verbatim against the passage it cites.`
+          ? localAdded > 0
+            ? `${providerInfo.label} (${providerInfo.model}) wrote ${cards.length - localAdded} card${cards.length - localAdded === 1 ? '' : 's'}, and ${localAdded} more ${localAdded === 1 ? 'was' : 'were'} quoted from a definition in your own material. Every answer was checked verbatim against the passage it cites.`
+            : `${providerInfo.label} (${providerInfo.model}) wrote these cards from ${cards.length} verified card${cards.length === 1 ? '' : 's'}. Every answer was checked verbatim against the passage it cites.`
           : 'These cards were built locally from definition sentences in your own material. Every answer is a sentence from your documents. No AI model was used.',
       documents,
     };
