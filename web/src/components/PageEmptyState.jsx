@@ -64,10 +64,8 @@ export default function PageEmptyState({
           <div className="empty-hero__stage">
             <span className="empty-hero__halo" aria-hidden="true" />
             <span className="empty-hero__art">{illustration}</span>
-            {/* Two labels only: one in the empty top-left corner of the drawing,
-                one in the empty bottom-right corner. More labels start to cover
-                the artwork, which is exactly what they should not do. */}
-            {pills.slice(0, 2).map((pill, index) => (
+            {/* The labels sit in the side gutters, never on the drawing. */}
+            {pills.slice(0, 4).map((pill, index) => (
               <span key={pill} className={`empty-pill empty-pill--${index + 1}`}>
                 {pill}
               </span>

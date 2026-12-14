@@ -8931,13 +8931,14 @@ html.is-neon-cursor * {
   display: flex;
   flex-direction: column;
   align-items: center;
-  max-width: 620px;
+  width: 100%;
+  max-width: 780px;
   text-align: center;
 }
 
 .empty-hero__stage {
   position: relative;
-  width: min(520px, 100%);
+  width: min(760px, 100%);
   padding: 0;
   margin-bottom: 30px;
 }
@@ -8968,6 +8969,8 @@ html.is-neon-cursor * {
 .empty-hero__art {
   position: relative;
   display: block;
+  width: 62%;
+  margin: 0 auto;
   animation: art-float 7s ease-in-out infinite;
 }
 
@@ -9010,7 +9013,7 @@ html.is-neon-cursor * {
   font-size: 11.5px;
   font-weight: 560;
   letter-spacing: 0.005em;
-  max-width: 47%;
+  max-width: 21%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -9038,18 +9041,30 @@ html.is-neon-cursor * {
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
-/* Each drawing keeps its top-left and bottom-right corners clear, so the two
-   labels sit there: close to the picture, but never on top of it. */
+/* The drawing is narrower than its stage, so the labels have their own side
+   gutters. They can never cover the picture, whatever the drawing contains. */
 .empty-pill--1 {
-  top: 1%;
+  top: 8%;
   left: 0;
   animation-delay: -1.2s;
 }
 
 .empty-pill--2 {
-  bottom: 15%;
+  top: 30%;
   right: 0;
-  animation-delay: -4.2s;
+  animation-delay: -3.4s;
+}
+
+.empty-pill--3 {
+  bottom: 26%;
+  left: 0;
+  animation-delay: -4.6s;
+}
+
+.empty-pill--4 {
+  bottom: 4%;
+  right: 0;
+  animation-delay: -6.1s;
 }
 
 .empty-hero__title {
