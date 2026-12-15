@@ -1,8 +1,8 @@
 /**
- * Export real pilot feedback stored through POST /api/feedback.
+ * Export real user feedback stored through POST /api/feedback.
  *
- * Usage: npm run pilot:feedback            (prints markdown to stdout)
- *        npm run pilot:feedback -- --out docs/PILOT-RESULTS-DRAFT.md
+ * Usage: npm run feedback:export           (prints markdown to stdout)
+ *        npm run feedback:export -- --out docs/FEEDBACK-RESULTS-DRAFT.md
  *
  * Reads the configured store (local JSON or Supabase). It never invents rows.
  * If the store has no feedback yet, it says so and exits 0 without writing.
@@ -23,13 +23,13 @@ const store = await createDataStore({ config, logger });
 const rows = await store.listFeedback({ limit: 500 });
 
 if (rows.length === 0) {
-  console.log('No pilot feedback has been submitted yet. Nothing was written.');
+  console.log('No user feedback has been submitted yet. Nothing was written.');
   process.exit(0);
 }
 
 const field = (row, key) => (row[key] === undefined || row[key] === null || row[key] === '' ? '—' : String(row[key]));
 const lines = [
-  '# Pilot feedback export',
+  '# User feedback export',
   '',
   `Generated: ${new Date().toISOString()}`,
   `Responses: ${rows.length} (real submissions from the app store; no rows invented)`,

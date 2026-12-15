@@ -1,11 +1,11 @@
 /**
- * Pilot feedback: learner-scoped storage, validation, export and deletion.
+ * User feedback: learner-scoped storage, validation, export and deletion.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHarness } from './helpers/harness.js';
 
-test('pilot feedback is validated, learner-scoped, exported and deleted with the learner', async (t) => {
+test('user feedback is validated, learner-scoped, exported and deleted with the learner', async (t) => {
   const h = await createHarness();
   t.after(() => h.close());
 

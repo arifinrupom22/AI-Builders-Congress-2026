@@ -572,7 +572,7 @@ const TESTED_FIELDS = [
   ['mobileUsable', 'Mobile layout usable', 'মোবাইল লেআউট ব্যবহারযোগ্য', false],
 ];
 
-/** Real pilot feedback form; optional, never pre-filled with invented answers. */
+/** Real user feedback form; optional, never pre-filled with invented answers. */
 function FeedbackCard() {
   const { notify, language } = useApp();
   const bn = language === 'bn';
@@ -603,7 +603,7 @@ function FeedbackCard() {
 
   return (
     <Card
-      title={bn ? 'পাইলট ফিডব্যাক' : 'Pilot feedback'}
+      title={bn ? 'ব্যবহারকারীর ফিডব্যাক' : 'User feedback'}
       subtitle={
         bn
           ? 'আজকের ব্যবহারের অভিজ্ঞতা সত্যি লিখুন। এটি অ্যাডমিন আপনার প্রোফাইলের সঙ্গে সংরক্ষণ করবে।'

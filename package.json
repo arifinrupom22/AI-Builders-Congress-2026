@@ -24,7 +24,7 @@
     "eval:semantic": "node eval/semantic.mjs",
     "verify:production": "node scripts/verify-production.mjs",
     "verify:two-instance": "node scripts/verify-two-instance.mjs",
-    "pilot:feedback": "node scripts/export-feedback.mjs",
+    "feedback:export": "node scripts/export-feedback.mjs",
     "samples:seed": "node scripts/seed-samples.mjs"
   },
   "devDependencies": {

@@ -47,8 +47,8 @@ Planned next, in priority order:
    checks on the live project, move normal large uploads into the queue, and
    add embedding rebuild jobs.
 4. **Email delivery** for password reset and optional revision reminders.
-5. **Pilot feedback loop**: run the 5-user guide (`docs/PILOT-GUIDE-5-USERS.md`),
-   use the in-app Settings feedback form and `npm run pilot:feedback` for real
+5. **User feedback loop**: run the user feedback guide (`docs/USER-FEEDBACK-GUIDE.md`),
+   use the in-app Settings feedback form and `npm run feedback:export` for real
    responses, instrument measured live cost per active learner, and evaluate
    real (consented) study questions. Semantic model-judge and human-review
    tools are in `eval/semantic.mjs` and `docs/HUMAN-EVAL-GUIDE.md`; results are

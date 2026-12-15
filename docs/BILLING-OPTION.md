@@ -67,7 +67,7 @@ replacement for the merchant-of-record option.
    move usage and subscription state to SQL tables with constraints and atomic
    increments/row locks, then verify with concurrency tests.
 8. **Pricing decision needs pilot evidence**: collect real willingness-to-pay
-   answers from `docs/PILOT-GUIDE-5-USERS.md` and `npm run pilot:feedback`
+   answers from `docs/USER-FEEDBACK-GUIDE.md` and `npm run feedback:export`
    before setting a price. No price is claimed or committed here.
 
 ## Future environment variables (not parsed or used today)

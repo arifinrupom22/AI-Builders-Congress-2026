@@ -359,22 +359,22 @@ These were added after the V2 audit above and were not pushed.
 - **Score after shared limiter/jobs:** **87/100**. Business/Scalability +2 for
   actual shared-state limiter and background job queue implementation with
   tests. Not 93+: production migration/RLS verification, two-instance test,
-  async normal uploads, real pilot feedback from 5 users, semantic/human
-  evaluation and billing are still missing or unverified. Pilot script:
-  `docs/PILOT-GUIDE-5-USERS.md`.
+  async normal uploads, real user feedback, semantic/human
+  evaluation and billing are still missing or unverified. Feedback guide:
+  `docs/USER-FEEDBACK-GUIDE.md`.
 
 ## Post-V2 gaps pass (same day, after 87/100)
 
 This pass targeted the five named gaps. It stayed local and did not push.
 
-- **Pilot feedback capture (IMPLEMENTED, verified tests; 0 real responses yet):**
-  Settings now has a blank **Pilot feedback** form (role/device, upload,
+- **User feedback capture (IMPLEMENTED, verified tests; 0 real responses yet):**
+  Settings now has a blank **User feedback** form (role/device, upload,
   grounded answer, citation, Bangla/Banglish, refusal, quiz reload, mobile,
   time to first answer, would-use-again, top complaint). `POST /api/feedback`
   validates it, stores a `feedback` row scoped to the learner, and the row is
   included in export and removed on account deletion (`server/test/feedback.test.js`).
-  `npm run pilot:feedback` exports real responses; it currently reports
-  "No pilot feedback has been submitted yet" (0 rows). **5-user real feedback
+  `npm run feedback:export` exports real responses; it currently reports
+  "No user feedback has been submitted yet" (0 rows). **Real user feedback
   is still NOT COLLECTED** — only real users can supply it.
 - **Two-instance test (VERIFIED local integration):** added
   `supabase/migrations/0004_shared_jobs.sql` with atomic `claim_next_job`
@@ -429,7 +429,7 @@ This pass targeted the five named gaps. It stayed local and did not push.
   held back because the LLM judge marked 3 of 4 live answers partial and the
   remaining gaps are external.
 - **Why 93+ is still not claimed:** production migration/RLS verification was
-  not run (no credentials/approval); real 5-user pilot feedback has not been
+  not run (no credentials/approval); real user feedback has not been
   collected (0 rows); independent human evaluation has not been done (blank
   sheet); billing is intentionally documented only; normal large uploads still
   run synchronously; real PostgreSQL row-locking under multi-instance load is

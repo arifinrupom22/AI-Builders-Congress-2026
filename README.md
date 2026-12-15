@@ -92,6 +92,7 @@ learning environment with:
 - [Personalised learning (Phase 4)](#personalised-learning-phase-4)
 - [Accessibility, voice and offline learning (Phase 5)](#accessibility-voice-and-offline-learning-phase-5)
 - [Testing](#testing)
+- [User Feedback & Validation](#user-feedback--validation)
 - [Final audit (2026-12-15)](#final-audit-2026-12-15)
 - [Deployment](#deployment)
 - [Privacy](#privacy)
@@ -688,7 +689,7 @@ node eval/run.mjs  # offline RAG evaluation -> eval/results/latest.md
 node eval/run.mjs --live --sample 12 --delay 20000  # paced live-provider sample
 npm run verify:two-instance  # local two-process shared rate-limit/job test against fake Supabase
 npm run verify:production -- --url https://your-app.example  # read-only production probe (needs Supabase keys)
-npm run pilot:feedback  # export real in-app pilot feedback (never invents rows)
+npm run feedback:export  # export real in-app user feedback (never invents rows)
 node eval/semantic.mjs --sample 6 --delay 18000  # LLM-judge sample (not human; uses provider quota)
 node eval/human-sheet.mjs  # blank human-review CSV -> eval/results/human-review-sheet.csv
 node eval/score-human.mjs <filled.csv>  # score labels written by a person
@@ -740,6 +741,18 @@ component coverage/citation precision 100%; claim proxy verified-of-checkable 90
 14.5%). These numbers describe a small synthetic set, not learning outcomes. Full audit and
 deductions: `docs/FINAL-AUDIT-V2-2026-12-15.md` (earlier audit:
 `docs/FINAL-AUDIT-2026-12-15.md`).
+
+## User Feedback & Validation
+
+We are collecting real-world feedback from students who try LearnSphere AI through an ongoing
+Google Forms survey. The survey evaluates overall usability and user experience, AI response
+quality and accuracy, usefulness of learning features, Bangla, English and Banglish language
+support, user satisfaction, and bugs, issues and suggestions for improvement.
+
+Feedback collection is ongoing, so no participant counts, ratings or findings are reported
+here yet. Responses are shared only as a collected survey sheet in the
+[survey response sheet](https://docs.google.com/spreadsheets/d/1dK12Ued2hFkvZBs3hyezMuJIcKpV8W86ycyqVOy8jtU/edit?usp=sharing);
+respondents' personal information is not exposed.
 
 ## Final audit (2026-12-15)
 
@@ -1183,8 +1196,8 @@ In production registration is open: each person creates their own account from `
   output drops scanner chrome and lone letters (`A`, `N`, timestamps, watermarks); key terms reject
   roman numerals, single-character Bangla option labels, numbers and stopwords; the default OCR
   page cap is 20 scanned pages.
-- **Pilot feedback, two-instance check and semantic/human tooling** — Settings has a blank Pilot
-  feedback form stored per learner and exported with `npm run pilot:feedback` (0 real responses so
+- **User feedback, two-instance check and semantic/human tooling** — Settings has a blank User
+  feedback form stored per learner and exported with `npm run feedback:export` (0 real responses so
   far); `supabase/migrations/0004_shared_jobs.sql` adds an atomic `claim_next_job` RPC, and
   `npm run verify:two-instance` passes 9/9 checks across two real app processes on a local fake
   Supabase (shared limit, shared upload, one-claim job); a small LLM-judge sample judged 4 live
@@ -1196,5 +1209,5 @@ In production registration is open: each person creates their own account from `
   production build, the 51-question offline RAG evaluation (`eval/results/latest.md`), a paced
   live-provider sample, the two-instance check and live browser checks of comparison tables,
   current-office lookup, summary OCR cleanup and Material + AI comparison fallback (see
-  `docs/FINAL-AUDIT-V2-2026-12-15.md`, `docs/PILOT-GUIDE-5-USERS.md`,
+  `docs/FINAL-AUDIT-V2-2026-12-15.md`, `docs/USER-FEEDBACK-GUIDE.md`,
   `docs/HUMAN-EVAL-GUIDE.md`, `eval/results/latest.md`, `eval/results/semantic.md`).

@@ -1,7 +1,7 @@
 /**
- * Pilot feedback endpoint.
+ * User feedback endpoint.
  *
- * One small structured response per pilot user, stored against the caller's
+ * One small structured response per user, stored against the caller's
  * learner id and included in account export/deletion. The server never stores
  * file contents or question transcripts here; the student types a short
  * complaint or note only if they choose to.
@@ -38,7 +38,7 @@ export function feedbackRouter({ store }) {
     }
     const body = parseBody(feedbackBody, req.body);
     const row = await store.createFeedback({ learnerId: req.learnerId, ...body });
-    req.log.info('pilot feedback saved', { feedbackId: row.id });
+    req.log.info('user feedback saved', { feedbackId: row.id });
     res.status(201).json({
       feedback: {
         id: row.id,

@@ -389,7 +389,7 @@ export const api = {
   health: () => request('/health'),
   /** Plan, feature entitlements and this month's server-counted usage. */
   entitlements: () => request('/entitlements'),
-  /** One structured pilot feedback response; stored against the caller's profile. */
+  /** One structured user feedback response; stored against the caller's profile. */
   submitFeedback: (payload) => request('/feedback', { method: 'POST', body: payload }),
   metaOptions: () => request('/materials/meta/options'),
 

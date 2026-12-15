@@ -141,7 +141,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
   const usage = collection('usage', []);
   /** Lightweight database-backed jobs for long reprocessing/OCR work. */
   const jobs = collection('jobs', []);
-  /** Real pilot feedback submitted from Settings; exported and deleted with the learner. */
+  /** Real user feedback submitted from Settings; exported and deleted with the learner. */
   const feedback = collection('feedback', []);
   let claimRpcWarned = false;
   // One learning profile per learner: goals, subjects, exam date, study
@@ -1247,7 +1247,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
         .map((entry) => ({ ...entry }));
     },
 
-    /** Store one pilot feedback response. */
+    /** Store one user feedback response. */
     async createFeedback({ learnerId, ...fields }) {
       const row = {
         id: crypto.randomUUID(),
@@ -1261,7 +1261,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
       return { ...row };
     },
 
-    /** All pilot feedback for the owner's export script (not an API route). */
+    /** All user feedback for the owner's export script (not an API route). */
     async listFeedback({ limit = 500 } = {}) {
       const all = await feedback.read();
       return all
