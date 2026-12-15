@@ -61,9 +61,15 @@
   server-side ledger so deleting a conversation cannot reset the quota; a curated calibration
   report shows the lexical claim proxy's known limits (8/10 agreement, negation/subject-swap
   false positives, never semantic entailment).
-- **Verification (2026-12-15, V2)** — 681 server tests, 72 web tests, 15 evaluation tests,
-  production build, a 51-question offline RAG evaluation and a 12-question paced live-provider
-  evaluation sample (see `docs/FINAL-AUDIT-V2-2026-12-15.md` and `eval/results/latest.md`).
+- **Shared state and async jobs (2026-12-15)** — with Supabase configured, rate-limit windows
+  use an atomic PostgreSQL RPC (`supabase/migrations/0002_shared_rate_limit.sql`) with in-memory
+  fallback; long OCR/re-index reprocessing can be queued via `POST /api/materials/:id/reprocess`
+  with `{ "async": true }` and checked through `/api/jobs` (database-backed, learner-scoped,
+  retries with max attempts).
+- **Verification (2026-12-15)** — 687 server tests, 72 web tests, 15 evaluation tests, production
+  build, a 51-question offline RAG evaluation and a 12-question paced live-provider evaluation
+  sample (see `docs/FINAL-AUDIT-V2-2026-12-15.md`, `docs/PILOT-GUIDE-5-USERS.md` and
+  `eval/results/latest.md`).
 
 > **Large files:** the upload ceiling is 50 MB, enforced by the server. 1 GB is not supported yet:
 > the 512 MB Render instance holds the upload in memory. Details are in
@@ -171,12 +177,18 @@ Our initial approach prioritizes a cost-conscious architecture using
 PostgreSQL-based persistence when Supabase is configured, private file storage,
 and modular AI provider integration with fallback.
 
-As adoption grows, our planned improvements include:
+Implemented for shared-state deployments:
 
-- Shared-state infrastructure for multi-instance deployments, including a
-  shared rate-limit store. The monthly usage ledger is already implemented
-  server-side and is exported/deleted with the learner's account.
-- Background processing for large document uploads, OCR and re-indexing.
+- Shared PostgreSQL fixed-window rate limiting through an atomic RPC, with
+  safe in-memory fallback when the migration is missing.
+- Monthly usage ledger, exported and deleted with the learner's account.
+- Database-backed background job queue for async reprocessing/OCR, with
+  learner ownership checks, attempt limits and `/api/jobs` status routes.
+
+Planned improvements:
+
+- Moving normal large uploads themselves to the async queue, not only
+  reprocessing.
 - Improved caching and retrieval efficiency.
 - Usage monitoring and AI cost optimization based on measured token and request
   data.
@@ -807,7 +819,7 @@ this in a normal window.
 ## Testing
 
 ```bash
-npm test           # 753 tests (681 server + 72 web)
+npm test           # 759 tests (687 server + 72 web)
 npm run test --workspace server  # server suite only, including real OCR
 npm run test:eval  # 15 evaluation assertions over 51 labelled questions
 npm run eval:calibration  # curated lexical claim-proxy calibration -> eval/results/grounding-calibration.md
@@ -1079,7 +1091,12 @@ Stated plainly so nobody plans around a feature that is not there:
   Bangla-English/Banglish may need a retry and transcript edit. LearnSphere sends the transcript
   with the question, not microphone audio, but the browser's speech service may process audio
   under its own policy.
-- **No asynchronous AI job queue.** Requests are synchronous, bounded by the provider timeout.
+- **Async queue covers reprocessing, not every upload yet.** Long OCR/re-index
+  reprocessing can be queued with `{ "async": true }` and polled at `/api/jobs`;
+  normal uploads and AI generation still run synchronously, bounded by
+  timeouts. The shared PostgreSQL rate limiter needs
+  `supabase/migrations/0002_shared_rate_limit.sql` applied; without it the
+  server logs one warning and falls back to in-memory limits.
 - **No billing or paid plans yet.** Plan entitlements are defined and enforced server-side
   (`/api/entitlements`, monthly AI question quota, plan document limit), but payment,
   subscription management and fake upgrade states do not exist. The default Free plan keeps

@@ -139,6 +139,8 @@ export async function createStore({ dataDir, logger, adapters = null }) {
    * with the rest of the learner's data.
    */
   const usage = collection('usage', []);
+  /** Lightweight database-backed jobs for long reprocessing/OCR work. */
+  const jobs = collection('jobs', []);
   // One learning profile per learner: goals, subjects, exam date, study
   // preferences and topics the learner marked for revision. It never stores
   // derived progress; that is always read from attempts and ratings.
@@ -773,7 +775,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
      * row id. Password hashes are removed before a record ever leaves here.
      */
     async collectLearnerData(learnerId) {
-      const [mats, sess, quizRows, attemptRows, deckRows, reviewRows, visualRows, pathRows, planRows, profileRows, figureRows, usageRows] =
+      const [mats, sess, quizRows, attemptRows, deckRows, reviewRows, visualRows, pathRows, planRows, profileRows, figureRows, usageRows, jobRows] =
         await Promise.all([
           materials.read(),
           sessions.read(),
@@ -787,6 +789,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
           profiles.read(),
           figures.read(),
           usage.read(),
+          jobs.read(),
         ]);
       const mine = (rows) => rows.filter((row) => row.learnerId === learnerId);
       const ownedMaterials = mine(mats);
@@ -809,6 +812,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
         learningPaths: mine(pathRows),
         studyPlans: mine(planRows),
         usage: mine(usageRows),
+        jobs: mine(jobRows),
         savedSummaries: mine(await summaries.read()),
         learningProfile: mine(profileRows)[0] ?? null,
       };
@@ -848,6 +852,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
       await purge(summaries, 'savedSummaries');
       await purge(profiles, 'profiles');
       await purge(usage, 'usage');
+      await purge(jobs, 'jobs');
       return removed;
     },
 
@@ -1196,6 +1201,111 @@ export async function createStore({ dataDir, logger, adapters = null }) {
         }
       }
       return count;
+    },
+
+    async createJob({ learnerId, type, payload = {}, maxAttempts = 2 }) {
+      const stamp = nowIso();
+      const job = {
+        id: crypto.randomUUID(),
+        learnerId,
+        type,
+        payload,
+        status: 'queued',
+        attempts: 0,
+        maxAttempts: Math.max(1, Math.floor(maxAttempts) || 1),
+        result: null,
+        error: null,
+        createdAt: stamp,
+        updatedAt: stamp,
+        startedAt: null,
+        finishedAt: null,
+      };
+      await jobs.update((list) => {
+        list.push(job);
+      });
+      return { ...job };
+    },
+
+    async getJob(id, learnerId) {
+      const all = await jobs.read();
+      const job = all.find((entry) => entry.id === id && entry.learnerId === learnerId);
+      return job ? { ...job } : null;
+    },
+
+    async listJobs(learnerId, { limit = 20 } = {}) {
+      const all = await jobs.read();
+      return all
+        .filter((entry) => entry.learnerId === learnerId)
+        .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+        .slice(0, limit)
+        .map((entry) => ({ ...entry }));
+    },
+
+    /**
+     * Atomically move one queued job to running. A running job whose worker has
+     * been silent longer than `staleMs` is returned to the queue first, so a
+     * crashed instance does not strand work forever.
+     */
+    async claimNextJob(workerId, { staleMs = 10 * 60 * 1000 } = {}) {
+      let claimed = null;
+      await jobs.update((list) => {
+        const now = Date.now();
+        for (const job of list) {
+          if (job.status !== 'running') continue;
+          const last = Date.parse(job.updatedAt || job.startedAt || job.createdAt || 0);
+          if (Number.isFinite(last) && now - last >= staleMs) {
+            job.status = 'queued';
+            job.error = 'worker_timeout';
+            job.updatedAt = nowIso();
+          }
+        }
+        const next = list
+          .filter((job) => job.status === 'queued')
+          .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1))[0];
+        if (next) {
+          next.status = 'running';
+          next.attempts = (Number(next.attempts) || 0) + 1;
+          next.workerId = workerId;
+          next.startedAt = nowIso();
+          next.updatedAt = nowIso();
+          claimed = { ...next };
+        }
+      });
+      return claimed;
+    },
+
+    async finishJob(id, { status = 'done', result = null, error = null } = {}) {
+      let updated = null;
+      await jobs.update((list) => {
+        const job = list.find((entry) => entry.id === id);
+        if (!job) return;
+        job.status = status;
+        job.result = result;
+        job.error = error;
+        job.updatedAt = nowIso();
+        if (status === 'done' || status === 'failed') job.finishedAt = nowIso();
+        updated = { ...job };
+      });
+      return updated;
+    },
+
+    /** Mark a failed attempt; retry until maxAttempts, then fail permanently. */
+    async failJob(id, { error = 'job failed' } = {}) {
+      let updated = null;
+      await jobs.update((list) => {
+        const job = list.find((entry) => entry.id === id);
+        if (!job) return;
+        job.error = String(error).slice(0, 500);
+        job.updatedAt = nowIso();
+        if ((Number(job.attempts) || 0) < (Number(job.maxAttempts) || 1)) {
+          job.status = 'queued';
+        } else {
+          job.status = 'failed';
+          job.finishedAt = nowIso();
+        }
+        updated = { ...job };
+      });
+      return updated;
     },
 
     async getMonthlyUsage(learnerId, monthKey) {

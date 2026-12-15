@@ -88,6 +88,18 @@ deploy until these pass and the owner approves.
    effective cap (`config.upload.maxBytes` / `uploadLimitedByStorage`). Change
    the bucket limit only with owner approval.
 
+## 4b. Supabase migration for shared state
+
+Apply `supabase/migrations/0002_shared_rate_limit.sql` before running more than
+one instance. It adds `rate_limit_windows` and the atomic
+`consume_rate_limit` RPC, restricted to `service_role` with RLS enabled. After
+deploy, confirm logs do **not** say "Shared rate limiter unavailable".
+
+Background jobs use the existing `records` collection (`collection = 'jobs'`),
+so no new table is needed. Smoke-test async reprocessing with
+`POST /api/materials/:id/reprocess` body `{"async": true}` and poll
+`GET /api/jobs/:id` until `done`.
+
 ## 5. Supabase security checks (read-only, production)
 
 Run `supabase/checks/production_readonly_checks.sql` in the Supabase SQL editor

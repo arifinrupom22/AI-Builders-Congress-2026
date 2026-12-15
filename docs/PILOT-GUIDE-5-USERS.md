@@ -1,0 +1,64 @@
+# 5-User Pilot Guide (real usage day)
+
+Use this guide when 5 real users try LearnSphere AI. Do not invent results or
+write testimonials for them. Record only what actually happens.
+
+## Before users arrive
+
+1. Deploy the current local build with owner approval (do not push from the
+   audit session). Confirm `/api/health` returns 200 and shows `environment`.
+2. Apply `supabase/migrations/0001_init.sql` and
+   `supabase/migrations/0002_shared_rate_limit.sql` on the deployed Supabase
+   project. Confirm the shared limiter does not log its fallback warning.
+3. Set production env vars in Render. Keep `AUTH_MODE=required`. Set AI
+   provider keys if live answers should be tested; otherwise the app states it
+   is in local/demo mode.
+4. Create 5 test accounts (or let users sign up). Do **not** reuse the owner's
+   account for multiple people.
+5. Keep the app open on a laptop and a 390 px phone-width view; check both.
+
+## 15-minute user script
+
+Give each user the same short tasks and ask them to think aloud:
+
+1. Sign up / sign in and open Settings. Confirm the plan card shows Free and
+   monthly usage.
+2. Upload one of their own PDFs or notes (or a sample file). Wait for indexing.
+3. Ask a question about their own material. Check the answer and open a
+   citation. Ask a Bangla/Banglish follow-up and one multi-part question.
+4. Ask a question the material clearly does not answer. Expect an honest
+   refusal or general answer without fake citations.
+5. Generate a quiz, answer one question, refresh the page and check it is still
+   there.
+6. On mobile width, open the navigation drawer, close it with Escape, open AI
+   Teacher, check the composer is reachable and the conversation scrolls.
+
+## What to collect (structured, no secrets)
+
+For each of the 5 users record:
+
+| Field | How |
+|---|---|
+| Role / course | e.g. CSE 2nd year |
+| Device / browser | laptop / phone, Chrome/Safari |
+| Upload succeeded? | yes/no + file type and page count |
+| Grounded answer correct? | yes / partly / no, with the question (no private files in shared notes) |
+| Citation opened the right page? | yes / no |
+| Bangla or Banglish worked? | yes / partly / no |
+| Refusal was honest? | yes / no |
+| Quiz / reload persisted? | yes / no |
+| Mobile layout usable? | yes / no + one issue |
+| Time to first useful answer | seconds |
+| Would use again / pay? | yes / maybe / no; amount only if they say it freely |
+| Top complaint | one sentence in their words |
+
+Also check server logs for 5xx errors, `plan_quota_exceeded` (expected only at
+limit), and shared-limiter fallback warnings.
+
+## After the pilot
+
+Add a short `docs/PILOT-RESULTS-<date>.md` with the real counts and quotes,
+including failures. Do not average away a broken flow. Fix the highest-impact
+failure and rerun the affected tests before quoting a higher judge score.
+Real pilot evidence can support Business Potential marks; it does not replace
+production security checks, billing or semantic evaluation.

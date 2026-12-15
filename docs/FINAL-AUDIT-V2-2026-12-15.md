@@ -345,10 +345,23 @@ These were added after the V2 audit above and were not pushed.
   82/100). Product +1 for the repaired major chat layout and verified mobile/
   desktop checks; Business +1 for the tamper-resistant usage ledger;
   Responsible AI/Security/Evidence unchanged at 17 because production stays
-  unverified and the calibration exposed lexical-proxy false positives. Target
-  95 is still not reached; billing, real pilot evidence, production security
-  verification, semantic/human evaluation and shared-state scalability remain
-  the largest gaps.
+  unverified and the calibration exposed lexical-proxy false positives.
+- **Shared rate limiter and async jobs (VERIFIED local tests, production
+  migration not applied):** `supabase/migrations/0002_shared_rate_limit.sql`
+  adds an atomic PostgreSQL RPC with service-role-only grants and RLS; the
+  middleware uses it when Supabase is configured and falls back to memory with
+  one warning if it is missing (tests in
+  `server/test/shared-rate-limit.test.js`). `server/src/jobs/queue.js` and
+  `/api/jobs` add database-backed async reprocess jobs with ownership checks,
+  retries, unknown-type failure and stale-job recovery (tests in
+  `server/test/jobs.test.js`). Integration test count: server 687, web 72,
+  eval 15.
+- **Score after shared limiter/jobs:** **87/100**. Business/Scalability +2 for
+  actual shared-state limiter and background job queue implementation with
+  tests. Not 93+: production migration/RLS verification, two-instance test,
+  async normal uploads, real pilot feedback from 5 users, semantic/human
+  evaluation and billing are still missing or unverified. Pilot script:
+  `docs/PILOT-GUIDE-5-USERS.md`.
 
 ## R. Exact manual actions requiring owner approval
 

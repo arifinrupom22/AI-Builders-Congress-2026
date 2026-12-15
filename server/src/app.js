@@ -11,6 +11,10 @@ import express from 'express';
 
 import { errorHandler, notFoundHandler } from './errors.js';
 import { requestContext, rateLimit } from './middleware/context.js';
+import { createSupabaseRateLimitStore } from './middleware/sharedRateLimit.js';
+import { createJobQueue } from './jobs/queue.js';
+import { reprocessStoredMaterial } from './documents/ingest.js';
+import { jobsRouter } from './routes/jobs.js';
 import { corsGuard, securityHeaders, buildAllowedOrigins } from './middleware/security.js';
 import { createUploadMiddleware } from './middleware/uploads.js';
 import { attachSession, csrfGuard, requireAuthentication, requirePasswordChange } from './middleware/auth.js';
@@ -112,23 +116,34 @@ export function createApp({
   // A first-login bootstrap password may only be used to replace itself.
   app.use('/api', requirePasswordChange());
 
+  // With Supabase configured the windows live in PostgreSQL, so every instance
+  // shares one count. If the RPC is missing the limiter falls back to memory.
+  const sharedLimiter =
+    config.supabase?.configured && config.rateLimitStore !== 'memory'
+      ? createSupabaseRateLimitStore({
+          url: config.supabase.url,
+          serviceRoleKey: config.supabase.serviceRoleKey,
+          logger,
+        })
+      : null;
   // Two dimensions: a per-IP ceiling that a changed header cannot reset, and a
   // fair per-profile/account counter on top of it.
-  const generalLimit = rateLimit({ windowMs: 60_000, max: config.limits.rateLimitPerMinute, scope: 'learner' });
+  const generalLimit = rateLimit({ windowMs: 60_000, max: config.limits.rateLimitPerMinute, scope: 'learner', shared: sharedLimiter });
   const generalIpLimit = rateLimit({
     windowMs: 60_000,
     max: config.limits.rateLimitPerMinute * 4,
     scope: 'ip',
     name: 'ip',
+    shared: sharedLimiter,
   });
   const expensiveMax = Math.max(5, Math.floor(config.limits.rateLimitPerMinute / 4));
-  const expensiveLimit = rateLimit({ windowMs: 60_000, max: expensiveMax, scope: 'learner' });
-  const expensiveIpLimit = rateLimit({ windowMs: 60_000, max: expensiveMax * 4, scope: 'ip', name: 'ip' });
+  const expensiveLimit = rateLimit({ windowMs: 60_000, max: expensiveMax, scope: 'learner', shared: sharedLimiter });
+  const expensiveIpLimit = rateLimit({ windowMs: 60_000, max: expensiveMax * 4, scope: 'ip', name: 'ip', shared: sharedLimiter });
   // Uploads are the most expensive request in the app (multipart + extraction)
   // and were previously covered only by the coarse API ceiling.
   const uploadMax = Math.max(4, Math.floor(config.limits.rateLimitPerMinute / 6));
-  const uploadLimit = rateLimit({ windowMs: 60_000, max: uploadMax, scope: 'learner', name: 'upload' });
-  const uploadIpLimit = rateLimit({ windowMs: 60_000, max: uploadMax * 4, scope: 'ip', name: 'upload-ip' });
+  const uploadLimit = rateLimit({ windowMs: 60_000, max: uploadMax, scope: 'learner', name: 'upload', shared: sharedLimiter });
+  const uploadIpLimit = rateLimit({ windowMs: 60_000, max: uploadMax * 4, scope: 'ip', name: 'upload-ip', shared: sharedLimiter });
 
   const uploadMiddleware = createUploadMiddleware(config);
 
@@ -145,7 +160,37 @@ export function createApp({
   app.use('/api/visuals', visualsRouter({ store, visualsService }));
   app.use('/api/learning-path/generate', expensiveIpLimit, expensiveLimit);
   app.use('/api/learning-path', learningPathRouter({ store, learningPathService }));
-  app.use('/api/materials', materialsRouter({ store, retrieval, config, logger, uploadMiddleware, embedder, ocr, vision }));
+  const jobQueue = createJobQueue({
+    store,
+    logger,
+    handlers: {
+      reprocess_material: async (job) => {
+        const result = await reprocessStoredMaterial({
+          store,
+          retrieval,
+          config,
+          logger,
+          learnerId: job.learnerId,
+          materialId: job.payload?.materialId,
+          embedder,
+          ocr,
+          vision,
+        });
+        return {
+          ok: result.ok,
+          passageCount: result.material?.passageCount ?? 0,
+          pageCount: result.material?.pageCount ?? 0,
+          error: result.ok ? null : (result.error?.message ?? 'No reliable text could be indexed.'),
+        };
+      },
+    },
+  });
+  // Poll for queued work in every non-test process; tests call `kick()` through
+  // the API enqueue path so they do not leave timers behind.
+  if (config.env !== 'test') jobQueue.start();
+  app.locals.jobQueue = jobQueue;
+  app.use('/api/jobs', jobsRouter({ store }));
+  app.use('/api/materials', materialsRouter({ store, retrieval, config, logger, uploadMiddleware, embedder, ocr, vision, jobQueue }));
   app.use('/api/progress', progressRouter({ progressService }));
   app.use('/api/dna', dnaRouter({ dnaService }));
   app.use('/api/coach', coachRouter({ coachService }));

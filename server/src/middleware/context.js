@@ -45,11 +45,14 @@ export function requestContext(logger) {
 }
 
 /**
- * Fixed-window in-memory rate limiter.
- * Single-process only by design; documented as such. A multi-instance
- * deployment must move this to shared storage.
+ * Fixed-window rate limiter.
+ *
+ * Uses the shared PostgreSQL limiter (`shared.consume`) when one is supplied,
+ * so every instance sees the same count. If the shared store is absent or
+ * fails, the request falls back to the bounded in-memory window for this
+ * process. `shared` must return `{ count, resetAt }` or null.
  */
-export function rateLimit({ windowMs = 60_000, max = 120, scope = 'learner', name = 'api' } = {}) {
+export function rateLimit({ windowMs = 60_000, max = 120, scope = 'learner', name = 'api', shared = null } = {}) {
   const hits = new Map();
   // A client can invent unlimited learner ids, so the map is bounded. Oldest
   // entries are dropped first; dropping a counter can only be more permissive,
@@ -68,32 +71,12 @@ export function rateLimit({ windowMs = 60_000, max = 120, scope = 'learner', nam
     return `learner:${req.learnerId}`;
   }
 
-  return (req, res, next) => {
-    const key = keyFor(req);
-    const now = Date.now();
-    const entry = hits.get(key);
-
-    if (!entry || now - entry.start >= windowMs) {
-      if (hits.size >= MAX_KEYS) {
-        let drop = Math.ceil(MAX_KEYS / 10);
-        for (const k of hits.keys()) {
-          hits.delete(k);
-          if (--drop <= 0) break;
-        }
-      }
-      hits.set(key, { start: now, count: 1 });
-      res.setHeader(`X-RateLimit-${name}-Limit`, String(max));
-      res.setHeader(`X-RateLimit-${name}-Remaining`, String(max - 1));
-      return next();
-    }
-
-    entry.count += 1;
-    const remaining = Math.max(0, max - entry.count);
+  function respond(res, next, key, count, resetAt) {
+    const remaining = Math.max(0, max - count);
     res.setHeader(`X-RateLimit-${name}-Limit`, String(max));
     res.setHeader(`X-RateLimit-${name}-Remaining`, String(remaining));
-
-    if (entry.count > max) {
-      const retryAfter = Math.ceil((entry.start + windowMs - now) / 1000);
+    if (count > max) {
+      const retryAfter = Math.max(1, Math.ceil((resetAt - Date.now()) / 1000));
       res.setHeader('Retry-After', String(retryAfter));
       return next(
         new AppError(`Too many requests. Try again in ${retryAfter} second(s).`, {
@@ -105,6 +88,37 @@ export function rateLimit({ windowMs = 60_000, max = 120, scope = 'learner', nam
       );
     }
     return next();
+  }
+
+  function memoryConsume(res, next, key) {
+    const now = Date.now();
+    const entry = hits.get(key);
+    if (!entry || now - entry.start >= windowMs) {
+      if (hits.size >= MAX_KEYS) {
+        let drop = Math.ceil(MAX_KEYS / 10);
+        for (const k of hits.keys()) {
+          hits.delete(k);
+          if (--drop <= 0) break;
+        }
+      }
+      hits.set(key, { start: now, count: 1 });
+      return respond(res, next, key, 1, now + windowMs);
+    }
+    entry.count += 1;
+    return respond(res, next, key, entry.count, entry.start + windowMs);
+  }
+
+  return (req, res, next) => {
+    const key = keyFor(req);
+    if (!shared || typeof shared.consume !== 'function') return memoryConsume(res, next, key);
+    Promise.resolve(shared.consume(key, windowMs, max))
+      .then((entry) => {
+        if (!entry || !Number.isFinite(Number(entry.count))) return memoryConsume(res, next, key);
+        const count = Number(entry.count);
+        const resetAt = Number.isFinite(Number(entry.resetAt)) ? Number(entry.resetAt) : Date.now() + windowMs;
+        return respond(res, next, key, count, resetAt);
+      })
+      .catch(() => memoryConsume(res, next, key));
   };
 }
 

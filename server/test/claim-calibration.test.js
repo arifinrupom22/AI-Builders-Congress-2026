@@ -14,7 +14,7 @@ test('lexical claim proxy calibration reports its known behaviour and limits', (
   const result = runClaimCalibration();
   assert.equal(result.total, 10);
   assert.ok(result.agreementRate >= 0.8, `agreement fell to ${result.agreementRate}`);
-  assert.ok(result.verifiedRecall >= 1, 'every curated supported claim should be recognised by lexical overlap');
+  assert.equal(result.verifiedRecall, 1, 'every curated supported claim should be recognised by lexical overlap');
 
   const byId = Object.fromEntries(result.rows.map((row) => [row.id, row]));
   assert.equal(byId.c05.lexicalPrediction, 'unsupported', 'a changed number must never be marked verified');

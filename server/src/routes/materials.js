@@ -92,7 +92,7 @@ function parseMaterialIds(raw) {
   return ids.map((id) => assertSafeId(id, 'material id'));
 }
 
-export function materialsRouter({ store, retrieval, config, logger, uploadMiddleware, embedder = null, ocr = null, vision = null }) {
+export function materialsRouter({ store, retrieval, config, logger, uploadMiddleware, embedder = null, ocr = null, vision = null, jobQueue = null }) {
   const router = express.Router();
 
   router.post('/', uploadMiddleware, async (req, res) => {
@@ -361,6 +361,30 @@ export function materialsRouter({ store, retrieval, config, logger, uploadMiddle
   /** Re-read a stored file with the current text and OCR pipeline. */
   router.post('/:id/reprocess', async (req, res) => {
     const id = assertSafeId(idParam.parse(req.params.id), 'material id');
+    // Long OCR/re-index work can be queued with `{ async: true }`. The default
+    // stays synchronous so existing clients keep the same response shape.
+    if (req.body?.async === true) {
+      if (!jobQueue) throw AppError.badRequest('Background jobs are not available on this server.');
+      const material = await store.getMaterial(id, req.learnerId);
+      if (!material) throw AppError.notFound('That material is not in your library.');
+      if (!material.ext) {
+        throw new AppError('The original file is not available for re-reading.', {
+          status: 404,
+          code: 'file_unavailable',
+          expose: true,
+        });
+      }
+      const job = await jobQueue.enqueue({
+        learnerId: req.learnerId,
+        type: 'reprocess_material',
+        payload: { materialId: id },
+      });
+      return res.status(202).json({
+        job,
+        material,
+        provenance: 'Reprocessing was queued. Check GET /api/jobs/:id for its status.',
+      });
+    }
     const result = await reprocessStoredMaterial({
       store,
       retrieval,

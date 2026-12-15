@@ -38,13 +38,14 @@ Planned next, in priority order:
    RLS on the live project.
 2. **Deploy current build** with explicit owner approval and complete
    `docs/DEPLOYMENT-CHECKLIST.md`.
-3. **Shared-state rate limiting** when more than one instance is used (move
-   in-memory limiter counters to PostgreSQL).
-4. **Background ingestion jobs** for OCR, large PDFs and embedding rebuilds;
-   report progress and retries; keep small uploads synchronous.
-5. **Email delivery** for password reset and optional revision reminders.
-6. **Pilot feedback loop**: instrument anonymised usage counts, measured live
-   cost per active learner, and evaluation of real (consented) study questions.
+3. **Shared-state rate limiting and background jobs** are implemented for
+   Supabase deployments (atomic rate-limit RPC + async reprocess job queue).
+   Still planned: apply migration `0002` in production, verify on two instances,
+   move normal large uploads into the queue, and add embedding rebuild jobs.
+4. **Email delivery** for password reset and optional revision reminders.
+5. **Pilot feedback loop**: run the 5-user guide (`docs/PILOT-GUIDE-5-USERS.md`),
+   instrument measured live cost per active learner, and evaluate real
+   (consented) study questions.
 
 ## Stage 3 — Scalable commercial platform
 

@@ -10,14 +10,23 @@ section 4 are proposed operational triggers, not measured current values.
   PostgreSQL + private Storage when configured.
 - Retrieval: BM25 runs in-process over stored passages; optional semantic
   retrieval via a provider embedding helper.
-- Rate limiting: in-memory `Map` windows (`server/src/middleware/context.js`).
-  This is per-instance and resets on restart; it is adequate for one instance
-  but breaks across multiple instances.
+- Rate limiting: shared PostgreSQL fixed-window RPC when Supabase is configured
+  (`supabase/migrations/0002_shared_rate_limit.sql`, called from
+  `server/src/middleware/sharedRateLimit.js`), with the in-memory `Map` fallback
+  in `server/src/middleware/context.js`. Missing/failed RPC logs one warning and
+  falls back per instance, so apply the migration before running multiple
+  instances.
 - Document processing: parsing, OCR where enabled, and embedding calls happen
   synchronously inside the upload request. Small text uploads are fast; large
   scanned PDFs can occupy a request for a long time.
 - Provider handling: timeout, cooldown and fallback chain in provider/teacher
   code; provider state is in memory.
+- Background jobs: database-backed `jobs` collection + in-process worker
+  (`server/src/jobs/queue.js`) handles async `reprocess_material` jobs
+  (`POST /api/materials/:id/reprocess` with `{async:true}`), with attempts,
+  retries, stale-job recovery and learner-scoped `/api/jobs` routes. Uploads and
+  AI generation still run synchronously; moving large uploads into the queue is
+  the next planned step.
 - Entitlements: server-side monthly quota stored in a `usage` ledger row per
   learner per UTC month (older sessions seed a missing month); default Free
   limits match current global limits. The ledger row is generic JSON, so the
