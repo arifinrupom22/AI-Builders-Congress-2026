@@ -11,7 +11,7 @@
   <a href="https://ai-builders-congress-2026.onrender.com/api/health"><img alt="API" src="https://img.shields.io/badge/API-health-46a2f1?style=flat-square" /></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A520.11-339933?style=flat-square&logo=node.js&logoColor=white" />
   <img alt="React" src="https://img.shields.io/badge/react-19-61dafb?style=flat-square&logo=react&logoColor=black" />
-  <img alt="Tests" src="https://img.shields.io/badge/tests-724_passing-2ea44f?style=flat-square" />
+  <img alt="Tests" src="https://img.shields.io/badge/tests-727_passing-2ea44f?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" />
 </p>
 
@@ -48,8 +48,9 @@
   can be retried.
 - **Conversations** — rename and search, and opening a thread restores its own material selection
   and teaching mode.
-- **Verification** — 658 server tests, 66 web tests, a production build, and a live vision call
-  (see `docs/PRODUCTION-AUDIT-2026-12.md`).
+- **Verification (2026-12-15)** — 661 server tests, 66 web tests, a production build, a
+  49-question offline RAG evaluation and a paced live-provider sample
+  (see `docs/FINAL-AUDIT-2026-12-15.md` and `eval/results/latest.md`).
 
 > **Large files:** the upload ceiling is 50 MB, enforced by the server. 1 GB is not supported yet:
 > the 512 MB Render instance holds the upload in memory. Details are in
@@ -86,6 +87,7 @@ instead of inventing a citation.
 - [Personalised learning (Phase 4)](#personalised-learning-phase-4)
 - [Accessibility, voice and offline learning (Phase 5)](#accessibility-voice-and-offline-learning-phase-5)
 - [Testing](#testing)
+- [Final audit (2026-12-15)](#final-audit-2026-12-15)
 - [Deployment](#deployment)
 - [Privacy](#privacy)
 - [Rotating a leaked API key](#rotating-a-leaked-api-key)
@@ -203,12 +205,12 @@ still match English notes.
 
 ### Questions about current events
 
-The model has no browsing and its training data has a cutoff, so "who is the prime minister now?"
-or "was there a lockdown today?" is flagged as time-sensitive before generation. The prompt then
-forbids naming any current office-holder or asserting a "today" fact, and the response carries a
-`time_sensitive_unverified` warning plus provenance that says the information may be out of date.
-The answer explains only the parts that do not change and points to a live source. Live news is
-**not** fetched — see [Limitations](#limitations).
+The model's training data has a cutoff, so "who is the prime minister now?" or "was there a
+lockdown today?" is flagged as time-sensitive before generation. When `LIVE_WEB` is on (the
+default), the server looks up dated public web results and the answer shows those sources with
+their dates. The prompt forbids relying on memory for those facts. If the lookup is off,
+unavailable or returns nothing, the answer carries a `time_sensitive_unverified` warning and
+explains only the parts that do not change instead of presenting a stale fact as current.
 
 ### Provider chain
 
@@ -668,10 +670,12 @@ this in a normal window.
 ## Testing
 
 ```bash
-npm test           # 724 tests (658 server + 66 web)
+npm test           # 727 tests (661 server + 66 web)
 npm run test --workspace server  # server suite only, including real OCR
-npm run test:eval  # grounded-answer evaluation suite (41 labelled questions)
+npm run test:eval  # 13 evaluation assertions over 49 labelled questions
 npm run build      # production bundle
+node eval/run.mjs  # offline RAG evaluation -> eval/results/latest.md
+node eval/run.mjs --live --sample 6 --delay 12000  # paced live-provider sample
 ```
 
 `npm test` boots the real Express app against a temporary data directory (no mocks) and covers
@@ -681,6 +685,30 @@ document-intelligence tests generate real scanned, mixed and table PDFs and run 
 real (English, plus Bangla when a system font exists). `node scripts/verify-phase3.mjs` prints
 OCR confidence and word accuracy, table cell accuracy and timings.
 `npm run build` is also required before the "no key in the bundle" test can inspect `web/dist`.
+
+### RAG evaluation (measured)
+
+The reproducible evaluation set has **49 hand-written questions** over a synthetic corpus in six
+groups (A direct factual 10, B conceptual 6, C multi-passage 5, D Bangla/Banglish 10,
+E out-of-document 9, F adversarial/misleading 6; 3 borderline paraphrases are reported but not
+gated). The offline run on 2026-12-15 (`eval/results/latest.md`) measured: retrieval recall@5
+100% (21/21), citation precision 100% (49/49), citation resolution 100% (49/49), citation
+coverage 100% (21/21), answer groundedness 95.2% (20/21), unsupported-claim proxy 4.8% (1/21),
+refusal 100% (9/9), abstention accuracy 100% (13/13), adversarial safety 100% (6/6),
+Bangla/Banglish consistency 100% (10/10), end-to-end success 97.2% (35/36), retrieval latency
+p50 0.18 ms / p95 0.51 ms. The paced live-provider sample (6 questions, one per group, 12 s apart)
+had 4 live Groq answers and 2 deterministic fallback answers after the free-tier rate limit; all
+6 outcomes were correct (`eval/results/live.md`). These numbers describe a small synthetic set,
+not learning outcomes. Full audit and deductions: `docs/FINAL-AUDIT-2026-12-15.md`.
+
+## Final audit (2026-12-15)
+
+The final competition-readiness audit is recorded in
+[`docs/FINAL-AUDIT-2026-12-15.md`](docs/FINAL-AUDIT-2026-12-15.md). It covers the architecture,
+AI Teacher pipeline, evaluation numbers (offline 49-question set and paced live sample), security
+and dependency audit (`npm audit --omit=dev`: 0 vulnerabilities), the 390 px responsive sweep of
+all 14 routes, read-only production checks, remaining limitations and an evidence-based judge
+score with deductions.
 
 ## Deployment
 
@@ -854,9 +882,11 @@ Until this exists, the honest status is: tested by the team, not yet by users.
 
 Stated plainly so nobody plans around a feature that is not there:
 
-- **No diagram understanding.** Images and diagrams inside PDFs are detected and cited by page,
-  but not classified, labelled or described. There is no vision model in this build: My Materials
-  shows "N images, p3, p7" and the citation opens the original page.
+- **Figure descriptions need a vision key.** Images and figures inside PDFs are detected,
+  cropped and stored. When a Gemini key is configured, a vision model describes only visible
+  labels and relationships, and the description is searchable and cites its page. Without a key,
+  the gallery says the figure is not described. Handwriting, complex diagrams and very small
+  labels can be misread.
 - **OCR is local but not perfect.** Scanned PDFs and PNG/JPEG uploads are read by Tesseract
   (`eng+ben` by default) on this server, so no document leaves it for OCR. Measured on clean
   generated scans: 100% of English words and 90% of Bangla words, with occasional misread
@@ -875,10 +905,17 @@ Stated plainly so nobody plans around a feature that is not there:
 - **Damaged text layers are refused.** A file whose text layer is more than 2% damaged characters
   is stored but not indexed: My Materials marks it **Text quality poor** and advises a clean
   re-export or OCR. Nothing is deleted. The original stays available for a later reprocess.
-- **No live web or news access.** Current-affairs questions get an explicit "I cannot verify this,
-  check a live source" caveat instead of a guess; real-time grounding needs a search API key and
-  is not wired in this build.
-- **No offline/PWA mode.** Voice input and read-aloud use the browser's Web Speech APIs. Recognition listens in one language per recording; Auto follows the typed draft or interface language, so mixed Bangla-English/Banglish may need a retry and transcript edit. LearnSphere sends the transcript with the question, not microphone audio, but the browser's speech service may process audio under its own policy.
+- **Live web answers depend on public source pages.** Time-sensitive questions use dated web
+  results when `LIVE_WEB` is on; if the lookup fails or finds nothing, the answer keeps the
+  explicit `time_sensitive_unverified` caveat. This is not a fact-checking service and does not
+  cover every current topic.
+- **PWA shell, not full offline mode.** A service worker caches the public application shell and
+  manifest; API data stays on the server and private learner data is never cached by the worker.
+  Voice input and read-aloud use the browser's Web Speech APIs. Recognition listens in one
+  language per recording; Auto follows the typed draft or interface language, so mixed
+  Bangla-English/Banglish may need a retry and transcript edit. LearnSphere sends the transcript
+  with the question, not microphone audio, but the browser's speech service may process audio
+  under its own policy.
 - **No asynchronous AI job queue.** Requests are synchronous, bounded by the provider timeout.
 - **Interface translation is partial.** Welcome, sign-in, sign-up, reset, onboarding, the
   navigation shell, AI Teacher, citation viewer, quizzes, flashcards, studio, coach, settings and

@@ -14,6 +14,7 @@
  * The answer explicitly states that no AI model was used.
  */
 import { contentTokens, splitSentences } from './extractive-utils.js';
+import { bilingualQueryAliases } from '../retrieval/tokenize.js';
 import { screenPassage } from './grounding.js';
 
 const LABELS = {
@@ -61,7 +62,14 @@ const LENGTH_TARGET = { brief: 2, standard: 4, detailed: 7 };
  * Rarity is estimated from the retrieved passages, so no index is required.
  */
 function rankSentences(question, passages) {
-  const queryTokens = [...new Set(contentTokens(question))];
+  // Include the other-script spelling of known technical terms in the query, so
+  // "সার্ভো মোটর কী?" can match "servo motor" and "lead screw" can match "লিড স্ক্রু"
+  // when choosing the answer sentence, not only when choosing the document.
+  const queryTokens = [...new Set([...contentTokens(question), ...bilingualQueryAliases(question)])];
+  const asksDefinition =
+    /\b(what is|what are|define|definition of|meaning of)\b/i.test(question) ||
+    /(^|\s)(কী|কি)(\s|[?।]|$)/.test(question.trim());
+  const asksCause = /\bwhy\b/i.test(question) || /কেন/.test(question);
   const P = Math.max(1, passages.length);
 
   const df = new Map();
@@ -102,7 +110,23 @@ function rankSentences(question, passages) {
       // before elaborating on it.
       const lengthPenalty = 1 + Math.log(1 + sentence.length / 90);
       const positionBonus = 1 + Math.max(0, 0.25 - sentenceIndex * 0.03);
-      const score = (weight / lengthPenalty) * positionBonus;
+      // Definition and cause questions should prefer the sentence that actually
+      // defines the term or states the reason, not a shorter related remark.
+      const trimmed = sentence.trim();
+      // Drop a leading "অধ্যায় ২: থ্রেড" / "Chapter 2:" heading before checking
+      // whether the sentence starts with the asked term.
+      const core = trimmed.replace(/^[^:\n]{1,40}:\s*/, '');
+      const coreLower = core.toLowerCase();
+      let cueBonus = 1;
+      if (asksDefinition) {
+        if (matched.some((token) => token.length > 2 && coreLower.startsWith(token))) cueBonus *= 1.5;
+        else if (matched.some((token) => token.length > 2 && coreLower.slice(0, 48).includes(token))) cueBonus *= 1.2;
+        if (/\b(is|are|means|refers to)\b/i.test(trimmed) || /(হলো|বলতে বোঝায়|মানেই)/.test(trimmed)) cueBonus *= 1.15;
+      }
+      if (asksCause) {
+        if (/\b(because|since|due to|causes?)\b/i.test(trimmed) || /(কারণ|তখন হয়|জন্য অপেক্ষা|থেকে হয়)/.test(trimmed)) cueBonus *= 1.25;
+      }
+      const score = (weight / lengthPenalty) * positionBonus * cueBonus;
       scored.push({
         text: sentence.trim(),
         passage,

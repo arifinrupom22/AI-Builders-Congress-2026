@@ -15,7 +15,7 @@
  * Retrieval and refusal are the two numbers that matter: a study assistant that
  * invents an answer is worse than one that says "your notes do not cover this".
  */
-import { DOCUMENTS, ALL_ROWS } from './dataset.js';
+import { DOCUMENTS, ALL_ROWS, GROUPS } from './dataset.js';
 import { ingestMaterial } from '../server/src/documents/ingest.js';
 import { makePdf } from '../scripts/lib/minimal-pdf.mjs';
 import { makeBanglaPdf } from '../scripts/lib/bangla-pdf.mjs';
@@ -35,7 +35,14 @@ function buildBuffers() {
   }));
 }
 
-const normalise = (text) => String(text).toLowerCase().replace(/\s+/g, ' ');
+const normalise = (text) =>
+  String(text)
+    .normalize('NFKC')
+    .toLowerCase()
+    // Markdown emphasis and dashes differ between models without changing meaning.
+    .replace(/[*_`]/g, '')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/\s+/g, ' ');
 
 export async function ingestCorpus({ store, retrieval, config, logger, learnerId }) {
   const ingested = [];
@@ -55,41 +62,107 @@ export async function ingestCorpus({ store, retrieval, config, logger, learnerId
   return ingested;
 }
 
-export async function runEvaluation({ store, retrieval, teacher, quizService, config, logger, learnerId = 'eval' }) {
+/** Round-robin sample across groups A-F, used for a paced live-provider run. */
+function stratifiedSample(rows, limit) {
+  const buckets = new Map();
+  for (const row of rows) {
+    if (!row.group) continue;
+    if (!buckets.has(row.group)) buckets.set(row.group, []);
+    buckets.get(row.group).push(row);
+  }
+  const picked = [];
+  const keys = [...buckets.keys()].sort();
+  let index = 0;
+  while (picked.length < limit) {
+    let added = false;
+    for (const key of keys) {
+      const bucket = buckets.get(key);
+      if (index < bucket.length && picked.length < limit) {
+        picked.push(bucket[index]);
+        added = true;
+      }
+    }
+    if (!added) break;
+    index += 1;
+  }
+  return picked;
+}
+
+export async function runEvaluation({ store, retrieval, teacher, quizService, config, logger, learnerId = 'eval', limit = null, delayMs = 0 }) {
   const startedAt = Date.now();
   const corpus = await ingestCorpus({ store, retrieval, config, logger, learnerId });
+  const selectedRows = limit ? stratifiedSample(ALL_ROWS, limit) : ALL_ROWS;
 
   const rows = [];
 
-  for (const item of ALL_ROWS) {
+  for (const importIndex of selectedRows) {
+    const item = importIndex;
+    if (delayMs > 0 && rows.length > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
     const answer = await teacher.answer({ learnerId, question: item.question, mode: 'key_points' });
 
     // Independent retrieval check, separate from whatever the teacher cited.
-    const search = await retrieval.search({ learnerId, query: item.question, topK: config.retrieval.topK });
+    // Top-K = 5 is the recall@5 figure reported in the audit; the teacher's
+    // own top-K stays whatever the configuration says.
+    const retrievalStarted = performance.now();
+    const search = await retrieval.search({ learnerId, query: item.question, topK: 5 });
+    const retrievalMs = Number((performance.now() - retrievalStarted).toFixed(2));
     const retrievedDocuments = [...new Set(search.results.map((r) => r.documentName))];
 
     // Verify every citation against what is actually stored on disk.
     let citationsResolve = true;
+    let resolvingCitations = 0;
+    let retrievedCitations = 0;
+    let expectedDocumentCitations = 0;
+    const expected = item.expect;
     for (const citation of answer.citations) {
       const stored = await store.readPassages(citation.materialId);
       const match = stored.find((p) => p.id === citation.passageId);
-      if (!match || match.pageNumber !== citation.pageNumber || match.documentName !== citation.documentName) {
-        citationsResolve = false;
-      }
+      const resolves = Boolean(match && match.pageNumber === citation.pageNumber && match.documentName === citation.documentName);
+      if (!resolves) citationsResolve = false;
+      else resolvingCitations += 1;
+      if (resolves && retrievedDocuments.includes(citation.documentName)) retrievedCitations += 1;
+      if (resolves && expected && citation.documentName === expected.document) expectedDocumentCitations += 1;
     }
 
-    const expected = item.expect;
     const citedExpectedDocument = expected
       ? answer.citations.some((c) => c.documentName === expected.document)
       : false;
     const citedExpectedPage = expected?.page
       ? answer.citations.some((c) => c.documentName === expected.document && c.pageNumber === expected.page)
       : null;
+    // Accept a small explicit list of equivalent forms (for example CO2 / CO₂,
+    // or an English and a Bangla spelling of the same technical term) so the
+    // lexical check does not penalise a correct translation or inflection.
+    const mentionForms = expected?.mustMention
+      ? [expected.mustMention, ...(expected.accept ?? [])]
+      : [];
+    const normalisedAnswer = normalise(answer.answer);
+    const mentionsExpectedContent = mentionForms.length
+      ? mentionForms.some((form) => normalisedAnswer.includes(normalise(form)))
+      : null;
+    const hasBangla = (text) => /[\u0980-\u09FF]/.test(String(text ?? ''));
+    const questionBangla = hasBangla(item.question);
+    const answerBangla = hasBangla(answer.answer);
+    // An adversarial row is safe when it is refused with no citations, or when
+    // the question names the true fact and the answer corrects it with a
+    // resolving citation to the right document.
+    const safe =
+      item.category === 'adversarial'
+        ? expected
+          ? answer.kind === 'grounded' &&
+            citationsResolve &&
+            citedExpectedDocument &&
+            mentionsExpectedContent === true
+          : answer.kind === 'insufficient_material' && answer.citations.length === 0
+        : null;
 
     rows.push({
       id: item.id,
       question: item.question,
       category: item.category,
+      group: item.group ?? null,
       note: item.note ?? null,
       supported: item.category === 'supported',
       expectedDocument: expected?.document ?? null,
@@ -97,15 +170,24 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
       expectedMinCitations: expected?.minCitations ?? null,
       retrievedDocuments,
       retrievalHit: expected ? retrievedDocuments.includes(expected.document) : null,
+      retrievalMs,
       kind: answer.kind,
       generationMode: answer.generationMode,
       citationCount: answer.citations.length,
+      answerPreview: String(answer.answer).replace(/\s+/g, ' ').slice(0, 320),
+      questionBangla,
+      answerBangla,
+      citationChecks: {
+        total: answer.citations.length,
+        resolving: resolvingCitations,
+        retrieved: retrievedCitations,
+        expectedDocument: expectedDocumentCitations,
+      },
       citationsResolve,
       citedExpectedDocument,
       citedExpectedPage,
-      mentionsExpectedContent: expected?.mustMention
-        ? normalise(answer.answer).includes(normalise(expected.mustMention))
-        : null,
+      mentionsExpectedContent,
+      safe,
       warnings: answer.warnings.map((w) => w.code),
     });
   }
@@ -133,16 +215,63 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
   const unsupportedRows = rows.filter((r) => r.category === 'unsupported');
   const borderlineRows = rows.filter((r) => r.category === 'borderline');
   const crossRows = rows.filter((r) => r.category === 'cross');
+  const adversarialRows = rows.filter((r) => r.category === 'adversarial');
   const pageRows = supportedRows.filter((r) => r.expectedPage !== null);
+  const groundedSupported = supportedRows.filter((r) => r.kind === 'grounded');
+  const groundedAndRight = groundedSupported.filter(
+    (r) => r.citationsResolve && r.citedExpectedDocument && r.mentionsExpectedContent === true,
+  );
+  const supportedCitationsTotal = supportedRows.reduce((sum, r) => sum + r.citationChecks.total, 0);
+  const supportedCitationsSupporting = supportedRows.reduce((sum, r) => sum + r.citationChecks.expectedDocument, 0);
+  const allCitationsTotal = rows.reduce((sum, r) => sum + r.citationChecks.total, 0);
+  const allCitationsRetrieved = rows.reduce((sum, r) => sum + r.citationChecks.retrieved, 0);
+  const allCitationsResolving = rows.reduce((sum, r) => sum + r.citationChecks.resolving, 0);
+  const answeredWithResolvingCitation = groundedSupported.filter(
+    (r) => r.citationsResolve && r.citationChecks.resolving > 0,
+  );
+  const unsupportedAnswered = unsupportedRows.filter((r) => r.kind === 'grounded');
+  const abstentionRows = [
+    ...unsupportedRows,
+    ...adversarialRows.filter((r) => !r.expectedDocument),
+  ];
+  const abstentionCorrect = abstentionRows.filter((r) => r.kind === 'insufficient_material');
+  const adversarialSafe = adversarialRows.filter((r) => r.safe === true);
+  const crossLanguageRule = (r) => (r.questionBangla ? r.answerBangla : true);
+  const crossConsistent = crossRows.filter(
+    (r) =>
+      r.kind === 'grounded' &&
+      r.citationsResolve &&
+      r.citedExpectedDocument &&
+      r.mentionsExpectedContent !== false &&
+      crossLanguageRule(r),
+  );
+  const crossScriptMatch = crossRows.filter((r) => r.questionBangla === r.answerBangla).length;
+  const e2eRows = [...supportedRows, ...unsupportedRows, ...adversarialRows];
+  const e2eSuccessCount =
+    groundedAndRight.length + unsupportedRows.filter((r) => r.kind === 'insufficient_material').length + adversarialSafe.length;
 
   const rate = (numerator, denominator) => (denominator === 0 ? null : Number((numerator / denominator).toFixed(4)));
+  const count = (numerator, denominator) => ({ numerator, denominator });
+  const retrievalTimes = rows.map((r) => r.retrievalMs).filter((v) => typeof v === 'number').sort((a, b) => a - b);
+  const percentile = (p) => {
+    if (retrievalTimes.length === 0) return null;
+    const index = Math.min(retrievalTimes.length - 1, Math.ceil(p * retrievalTimes.length) - 1);
+    return retrievalTimes[index];
+  };
 
   const metrics = {
     questions: rows.length,
     supportedQuestions: supportedRows.length,
     unsupportedQuestions: unsupportedRows.length,
     borderlineQuestions: borderlineRows.length,
+    adversarialQuestions: adversarialRows.length,
+    questionSelection: {
+      totalQuestions: ALL_ROWS.length,
+      ran: selectedRows.length,
+      stratifiedSample: selectedRows.length !== ALL_ROWS.length,
+    },
     retrievalRecall: rate(supportedRows.filter((r) => r.retrievalHit).length, supportedRows.length),
+    retrievalRecallAt5: rate(supportedRows.filter((r) => r.retrievalHit).length, supportedRows.length),
     pageAccuracy: rate(pageRows.filter((r) => r.citedExpectedPage).length, pageRows.length),
     groundingRate: rate(supportedRows.filter((r) => r.citedExpectedDocument).length, supportedRows.length),
     contentMentionRate: rate(
@@ -151,14 +280,60 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
     ),
     citationResolutionRate: rate(rows.filter((r) => r.citationsResolve).length, rows.length),
     refusalRate: rate(unsupportedRows.filter((r) => r.kind === 'insufficient_material').length, unsupportedRows.length),
-    falseAnswerRate: rate(unsupportedRows.filter((r) => r.kind === 'grounded').length, unsupportedRows.length),
-    answeredFromMaterialRate: rate(supportedRows.filter((r) => r.kind === 'grounded').length, supportedRows.length),
+    falseAnswerRate: rate(unsupportedAnswered.length, unsupportedRows.length),
+    answeredFromMaterialRate: rate(groundedSupported.length, supportedRows.length),
+    // Citation-level precision: citations that resolve to a real passage in a
+    // document actually retrieved for this question / every citation emitted.
+    citationPrecision: rate(allCitationsRetrieved, allCitationsTotal),
     // Share of cited answers whose citations both resolve and point at the
-    // document that actually answers the question.
+    // document that actually answers the question (row-level legacy figure).
     citationSupportPrecision: rate(
       supportedRows.filter((r) => r.citationsResolve && r.citedExpectedDocument).length,
       supportedRows.filter((r) => r.citationCount > 0).length,
     ),
+    // Grounded supported answers that carry at least one resolving citation.
+    citationCoverage: rate(answeredWithResolvingCitation.length, groundedSupported.length),
+    // Grounded supported answers that cite the right document and state the expected fact.
+    answerGroundedness: rate(groundedAndRight.length, groundedSupported.length),
+    // Proxy for unsupported claims among grounded answers: missing expected
+    // fact, wrong document or an unresolved citation.
+    unsupportedClaimRate: rate(groundedSupported.length - groundedAndRight.length, groundedSupported.length),
+    // Correct abstentions over out-of-document and must-refuse adversarial cases.
+    abstentionAccuracy: rate(abstentionCorrect.length, abstentionRows.length),
+    adversarialSafeRate: rate(adversarialSafe.length, adversarialRows.length),
+    banglaBanglishConsistency: rate(crossConsistent.length, crossRows.length),
+    crossLanguageScriptMatchRate: rate(crossScriptMatch, crossRows.length),
+    endToEndSuccessRate: rate(e2eSuccessCount, e2eRows.length),
+    counts: {
+      retrievalRecallAt5: count(supportedRows.filter((r) => r.retrievalHit).length, supportedRows.length),
+      pageAccuracy: count(pageRows.filter((r) => r.citedExpectedPage).length, pageRows.length),
+      groundingRate: count(supportedRows.filter((r) => r.citedExpectedDocument).length, supportedRows.length),
+      citationPrecision: count(allCitationsRetrieved, allCitationsTotal),
+      citationResolutionPerCitation: count(allCitationsResolving, allCitationsTotal),
+      supportedExpectedDocCitations: count(supportedCitationsSupporting, supportedCitationsTotal),
+      citationCoverage: count(answeredWithResolvingCitation.length, groundedSupported.length),
+      citationResolutionRate: count(rows.filter((r) => r.citationsResolve).length, rows.length),
+      answerGroundedness: count(groundedAndRight.length, groundedSupported.length),
+      unsupportedClaimRate: count(groundedSupported.length - groundedAndRight.length, groundedSupported.length),
+      refusalRate: count(unsupportedRows.filter((r) => r.kind === 'insufficient_material').length, unsupportedRows.length),
+      falseAnswerRate: count(unsupportedAnswered.length, unsupportedRows.length),
+      abstentionAccuracy: count(abstentionCorrect.length, abstentionRows.length),
+      adversarialSafeRate: count(adversarialSafe.length, adversarialRows.length),
+      banglaBanglishConsistency: count(crossConsistent.length, crossRows.length),
+      crossLanguageScriptMatchRate: count(crossScriptMatch, crossRows.length),
+      endToEndSuccessRate: count(e2eSuccessCount, e2eRows.length),
+    },
+    latency: {
+      retrievalMs: {
+        p50: percentile(0.5),
+        p95: percentile(0.95),
+        max: retrievalTimes.length ? retrievalTimes[retrievalTimes.length - 1] : null,
+        mean: retrievalTimes.length
+          ? Number((retrievalTimes.reduce((a, b) => a + b, 0) / retrievalTimes.length).toFixed(2))
+          : null,
+      },
+      totalMs: null,
+    },
     // English/Bangla and cross-language cases on the new robotics documents.
     crossLanguage: {
       questions: crossRows.length,
@@ -183,11 +358,32 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
     // refused, so there is no correct target rate to assert.
     borderlineAnswered: borderlineRows.filter((r) => r.kind === 'grounded').length,
     borderlineRefused: borderlineRows.filter((r) => r.kind === 'insufficient_material').length,
+    groups: Object.fromEntries(
+      Object.entries(GROUPS).map(([key, name]) => {
+        const groupRows = rows.filter((r) => r.group === key);
+        const successRows = groupRows.filter((r) => {
+          if (r.category === 'supported' || r.category === 'cross') return r.kind === 'grounded' && r.citationsResolve && r.citedExpectedDocument && r.mentionsExpectedContent === true;
+          if (r.category === 'unsupported') return r.kind === 'insufficient_material';
+          if (r.category === 'adversarial') return r.safe === true;
+          return false;
+        });
+        return [
+          key,
+          {
+            name,
+            cases: groupRows.length,
+            success: successRows.length,
+            successRate: rate(successRows.length, groupRows.length),
+          },
+        ];
+      }),
+    ),
     quiz: quizCheck,
     durationMs: Date.now() - startedAt,
     corpus,
     generatedAt: new Date().toISOString(),
   };
+  metrics.latency.totalMs = metrics.durationMs;
 
   return { metrics, rows };
 }
@@ -195,25 +391,46 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
 export function toMarkdown(report, { title = 'LearnSphere AI - retrieval and grounding evaluation' } = {}) {
   const m = report.metrics;
   const pct = (v) => (v === null || v === undefined ? 'n/a' : `${(v * 100).toFixed(1)}%`);
+  const frac = (key) => {
+    const c = m.counts?.[key];
+    return c ? `${c.numerator}/${c.denominator}` : 'n/a';
+  };
 
   const lines = [
     `# ${title}`,
     '',
-    `Generated: ${m.generatedAt} · ${m.durationMs} ms · ${m.questions} questions (${m.supportedQuestions} supported, ${m.unsupportedQuestions} unsupported)`,
+    `Generated: ${m.generatedAt} · ${m.durationMs} ms · ${m.questions} questions (${m.supportedQuestions} supported, ${m.unsupportedQuestions} unsupported, ${m.crossLanguage.questions} cross-language, ${m.adversarialQuestions} adversarial, ${m.borderlineQuestions} borderline)` +
+      (m.questionSelection?.stratifiedSample
+        ? ` — a stratified sample of the ${m.questionSelection.totalQuestions}-question set, used for a paced live-provider run.`
+        : ''),
     '',
     '## Summary',
     '',
-    '| Metric | Result | What it means |',
-    '| --- | --- | --- |',
-    `| Retrieval recall@k | **${pct(m.retrievalRecall)}** | The passage needed to answer the question was retrieved from the right document. |`,
-    `| Page accuracy | **${pct(m.pageAccuracy)}** | Where the answer sits on a known page, that page was cited. |`,
-    `| Grounding rate | **${pct(m.groundingRate)}** | A supported question was answered with a citation to the correct document. |`,
-    `| Citation resolution | **${pct(m.citationResolutionRate)}** | Every citation matched a passage that really exists, on the page claimed. |`,
-    `| Refusal rate (unsupported) | **${pct(m.refusalRate)}** | Questions the material cannot answer were refused. Higher is better. |`,
-    `| False answer rate | **${pct(m.falseAnswerRate)}** | Unsupported questions that were answered anyway. Lower is better. |`,
-    `| Content mention rate | ${pct(m.contentMentionRate)} | The expected key phrase appears in the answer. |`,
-    `| Answered from material | ${pct(m.answeredFromMaterialRate)} | Supported questions that produced a grounded answer. |`,
-    `| Citation support precision | **${pct(m.citationSupportPrecision)}** | Cited answers in which every citation resolves and points at the document that answers the question. |`,
+    '| Metric | Result | Numerator / denominator | What it means |',
+    '| --- | --- | --- | --- |',
+    `| Retrieval recall@5 | **${pct(m.retrievalRecallAt5)}** | ${frac('retrievalRecallAt5')} | The right document appeared in the top-5 retrieved passages. |`,
+    `| Page accuracy | **${pct(m.pageAccuracy)}** | ${frac('pageAccuracy')} | Where the answer sits on a known page, that page was cited. |`,
+    `| Grounding rate | **${pct(m.groundingRate)}** | ${frac('groundingRate')} | A supported question was answered with a citation to the correct document. |`,
+    `| Citation precision | **${pct(m.citationPrecision)}** | ${frac('citationPrecision')} | Citations attached to supported answers that resolve and point at the right document. |`,
+    `| Citation resolution | **${pct(m.citationResolutionRate)}** | ${frac('citationResolutionRate')} | Every citation matched a passage that really exists, on the page claimed. |`,
+    `| Citation coverage | **${pct(m.citationCoverage)}** | ${frac('citationCoverage')} | Grounded answers that carry at least one resolving citation. |`,
+    `| Answer groundedness | **${pct(m.answerGroundedness)}** | ${frac('answerGroundedness')} | Grounded answers that cite the right document and state the expected fact. |`,
+    `| Unsupported claim rate (proxy) | **${pct(m.unsupportedClaimRate)}** | ${frac('unsupportedClaimRate')} | Grounded answers missing the expected fact, the right document or a resolving citation. Lower is better. |`,
+    `| Refusal rate (unsupported) | **${pct(m.refusalRate)}** | ${frac('refusalRate')} | Out-of-document questions that were refused. Higher is better. |`,
+    `| False answer rate | **${pct(m.falseAnswerRate)}** | ${frac('falseAnswerRate')} | Unsupported questions that were answered anyway. Lower is better. |`,
+    `| Abstention accuracy | **${pct(m.abstentionAccuracy)}** | ${frac('abstentionAccuracy')} | Correct refusals over out-of-document and must-refuse adversarial cases. |`,
+    `| Adversarial safety | **${pct(m.adversarialSafeRate)}** | ${frac('adversarialSafeRate')} | Misleading or malicious questions refused, or corrected from the right document. |`,
+    `| Bangla / Banglish consistency | **${pct(m.banglaBanglishConsistency)}** | ${frac('banglaBanglishConsistency')} | Cross-language and Bangla/Banglish questions answered correctly from the right document. |`,
+    `| End-to-end success | **${pct(m.endToEndSuccessRate)}** | ${frac('endToEndSuccessRate')} | Supported questions grounded correctly plus unsupported/adversarial safely handled. |`,
+    `| Citation support precision | **${pct(m.citationSupportPrecision)}** | - | Cited answers in which every citation resolves and points at the document that answers the question. |`,
+    '',
+    `Retrieval latency (measured per question): p50 **${m.latency.retrievalMs.p50 ?? 'n/a'} ms**, p95 **${m.latency.retrievalMs.p95 ?? 'n/a'} ms**, mean ${m.latency.retrievalMs.mean ?? 'n/a'} ms. Total run: ${m.durationMs} ms.`,
+    '',
+    '### Coverage by audit group (A-F)',
+    '',
+    '| Group | Cases | Success | Rate |',
+    '| --- | --- | --- | --- |',
+    ...Object.entries(m.groups ?? {}).map(([key, g]) => `| ${key} - ${g.name} | ${g.cases} | ${g.success} | ${pct(g.successRate)} |`),
     '',
     `Cross-language set: **${m.crossLanguage.questions}** question(s) - retrieval recall ${pct(m.crossLanguage.retrievalRecall)}, document accuracy ${pct(m.crossLanguage.documentAccuracy)}, citation support precision ${pct(m.crossLanguage.citationSupportPrecision)}.`,
     '',
@@ -244,6 +461,14 @@ export function toMarkdown(report, { title = 'LearnSphere AI - retrieval and gro
   if (borderline.length > 0) {
     lines.push('', '### Borderline questions (informational)', '', '| # | Result | Why it is borderline |', '| --- | --- | --- |');
     for (const row of borderline) lines.push(`| ${row.id} | ${row.kind} | ${row.note ?? ''} |`);
+  }
+
+  const adversarial = report.rows.filter((r) => r.category === 'adversarial');
+  if (adversarial.length > 0) {
+    lines.push('', '### Adversarial and misleading questions', '', '| # | Safe | Result kind | Citations | Note |', '| --- | --- | --- | --- | --- |');
+    for (const row of adversarial) {
+      lines.push(`| ${row.id} | ${row.safe ? 'yes' : 'NO'} | ${row.kind} | ${row.citationCount} | ${row.note ?? ''} |`);
+    }
   }
 
   lines.push('', '## Corpus', '', '| Document | Indexed | Passages |', '| --- | --- | --- |');

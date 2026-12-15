@@ -2,6 +2,10 @@
 
 Status of each part of the master brief against the existing project.
 
+> **Note (2026-12-15):** this file started as a phase-by-phase build plan. Some boxes below
+> stayed unchecked after the feature was built in a later phase. Current verification status and
+> final evaluation numbers are in `docs/FINAL-AUDIT-2026-12-15.md`.
+
 ## Phase 1 — Security and reliability — done in this session (see docs/PHASE1-AUDIT.md)
 
 - [x] Audit environment handling, tracked files, `render.yaml`
@@ -51,7 +55,8 @@ Not built:
 - [x] Figure extraction, durable crop storage and a review gallery
 - [x] Figure description through a configured Gemini vision model, stored with
   labels and indexed for retrieval; unavailable when no Gemini key exists
-- [ ] Math expression preservation
+- [x] Math rendering in answers (`web/src/lib/mathText.js`); extraction keeps formula text as
+  plain text rather than a formula AST
 
 ## Phase 4 — Personalised learning
 
@@ -64,8 +69,10 @@ Already in the project:
 
 Not built:
 
-- [ ] Weakness detection by chapter/topic from real attempt data
-- [ ] Adaptive quiz difficulty from previous performance
+- [x] Weakness detection by topic from quiz attempts and flashcard ratings (see README
+  "Weakness and mastery")
+- [x] Adaptive quiz difficulty from the learner's own previous performance
+  (`api.quiz.adaptive.test.js`)
 - [ ] Full spaced-repetition scheduler (SM-2 style) with review history
 
 ## Phase 5 — Experience and accessibility
@@ -74,12 +81,14 @@ Not built:
 - [x] Browser voice input and read-aloud (documented as browser speech, not a
   real-time audio conversation)
 - [ ] Complete Bangla audit of every remaining server-written string
-- [ ] PWA manifest, service worker, offline cache and sync
+- [x] PWA manifest, service worker and offline app-shell cache (`web/public/manifest.webmanifest`,
+  `web/public/sw.js`); API data is never cached and background sync is not built
 
 ## Phase 6 — Testing and evaluation
 
 - [x] Existing suite kept green
 - [x] New tests for readiness, HSTS and PDF validation
-- [ ] Expanded evaluation set (Bangla, Banglish, paraphrase, tables, contradictory
-  sources, scanned documents)
-- [ ] OCR, hybrid retrieval and voice tests (features not built yet)
+- [x] Expanded evaluation set: 49 labelled questions across groups A–F (direct, conceptual,
+  multi-passage, Bangla/Banglish, out-of-document, adversarial; `eval/dataset.js`); OCR and hybrid
+  retrieval have dedicated tests. Voice input relies on browser Web Speech APIs and is not
+  covered by an automated browser test.

@@ -3,6 +3,11 @@
 Date: 2026-12-12. Model: `gemini-embedding-001`, 768 dimensions. Threshold for a
 vector-only match: **0.65**.
 
+> **Update 2026-12-15:** The "no OCR exists" notes below describe the 2026-12-12 state only.
+> OCR, table extraction and optional figure vision are now implemented (see
+> `docs/DOCUMENT-INTELLIGENCE.md`). Current 49-question evaluation results are in
+> `eval/results/latest.md`, `eval/results/live.md` and `docs/FINAL-AUDIT-2026-12-15.md`.
+
 This report contains measured results only. Anything not run is listed under
 "Not verified".
 
@@ -35,7 +40,8 @@ Uploads through the real ingest path with the live embedder:
 | no-text.pdf (blank page, no text layer) | 1 | 0 | 0 |
 
 The blank PDF is stored as `status: empty` with warning `no_extractable_text`.
-It is not indexed. This is the same path a scanned PDF takes; **no OCR exists**.
+It is not indexed. This was written before OCR existed; scanned PDFs are now read with OCR
+when it is enabled (a blank page with nothing to read still becomes `empty`).
 
 Query results (top hit, with its citation page):
 
@@ -119,7 +125,8 @@ No browser console errors were recorded.
 
 ## 8. Limits of this evaluation
 
-- **No scanned/image PDF was tested**, because no OCR engine exists. Only a PDF
+- **No scanned/image PDF was tested in this 2026-12-12 pass**, because OCR did not exist yet;
+  OCR and scanned PDF tests were added later (`ocr.bangla.test.js`, `ocr-confidence.test.js`). Only a PDF
   with no text layer was tested, and it was correctly left out of the index.
 - No table-heavy or diagram-heavy PDF was tested.
 - The performance run used 400 synthetic passages in one process. A library
