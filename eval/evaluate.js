@@ -101,7 +101,9 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
     if (delayMs > 0 && rows.length > 0) {
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
+    const answerStarted = performance.now();
     const answer = await teacher.answer({ learnerId, question: item.question, mode: 'key_points' });
+    const answerMs = Number((performance.now() - answerStarted).toFixed(2));
 
     // Independent retrieval check, separate from whatever the teacher cited.
     // Top-K = 5 is the recall@5 figure reported in the audit; the teacher's
@@ -213,6 +215,7 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
       retrievedDocuments,
       retrievalHit: expected ? retrievedDocuments.includes(expected.document) : null,
       retrievalMs,
+      answerMs,
       kind: answer.kind,
       generationMode: answer.generationMode,
       citationCount: answer.citations.length,
@@ -329,6 +332,12 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
     const index = Math.min(retrievalTimes.length - 1, Math.ceil(p * retrievalTimes.length) - 1);
     return retrievalTimes[index];
   };
+  const answerTimes = rows.map((r) => r.answerMs).filter((v) => typeof v === 'number').sort((a, b) => a - b);
+  const answerPercentile = (p) => {
+    if (answerTimes.length === 0) return null;
+    const index = Math.min(answerTimes.length - 1, Math.ceil(p * answerTimes.length) - 1);
+    return answerTimes[index];
+  };
 
   const metrics = {
     questions: rows.length,
@@ -435,6 +444,16 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
           ? Number((retrievalTimes.reduce((a, b) => a + b, 0) / retrievalTimes.length).toFixed(2))
           : null,
       },
+      // Whole answer pipeline per question, including retrieval, grounding
+      // checks and (when configured) model wait time.
+      answerMs: {
+        p50: answerPercentile(0.5),
+        p95: answerPercentile(0.95),
+        max: answerTimes.length ? answerTimes[answerTimes.length - 1] : null,
+        mean: answerTimes.length
+          ? Number((answerTimes.reduce((a, b) => a + b, 0) / answerTimes.length).toFixed(2))
+          : null,
+      },
       totalMs: null,
     },
     // English/Bangla and cross-language cases on the new robotics documents.
@@ -528,7 +547,8 @@ export function toMarkdown(report, { title = 'LearnSphere AI - retrieval and gro
     `| End-to-end success | **${pct(m.endToEndSuccessRate)}** | ${frac('endToEndSuccessRate')} | Supported questions grounded correctly plus unsupported/adversarial safely handled. |`,
     `| Citation support precision | **${pct(m.citationSupportPrecision)}** | - | Cited answers in which every citation resolves and points at the document that answers the question. |`,
     '',
-    `Retrieval latency (measured per question): p50 **${m.latency.retrievalMs.p50 ?? 'n/a'} ms**, p95 **${m.latency.retrievalMs.p95 ?? 'n/a'} ms**, mean ${m.latency.retrievalMs.mean ?? 'n/a'} ms. Total run: ${m.durationMs} ms.`,
+    `Retrieval latency (measured per question): p50 **${m.latency.retrievalMs.p50 ?? 'n/a'} ms**, p95 **${m.latency.retrievalMs.p95 ?? 'n/a'} ms**, mean ${m.latency.retrievalMs.mean ?? 'n/a'} ms.`,
+    `Answer-pipeline latency per question: p50 **${m.latency.answerMs.p50 ?? 'n/a'} ms**, p95 **${m.latency.answerMs.p95 ?? 'n/a'} ms**, mean ${m.latency.answerMs.mean ?? 'n/a'} ms. Total run: ${m.durationMs} ms.`,
     '',
     '### Claim-level verification (lexical proxy — not semantic entailment)',
     '',

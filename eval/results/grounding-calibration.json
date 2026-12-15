@@ -1,0 +1,150 @@
+{
+  "method": "curated_lexical_calibration",
+  "note": "Synthetic cases written with the proxy. Not an independent human evaluation and not semantic entailment; used only to show known behaviour and limits.",
+  "total": 10,
+  "agreed": 8,
+  "agreementRate": 0.8,
+  "verifiedPrecision": 0.6667,
+  "verifiedRecall": 1,
+  "falseVerified": [
+    "c04",
+    "c06"
+  ],
+  "confusion": {
+    "verified": {
+      "verified": 4,
+      "unsupported": 0,
+      "cannot_judge": 0,
+      "uncited": 0,
+      "ignored": 0
+    },
+    "unsupported": {
+      "verified": 2,
+      "unsupported": 2,
+      "cannot_judge": 0,
+      "uncited": 0,
+      "ignored": 0
+    },
+    "cannot_judge": {
+      "verified": 0,
+      "unsupported": 0,
+      "cannot_judge": 1,
+      "uncited": 0,
+      "ignored": 0
+    },
+    "uncited": {
+      "verified": 0,
+      "unsupported": 0,
+      "cannot_judge": 0,
+      "uncited": 1,
+      "ignored": 0
+    },
+    "ignored": {
+      "verified": 0,
+      "unsupported": 0,
+      "cannot_judge": 0,
+      "uncited": 0,
+      "ignored": 0
+    }
+  },
+  "rows": [
+    {
+      "id": "c01",
+      "semanticLabel": "verified",
+      "lexicalPrediction": "verified",
+      "match": true,
+      "note": "Exact supported definition.",
+      "reasons": [],
+      "coverage": 0.8333333333333334
+    },
+    {
+      "id": "c02",
+      "semanticLabel": "verified",
+      "lexicalPrediction": "verified",
+      "match": true,
+      "note": "Supported statement with most content words in the passage.",
+      "reasons": [],
+      "coverage": 0.8333333333333334
+    },
+    {
+      "id": "c03",
+      "semanticLabel": "verified",
+      "lexicalPrediction": "verified",
+      "match": true,
+      "note": "Supported trade-off statement.",
+      "reasons": [],
+      "coverage": 0.875
+    },
+    {
+      "id": "c04",
+      "semanticLabel": "unsupported",
+      "lexicalPrediction": "verified",
+      "match": false,
+      "note": "Opposite meaning using overlapping words (negation not detected by lexical overlap).",
+      "reasons": [],
+      "coverage": 0.7142857142857143
+    },
+    {
+      "id": "c05",
+      "semanticLabel": "unsupported",
+      "lexicalPrediction": "unsupported",
+      "match": true,
+      "note": "Changed number that does not appear in the passage.",
+      "reasons": [
+        "unsupported_number"
+      ],
+      "coverage": 0.7777777777777778
+    },
+    {
+      "id": "c06",
+      "semanticLabel": "unsupported",
+      "lexicalPrediction": "verified",
+      "match": false,
+      "note": "Swapped subject and predicate using words from the passage.",
+      "reasons": [],
+      "coverage": 0.8333333333333334
+    },
+    {
+      "id": "c07",
+      "semanticLabel": "cannot_judge",
+      "lexicalPrediction": "cannot_judge",
+      "match": true,
+      "note": "English claim citing a Bangla passage; lexical overlap cannot judge it.",
+      "reasons": [
+        "cross_language"
+      ],
+      "coverage": null
+    },
+    {
+      "id": "c08",
+      "semanticLabel": "verified",
+      "lexicalPrediction": "verified",
+      "match": true,
+      "note": "Bangla claim supported by a Bangla passage.",
+      "reasons": [],
+      "coverage": 0.8333333333333334
+    },
+    {
+      "id": "c09",
+      "semanticLabel": "uncited",
+      "lexicalPrediction": "uncited",
+      "match": true,
+      "note": "Substantial statement with no citation marker.",
+      "reasons": [
+        "no_citation"
+      ],
+      "coverage": null
+    },
+    {
+      "id": "c10",
+      "semanticLabel": "unsupported",
+      "lexicalPrediction": "unsupported",
+      "match": true,
+      "note": "Unsupported number and wrong claim together.",
+      "reasons": [
+        "unsupported_number"
+      ],
+      "coverage": 0.14285714285714285
+    }
+  ]
+}

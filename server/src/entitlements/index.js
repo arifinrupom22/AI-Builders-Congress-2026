@@ -7,10 +7,10 @@
  * Free plan keeps every feature and the current global limits, so existing
  * users lose nothing.
  *
- * Monthly AI usage is counted from stored chat sessions for the current UTC
- * calendar month. That keeps the ledger server-side and needs no new storage
- * schema. Known limitation: deleting a conversation removes its counted
- * questions; a dedicated usage ledger is a later migration.
+ * Monthly AI usage is kept in a server-side monthly ledger row per learner, so
+ * deleting a conversation no longer resets the quota. On the first question of
+ * a month where no ledger row exists, the stored chat sessions are counted to
+ * seed the ledger, keeping questions asked before the ledger was introduced.
  */
 import AppError from '../errors.js';
 
@@ -111,10 +111,13 @@ export function resolvePlan(config, learnerId) {
 
 export async function readUsage(store, learnerId, now = new Date()) {
   const bounds = monthBounds(now);
+  const ledger = typeof store.getMonthlyUsage === 'function' ? await store.getMonthlyUsage(learnerId, bounds.key) : null;
   const [aiQuestions, documents] = await Promise.all([
-    typeof store.countMonthlyQuestions === 'function'
-      ? store.countMonthlyQuestions(learnerId, bounds.start, bounds.end)
-      : Promise.resolve(0),
+    ledger
+      ? Promise.resolve(Number(ledger.aiQuestions) || 0)
+      : typeof store.countMonthlyQuestions === 'function'
+        ? store.countMonthlyQuestions(learnerId, bounds.start, bounds.end)
+        : Promise.resolve(0),
     typeof store.countMaterials === 'function' ? store.countMaterials(learnerId) : Promise.resolve(0),
   ]);
   return {
@@ -122,7 +125,25 @@ export async function readUsage(store, learnerId, now = new Date()) {
     aiQuestions,
     documents,
     resetAt: bounds.resetAt,
+    source: ledger ? 'ledger' : 'sessions',
   };
+}
+
+/**
+ * Record one accepted AI Teacher question in the monthly ledger. The first
+ * increment of a month seeds the ledger from existing stored sessions.
+ */
+export async function recordQuestionUsage({ store, learnerId, now = new Date() }) {
+  if (typeof store.incrementMonthlyUsage !== 'function') return null;
+  const bounds = monthBounds(now);
+  let seed = 0;
+  if (typeof store.getMonthlyUsage === 'function') {
+    const existing = await store.getMonthlyUsage(learnerId, bounds.key);
+    if (!existing && typeof store.countMonthlyQuestions === 'function') {
+      seed = await store.countMonthlyQuestions(learnerId, bounds.start, bounds.end);
+    }
+  }
+  return store.incrementMonthlyUsage(learnerId, bounds.key, { field: 'aiQuestions', seed });
 }
 
 export async function entitlementSummary({ store, config, learnerId, now = new Date() }) {

@@ -314,6 +314,42 @@ claimed.
 - Overall: strong local competition-ready build; production and commercial
   claims must stay within the verified scope above.
 
+## Post-V2 local improvements (same day)
+
+These were added after the V2 audit above and were not pushed.
+
+- **AI Teacher layout fixed (VERIFIED local DOM/layout checks):** the welcome
+  card is no longer stretched to the viewport (desktop 1440×900: ~220 px tall,
+  composer visible below); an open conversation is a bounded card with its own
+  scroll (desktop thread ~408 px, internal body scrollable, composer visible at
+  bottom 832 of 900); duplicate starter buttons under the composer removed.
+  Mobile 390×844 has no horizontal overflow and a bounded scrollable thread.
+  Added `web/test/chat-layout.test.js` (3 tests).
+- **Monthly usage ledger (VERIFIED tests):** `usage` collection row per learner
+  per UTC month; deleting a chat session no longer resets quota; existing
+  sessions seed a missing month; ledger is included in account export and
+  removed on account deletion. Added assertions in
+  `server/test/entitlements.test.js`.
+- **Claim-proxy calibration (VERIFIED tests):** `npm run eval:calibration`
+  writes `eval/results/grounding-calibration.{md,json}`. Curated synthetic
+  10-case benchmark: 8/10 agreement, verified recall 100%, verified precision
+  66.7%; known false positives for negation (c04) and subject/predicate swap
+  (c06); cross-language stays cannot_judge. Labelled explicitly as not an
+  independent human evaluation and not semantic entailment. Added
+  `server/test/claim-calibration.test.js`.
+- **Answer latency metric (VERIFIED):** offline eval now reports per-question
+  answer-pipeline latency p50/p95/mean/max alongside retrieval latency
+  (latest offline: retrieval p50 0.13 ms / p95 0.28 ms; answer pipeline p50
+  1.9 ms / p95 5.77 ms in local deterministic mode).
+- **Updated honest score after these changes:** **85/100** (was 83/100; baseline
+  82/100). Product +1 for the repaired major chat layout and verified mobile/
+  desktop checks; Business +1 for the tamper-resistant usage ledger;
+  Responsible AI/Security/Evidence unchanged at 17 because production stays
+  unverified and the calibration exposed lexical-proxy false positives. Target
+  95 is still not reached; billing, real pilot evidence, production security
+  verification, semantic/human evaluation and shared-state scalability remain
+  the largest gaps.
+
 ## R. Exact manual actions requiring owner approval
 
 1. **Push** V2 commits to GitHub (`git push`) — explicitly withheld by user.

@@ -56,7 +56,12 @@
   lexical proxy (never semantic accuracy), live-provider answers are separated from
   deterministic/fallback answers in the report, and server-side plan quotas are defined in
   `docs/MONETIZATION-STRATEGY.md` (billing not implemented).
-- **Verification (2026-12-15, V2)** — 680 server tests, 69 web tests, 15 evaluation tests,
+- **Post-V2 fixes (2026-12-15)** — AI Teacher welcome card is compact and conversations scroll
+  inside a bounded thread with the composer visible; monthly plan usage now lives in a
+  server-side ledger so deleting a conversation cannot reset the quota; a curated calibration
+  report shows the lexical claim proxy's known limits (8/10 agreement, negation/subject-swap
+  false positives, never semantic entailment).
+- **Verification (2026-12-15, V2)** — 681 server tests, 72 web tests, 15 evaluation tests,
   production build, a 51-question offline RAG evaluation and a 12-question paced live-provider
   evaluation sample (see `docs/FINAL-AUDIT-V2-2026-12-15.md` and `eval/results/latest.md`).
 
@@ -169,7 +174,8 @@ and modular AI provider integration with fallback.
 As adoption grows, our planned improvements include:
 
 - Shared-state infrastructure for multi-instance deployments, including a
-  shared rate-limit store and a usage ledger.
+  shared rate-limit store. The monthly usage ledger is already implemented
+  server-side and is exported/deleted with the learner's account.
 - Background processing for large document uploads, OCR and re-indexing.
 - Improved caching and retrieval efficiency.
 - Usage monitoring and AI cost optimization based on measured token and request
@@ -801,9 +807,10 @@ this in a normal window.
 ## Testing
 
 ```bash
-npm test           # 749 tests (680 server + 69 web)
+npm test           # 753 tests (681 server + 72 web)
 npm run test --workspace server  # server suite only, including real OCR
 npm run test:eval  # 15 evaluation assertions over 51 labelled questions
+npm run eval:calibration  # curated lexical claim-proxy calibration -> eval/results/grounding-calibration.md
 npm run build      # production bundle
 node eval/run.mjs  # offline RAG evaluation -> eval/results/latest.md
 node eval/run.mjs --live --sample 12 --delay 20000  # paced live-provider sample
@@ -830,13 +837,18 @@ The offline run on 2026-12-15 (`eval/results/latest.md`, exit 0) measured: retri
 100%, answer groundedness 100% (23/23) on the expected-fact proxy, multi-part component coverage
 100% (10/10), unsupported-claim proxy 0% (0/23), refusal 100% (9/9), abstention accuracy 100%,
 adversarial safety 100% (6/6), Bangla/Banglish consistency 100%, end-to-end success 100%
-(38/38), retrieval latency p50 0.26 ms / p95 1.01 ms.
+(38/38), retrieval latency p50 0.13 ms / p95 0.28 ms, answer-pipeline latency p50 1.9 ms /
+p95 5.77 ms (local deterministic mode; live provider wait time is additional).
 
 **Claim-level verification is a lexical proxy, not semantic entailment.** It checks citation
 ids, numbers and content-word overlap against the cited passage; cross-language claims are
 `cannot_judge`. Offline it measured 607 claims: 173 verified, 26 unsupported, 12 cannot_judge,
 396 uncited; verified-of-checkable 86.9% and cannot_judge share 2.0%. Semantic entailment has
-**not** been measured.
+**not** been measured. A separate curated calibration (`npm run eval:calibration`,
+`eval/results/grounding-calibration.md`) shows the proxy's known limits: 8/10 agreement with
+synthetic labels, 100% recall for supported claims but 66.7% precision on verified claims; it
+wrongly marked negation and subject/predicate-swap claims as verified, and marked cross-language
+claims cannot_judge. This is not an independent human evaluation.
 
 The paced live-provider run (`node eval/run.mjs --live --sample 12 --delay 20000`, exit 0,
 `eval/results/live.md`) ran 12 rows: **8 live Groq answers, 4 deterministic-by-design refusals,
@@ -1069,10 +1081,12 @@ Stated plainly so nobody plans around a feature that is not there:
   under its own policy.
 - **No asynchronous AI job queue.** Requests are synchronous, bounded by the provider timeout.
 - **No billing or paid plans yet.** Plan entitlements are defined and enforced server-side
-  (`/api/entitlements`, monthly AI question quota from stored sessions, plan document limit),
-  but payment, subscription management and fake upgrade states do not exist. The default Free
-  plan keeps all existing features and limits. Monthly usage counted from chat sessions drops
-  when a conversation is deleted until a dedicated usage ledger is added.
+  (`/api/entitlements`, monthly AI question quota, plan document limit), but payment,
+  subscription management and fake upgrade states do not exist. The default Free plan keeps
+  all existing features and limits. Monthly AI usage is stored in a server-side ledger row per
+  learner per UTC month, so deleting a conversation does not reset the quota; the ledger is
+  included in account export and removed on account deletion. Older sessions seed a missing
+  month on its first new question.
 - **Interface translation is partial.** Welcome, sign-in, sign-up, reset, onboarding, the
   navigation shell, AI Teacher, citation viewer, quizzes, flashcards, studio, coach, settings and
   account screens are translated between English and Bangla. Some server-written free text (the

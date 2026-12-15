@@ -31,11 +31,12 @@ exists and no revenue has been tested.
 - **Document limit**: ingestion checks the plan's `maxDocuments` instead of a
   single global constant. `/api/materials/meta/options` reports the caller's
   plan limit.
-- **Usage accounting**: monthly AI questions are counted on the server from
-  stored chat sessions (user messages in the current UTC calendar month).
-  Clients cannot inflate or reset usage through a header. Known limitation:
-  deleting a conversation removes its counted questions; a dedicated usage
-  ledger collection is the planned fix before paid billing.
+- **Usage accounting**: monthly AI questions are counted in a server-side
+  ledger row per learner per UTC calendar month (`usage` collection), so
+  deleting a conversation cannot reset the quota. The ledger is included in
+  account export and removed on account deletion. On the first question of a
+  month with no ledger row yet, stored chat sessions seed the count so older
+  questions are not lost. Clients cannot change usage through a header.
 - **Entitlement endpoint**: `GET /api/entitlements` returns the caller's plan,
   feature flags, usage, remaining quota, reset timestamp and billing status.
   It never returns another learner's assignment. It returns `plan: null` when
@@ -63,8 +64,10 @@ exists and no revenue has been tested.
    pilots using admin-assigned plans.
 2. Add a real billing provider, webhook handling, and server-owned subscription
    state; map provider products to plan ids.
-3. Add a persistent usage ledger (one row per learner per month) so quotas
-   survive conversation deletion and can be audited.
+3. Audit/report on the existing monthly usage ledger rows (they already survive
+   conversation deletion and are exported/deleted with the account); move the
+   ledger to a dedicated SQL table with row-level constraints when billing is
+   added.
 4. Introduce paid-only capabilities only when they actually exist (for example
    institution cohort dashboards); do not gate existing features retroactively
    without a clear free tier.

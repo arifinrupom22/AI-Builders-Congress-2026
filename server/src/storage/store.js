@@ -133,6 +133,12 @@ export async function createStore({ dataDir, logger, adapters = null }) {
   // is deleted as soon as it is used or when the password changes.
   const passwordResets = collection('password-resets', []);
   const plans = collection('study-plans', []);
+  /**
+   * Monthly plan usage per learner. One row per learner per UTC month, so a
+   * quota cannot be reset by deleting a chat session. Exported and deleted
+   * with the rest of the learner's data.
+   */
+  const usage = collection('usage', []);
   // One learning profile per learner: goals, subjects, exam date, study
   // preferences and topics the learner marked for revision. It never stores
   // derived progress; that is always read from attempts and ratings.
@@ -767,7 +773,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
      * row id. Password hashes are removed before a record ever leaves here.
      */
     async collectLearnerData(learnerId) {
-      const [mats, sess, quizRows, attemptRows, deckRows, reviewRows, visualRows, pathRows, planRows, profileRows, figureRows] =
+      const [mats, sess, quizRows, attemptRows, deckRows, reviewRows, visualRows, pathRows, planRows, profileRows, figureRows, usageRows] =
         await Promise.all([
           materials.read(),
           sessions.read(),
@@ -780,6 +786,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
           plans.read(),
           profiles.read(),
           figures.read(),
+          usage.read(),
         ]);
       const mine = (rows) => rows.filter((row) => row.learnerId === learnerId);
       const ownedMaterials = mine(mats);
@@ -801,6 +808,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
         figures: mine(figureRows),
         learningPaths: mine(pathRows),
         studyPlans: mine(planRows),
+        usage: mine(usageRows),
         savedSummaries: mine(await summaries.read()),
         learningProfile: mine(profileRows)[0] ?? null,
       };
@@ -839,6 +847,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
       await purge(plans, 'plans');
       await purge(summaries, 'savedSummaries');
       await purge(profiles, 'profiles');
+      await purge(usage, 'usage');
       return removed;
     },
 
@@ -1187,6 +1196,42 @@ export async function createStore({ dataDir, logger, adapters = null }) {
         }
       }
       return count;
+    },
+
+    async getMonthlyUsage(learnerId, monthKey) {
+      const all = await usage.read();
+      const row = all.find((entry) => entry.learnerId === learnerId && entry.month === monthKey);
+      return row ? { ...row } : null;
+    },
+
+    /**
+     * Increment a monthly usage counter. When no ledger row exists yet, `seed`
+     * carries the month's already-counted questions so a feature introduced
+     * mid-month keeps its history. The read-modify-write runs inside the
+     * collection's update queue, so concurrent requests cannot lose a count.
+     */
+    async incrementMonthlyUsage(learnerId, monthKey, { field = 'aiQuestions', seed = 0 } = {}) {
+      if (!['aiQuestions'].includes(field)) throw new Error(`Unknown usage field: ${field}`);
+      let result = null;
+      await usage.update((list) => {
+        const stamp = nowIso();
+        let row = list.find((entry) => entry.learnerId === learnerId && entry.month === monthKey);
+        if (!row) {
+          row = {
+            id: crypto.randomUUID(),
+            learnerId,
+            month: monthKey,
+            aiQuestions: Math.max(0, Math.floor(Number(seed) || 0)),
+            createdAt: stamp,
+            updatedAt: stamp,
+          };
+          list.push(row);
+        }
+        row[field] = (Number(row[field]) || 0) + 1;
+        row.updatedAt = nowIso();
+        result = { ...row };
+      });
+      return result;
     },
 
     async listSessions(learnerId, { limit = 20 } = {}) {

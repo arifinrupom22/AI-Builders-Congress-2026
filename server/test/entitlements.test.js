@@ -89,6 +89,12 @@ test('chat route enforces the monthly quota server-side and reports entitlements
   const first = await h.api.post('/api/chat', { question: 'What does photosynthesis do?', mode: 'simple' });
   assert.equal(first.status, 200, JSON.stringify(first.body));
 
+  // Deleting the conversation must not reset the monthly quota.
+  const sessions = await h.store.listSessions('test-learner', { limit: 10 });
+  assert.equal(sessions.length, 1);
+  const deleted = await h.api.del(`/api/chat/sessions/${sessions[0].id}`);
+  assert.equal(deleted.status, 200, JSON.stringify(deleted.body));
+
   const second = await h.api.post('/api/chat', { question: 'What does photosynthesis do?', mode: 'simple' });
   assert.equal(second.status, 429, JSON.stringify(second.body));
   assert.equal(second.body.error.code, 'plan_quota_exceeded');
@@ -101,4 +107,12 @@ test('chat route enforces the monthly quota server-side and reports entitlements
   assert.equal(entitlements.body.quota.used, 1);
   assert.equal(entitlements.body.quota.limit, 1);
   assert.equal(entitlements.body.billingImplemented, false);
+
+  // Usage rows belong to the learner: exported with the account, removed on deletion.
+  const exported = await h.store.collectLearnerData('test-learner');
+  assert.equal(exported.usage.length, 1);
+  assert.equal(exported.usage[0].aiQuestions, 1);
+  const removed = await h.store.deleteLearnerData('test-learner');
+  assert.equal(removed.usage, 1);
+  assert.equal(await h.store.getMonthlyUsage('test-learner', new Date().toISOString().slice(0, 7)), null);
 });

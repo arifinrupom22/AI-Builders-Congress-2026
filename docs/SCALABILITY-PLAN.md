@@ -18,8 +18,11 @@ section 4 are proposed operational triggers, not measured current values.
   scanned PDFs can occupy a request for a long time.
 - Provider handling: timeout, cooldown and fallback chain in provider/teacher
   code; provider state is in memory.
-- Entitlements: server-side monthly quota counted from stored chat sessions;
-  default Free limits match current global limits.
+- Entitlements: server-side monthly quota stored in a `usage` ledger row per
+  learner per UTC month (older sessions seed a missing month); default Free
+  limits match current global limits. The ledger row is generic JSON, so the
+  Supabase `records` table stores it without a schema migration; a dedicated
+  SQL table with constraints is a Stage 2 cleanup.
 - Logging: structured request logs with request id and learner id; no secrets.
 
 ## 2. What breaks with multiple instances
@@ -32,6 +35,7 @@ section 4 are proposed operational triggers, not measured current values.
 | Uploaded files / passages | local disk or Supabase Storage | must be shared | Supabase Storage is already supported |
 | Background work | none | long requests tie up instances | database-backed job table + worker |
 | Chat sessions | storage collection | safe if using shared database | already shared via Supabase |
+| Monthly usage ledger | storage collection | safe if shared database; read-modify-write depends on collection update serialisation | already shared via Supabase; verify row-level locking before high concurrency |
 
 There is no need to introduce Redis or a job framework today; a PostgreSQL
 table is sufficient for the first multi-instance step.
@@ -62,7 +66,8 @@ inconsistencies, or upload/OCR requests causing visible latency for other
 users.
 Actions: Supabase PostgreSQL + Storage for all state, PostgreSQL rate-limit
 counters, database-backed ingestion jobs, background worker on the same
-service or a small worker service, dedicated usage ledger table.
+service or a small worker service, dedicated usage ledger table with row
+constraints and atomic increment.
 
 **Stage 3 — Institutional / multi-instance platform.**
 Trigger (proposed): sustained multi-instance load, institution pilots requiring
