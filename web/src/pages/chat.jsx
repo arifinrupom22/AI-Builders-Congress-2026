@@ -688,8 +688,10 @@ export default function ChatPage({ route }) {
         ? bn ? 'শুধু উপকরণ' : 'Material only'
         : bn ? 'উপকরণ + AI' : 'Material + AI';
 
+  const hasConversation = thread.length > 0 || asking || loadingThread;
+
   return (
-    <div className="page chat chat--ask">
+    <div className={`page chat chat--ask${hasConversation ? ' chat--conversation' : ''}`}>
       {thread.length > 0 || asking || loadingThread ? (
         <Card
           className="chat__thread-card"
@@ -1072,16 +1074,6 @@ export default function ChatPage({ route }) {
           />
         ) : null}
 
-        {!asking && starterPrompts.length ? (
-          <div className="chat__starters">
-            {starterPrompts.map((prompt) => (
-              <button key={prompt} type="button" className="starter" onClick={() => ask(prompt)}>
-                <Icon name="lightbulb" size={15} />
-                <span>{prompt}</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
       </Card>
 
       <Card

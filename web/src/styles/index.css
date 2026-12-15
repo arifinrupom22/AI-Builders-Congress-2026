@@ -8012,11 +8012,37 @@ select.ls-input {
 .page.chat--ask {
   display: grid;
   grid-template-columns: minmax(205px, 250px) minmax(0, 1fr);
-  grid-template-rows: minmax(250px, 1fr) auto;
-  align-items: stretch;
+  grid-template-rows: auto auto;
+  align-items: start;
   gap: var(--s4);
-  min-height: max(500px, calc(100dvh - 250px));
+  min-height: 0;
   max-width: none;
+}
+
+/* With a conversation open, the right column fills the visible page: the
+   thread takes the free space and scrolls inside itself, while the composer
+   stays visible underneath. The empty welcome state above stays compact. */
+.page.chat--ask.chat--conversation {
+  grid-template-rows: minmax(0, 1fr) auto;
+  align-items: stretch;
+  height: calc(100dvh - 170px);
+  min-height: 480px;
+  max-height: 920px;
+}
+
+.chat--conversation .chat__thread-card {
+  max-height: none;
+  height: 100%;
+}
+
+.chat--conversation .chat__recent {
+  max-height: none;
+  height: 100%;
+  align-self: stretch;
+}
+
+.chat--conversation .chat__ask {
+  align-self: end;
 }
 
 .chat__recent {
@@ -8025,7 +8051,8 @@ select.ls-input {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  align-self: stretch;
+  max-height: min(760px, calc(100dvh - 180px));
+  align-self: start;
   margin: 0;
 }
 
@@ -8092,9 +8119,12 @@ select.ls-input {
   margin: 0;
 }
 
+/* The chat card keeps a readable maximum height so the composer stays in
+   reach. Old turns scroll inside the card; the page itself can still scroll. */
 .chat__thread-card {
   display: flex;
   flex-direction: column;
+  max-height: max(260px, min(680px, calc(100dvh - 380px)));
 }
 
 .chat__thread-card .ls-card__body {
@@ -8104,17 +8134,21 @@ select.ls-input {
   scroll-behavior: smooth;
 }
 
+/* The empty state is a compact welcome card, not a full-height placeholder.
+   Its height follows its starters so the composer sits directly underneath. */
 .chat__welcome .ls-card__body {
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  min-height: 220px;
+  justify-content: flex-start;
+  min-height: 0;
+  padding-top: var(--s3);
+  padding-bottom: var(--s4);
 }
 
 .chat__ask {
   grid-column: 2;
   grid-row: 2;
-  align-self: end;
+  align-self: start;
   margin: 0;
 }
 
@@ -8365,16 +8399,22 @@ select.ls-input {
 }
 
 @media (max-width: 640px) {
-  .page.chat--ask {
+  .page.chat--ask,
+  .page.chat--ask.chat--conversation {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(260px, 1fr) auto;
+    grid-template-rows: auto auto auto;
     min-height: 0;
+    height: auto;
+    max-height: none;
   }
 
-  .chat__recent {
+  .chat__recent,
+  .chat--conversation .chat__recent {
     grid-column: 1;
     grid-row: 1;
     max-height: 230px;
+    height: auto;
+    align-self: start;
   }
 
   .chat__recent .ls-card__body {
@@ -8383,14 +8423,23 @@ select.ls-input {
   }
 
   .chat__thread-card,
-  .chat__welcome {
+  .chat__welcome,
+  .chat--conversation .chat__thread-card {
     grid-column: 1;
     grid-row: 2;
   }
 
-  .chat__ask {
+  .chat__thread-card,
+  .chat--conversation .chat__thread-card {
+    max-height: min(52dvh, 460px);
+    height: auto;
+  }
+
+  .chat__ask,
+  .chat--conversation .chat__ask {
     grid-column: 1;
     grid-row: 3;
+    align-self: start;
   }
 
   .chat__ask .ls-card__head {
@@ -8416,7 +8465,7 @@ select.ls-input {
 
 .chat--ask .chat__starters {
   max-width: none;
-  margin: var(--s5) 0 0;
+  margin: var(--s3) 0 0;
 }
 
 /* The answer as it is written. It is a draft: the checked answer, with its
