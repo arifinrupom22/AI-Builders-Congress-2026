@@ -125,7 +125,17 @@ export function searchIndex(index, query, { topK = 4, minScore = 0, aliasTerms =
   // majority-unknown question is refused and the student is told which words
   // their material does not contain.
   const maxUnknownTerms = Math.max(1, Math.floor(unique.length * 0.5));
-  const vocabularyOk = unknownTerms.length <= maxUnknownTerms;
+  let vocabularyOk = unknownTerms.length <= maxUnknownTerms;
+  // A comparison asks about two things. If the material has never seen one of
+  // them, matching the other word is not enough: "Difference between C
+  // programming and Java" matched "programmed algorithm" in a mechatronics
+  // note while "java" was unknown, and that unrelated passage became the
+  // source of a nonsensical answer. Refuse the comparison instead, so the
+  // Material + AI path gives a general explanation.
+  const COMPARISON_RE = /\b(?:difference|differences|compare|comparison|versus|vs\.?|distinguish|distinction)\b/i;
+  if (vocabularyOk && unknownTerms.length > 0 && COMPARISON_RE.test(String(query ?? ''))) {
+    vocabularyOk = false;
+  }
 
   const maxBm25 = scored.reduce((max, s) => Math.max(max, s.bm25), 0);
 

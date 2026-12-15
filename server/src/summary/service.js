@@ -1,5 +1,6 @@
 import { normaliseText, pdfOverviewText, legacyBanglaPagesFromPassages } from '../documents/extract.js';
 import { docxToText, odtToText, legacyDocToText, rtfToText } from '../documents/office.js';
+import { cleanOcrText } from '../documents/ocr.js';
 import { contentTokens, sentences } from '../retrieval/tokenize.js';
 import {
   preparePassages,
@@ -520,7 +521,12 @@ export function createSummaryService({ store, retrieval, provider, config, logge
     const resolvedStudentContext = studentContext || describeEducation(learningProfile);
 
     const all = await retrieval.allPassages(learnerId, materialIds);
-    const usable = filterSummaryPassages(all);
+    // Older uploads stored raw OCR text with scanner watermarks and lone
+    // letters. Clean it here as well so an existing document gets a clean
+    // summary, clean citation excerpts and clean key terms without re-upload.
+    const usable = filterSummaryPassages(all).map((passage) =>
+      passage?.source === 'ocr' ? { ...passage, text: cleanOcrText(passage.text ?? '') } : passage,
+    );
 
     // Validate the requested document ids before anything is read from them.
     // A stale id (a deleted upload, or a document that failed to index) used to

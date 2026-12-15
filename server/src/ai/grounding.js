@@ -12,6 +12,7 @@
  *     as a source.
  */
 import { normaliseForSearch, contentTokens, tokenize } from '../retrieval/tokenize.js';
+import { cleanOcrText } from '../documents/ocr.js';
 
 /** Instruction-like text found inside uploaded documents. */
 export const INJECTION_PATTERNS = [
@@ -134,6 +135,12 @@ export function normaliseCitationMarkers(answerText) {
  * Keep only citations that point at passages we actually retrieved.
  * @returns {{citations:object[], invalidIds:string[], citedIds:string[]}}
  */
+function citationSnippet(passage) {
+  const raw = String(passage.text ?? '');
+  const text = passage.source === 'ocr' ? cleanOcrText(raw) : raw;
+  return text.length > 320 ? `${text.slice(0, 320).trimEnd()}...` : text;
+}
+
 export function validateCitations(answerText, passages) {
   const byId = new Map(passages.map((p) => [p.id, p]));
   const seen = new Set();
@@ -157,7 +164,7 @@ export function validateCitations(answerText, passages) {
       source: p.source ?? 'text',
       ...(Number.isFinite(p.ocrConfidence) ? { ocrConfidence: p.ocrConfidence } : {}),
       heading: p.heading,
-      snippet: p.text.length > 320 ? `${p.text.slice(0, 320).trimEnd()}...` : p.text,
+      snippet: citationSnippet(p),
       relevance: p.score,
     };
   });

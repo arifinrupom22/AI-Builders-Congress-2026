@@ -12,6 +12,8 @@ import AppError from '../errors.js';
 import { parseBody } from './validate.js';
 import { assertSafeId } from '../storage/store.js';
 import { SUMMARY_LENGTHS, SUMMARY_STYLES, DEFAULT_SUMMARY_LENGTH } from '../ai/prompts.js';
+import { cleanOcrText } from '../documents/ocr.js';
+import { isUsefulKeyTerm } from '../ai/keyterms.js';
 
 const summarySchema = z.object({
   materialIds: z.array(z.string().trim()).max(50).nullable().optional(),
@@ -94,6 +96,33 @@ export function buildSavedSummaries({ learnerId, result, request }) {
     });
   }
   return records;
+}
+
+/**
+ * Clean a saved summary written before OCR noise was filtered at the source,
+ * so reopening an old summary does not show "A", "N" or watermark lines as
+ * its citation excerpts or "ii", "গ" as key terms.
+ */
+export function sanitiseSavedSummary(record) {
+  if (!record || typeof record !== 'object') return record;
+  const cleanCitation = (citation) => {
+    if (!citation || typeof citation !== 'object') return citation;
+    if (citation.source !== 'ocr') return citation;
+    return { ...citation, snippet: cleanOcrText(citation.snippet ?? '') };
+  };
+  const cleanKeyTerms = (terms) =>
+    Array.isArray(terms) ? terms.filter((term) => isUsefulKeyTerm(term?.term)) : terms;
+  return {
+    ...record,
+    citations: Array.isArray(record.citations) ? record.citations.map(cleanCitation) : record.citations,
+    keyTerms: cleanKeyTerms(record.keyTerms),
+    pages: Array.isArray(record.pages)
+      ? record.pages.map((page) => ({
+          ...page,
+          citations: Array.isArray(page.citations) ? page.citations.map(cleanCitation) : page.citations,
+        }))
+      : record.pages,
+  };
 }
 
 export function summaryRouter({ summaryService, store = null }) {
@@ -188,7 +217,7 @@ export function summaryRouter({ summaryService, store = null }) {
     const summary = await store.getSavedSummary(id, req.learnerId);
     if (!summary) throw AppError.notFound('That saved summary was not found.');
     const { learnerId: _owner, ...safe } = summary;
-    res.json({ summary: safe });
+    res.json({ summary: sanitiseSavedSummary(safe) });
   });
 
   router.delete('/saved/:id', async (req, res) => {

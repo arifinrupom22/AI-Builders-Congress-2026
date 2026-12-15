@@ -21,6 +21,7 @@ import { randomUUID } from 'node:crypto';
 import { contentTokens, sentences, detectQuestionLanguage } from '../retrieval/tokenize.js';
 import { extractKeyTerms } from '../ai/keyterms.js';
 import { preparePassages, screenPassage } from '../ai/grounding.js';
+import { cleanOcrText } from '../documents/ocr.js';
 import { buildVisualMessages } from '../ai/prompts.js';
 import { selectSpread } from '../summary/service.js';
 import { parseModelJson } from '../ai/modelJson.js';
@@ -871,7 +872,10 @@ export function buildCitations(usedIds, passages) {
       documentName: p.documentName,
       pageNumber: p.pageNumber,
       heading: p.heading ?? null,
-      snippet: p.text.length > 320 ? `${p.text.slice(0, 320).trimEnd()}...` : p.text,
+      snippet: (() => {
+        const text = p.source === 'ocr' ? cleanOcrText(p.text ?? '') : String(p.text ?? '');
+        return text.length > 320 ? `${text.slice(0, 320).trimEnd()}...` : text;
+      })(),
     });
   }
   return citations;

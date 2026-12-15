@@ -184,6 +184,31 @@ test('retrieval: one unknown word does not refuse a question the material does a
   assert.match(search.results[0].text, /Chlorophyll/);
 });
 
+test('retrieval: one matched word from a two-word question is not enough to call it covered', async (t) => {
+  const core = await createCore();
+  t.after(() => core.close());
+
+  // The note says "programmed algorithm"; the question is about C programming
+  // and Java. "programmed" and "programming" share a stem, but "java" is not
+  // in the material at all, so this is not a question the material answers.
+  await seed(
+    core,
+    'student-a',
+    'mechatronics-notes.txt',
+    'Microprocessor System for Control. It receives signals from sensors and processes the information according to a programmed algorithm.',
+  );
+
+  const search = await core.retrieval.search({
+    learnerId: 'student-a',
+    query: 'Difference between C programming and Java',
+  });
+
+  assert.equal(search.supported, false, 'one known word and one unknown word must not pass the gate');
+  assert.equal(search.vocabularyOk, false);
+  assert.equal(search.unknownTerms.includes('java'), true);
+  assert.equal(search.results.length, 0);
+});
+
 test('retrieval: a question with no known vocabulary at all is still refused', async (t) => {
   const core = await createCore();
   t.after(() => core.close());

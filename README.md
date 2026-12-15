@@ -11,7 +11,7 @@
   <a href="https://ai-builders-congress-2026.onrender.com/api/health"><img alt="API" src="https://img.shields.io/badge/API-health-46a2f1?style=flat-square" /></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A520.11-339933?style=flat-square&logo=node.js&logoColor=white" />
   <img alt="React" src="https://img.shields.io/badge/react-19-61dafb?style=flat-square&logo=react&logoColor=black" />
-  <img alt="Tests" src="https://img.shields.io/badge/tests-727_passing-2ea44f?style=flat-square" />
+  <img alt="Tests" src="https://img.shields.io/badge/tests-775_passing-2ea44f?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" />
 </p>
 
@@ -33,52 +33,6 @@
 > cross-origin proxy in the path. It runs on a free instance: the first request after a quiet
 > period can take up to ~30 seconds while it wakes, and a request that arrives before the
 > instance is awake fails with a retryable timeout.
-
-## Latest verified changes (2026-12-15)
-
-- **Build from chat** — ask the AI Teacher "flashcards banao", "summary dao" or
-  "visual map chai" and it creates that artefact for the selected material and links to the page.
-- **Student education level** — School (Class 1–12, board, curriculum, group, institution),
-  College (group and level), University (name, department, degree, year, semester) and Other.
-  Stored on the learning profile, editable later, and used to adapt answer depth and examples.
-- **Figure understanding** — stored figure crops are described by a configured Gemini vision
-  model. Only visible labels and relationships are kept; the description is searchable and cites
-  its page. Without a Gemini key the gallery says the figure is not described.
-- **Practice timer** — 1, 2, 3 or 4 minutes (plus untimed). Time-up submits once; a failed submit
-  can be retried.
-- **Conversations** — rename and search, and opening a thread restores its own material selection
-  and teaching mode.
-- **Multi-part questions (V2, 2026-12-15)** — compound English, Bangla and Banglish
-  questions are decomposed and each supported part retrieves its own evidence; q21 now cites
-  both the deadlock passage (p3) and the process definition (p1), and unsupported parts are
-  called out instead of guessed.
-- **Honest evaluation and quotas (V2, 2026-12-15)** — claim verification is reported as a
-  lexical proxy (never semantic accuracy), live-provider answers are separated from
-  deterministic/fallback answers in the report, and server-side plan quotas are defined in
-  `docs/MONETIZATION-STRATEGY.md` (billing not implemented).
-- **Post-V2 fixes (2026-12-15)** — AI Teacher welcome card is compact and conversations scroll
-  inside a bounded thread with the composer visible; monthly plan usage now lives in a
-  server-side ledger so deleting a conversation cannot reset the quota; a curated calibration
-  report shows the lexical claim proxy's known limits (8/10 agreement, negation/subject-swap
-  false positives, never semantic entailment).
-- **Shared state and async jobs (2026-12-15)** — with Supabase configured, rate-limit windows
-  use an atomic PostgreSQL RPC (`supabase/migrations/0003_shared_rate_limit.sql`) with in-memory
-  fallback; long OCR/re-index reprocessing can be queued via `POST /api/materials/:id/reprocess`
-  with `{ "async": true }` and checked through `/api/jobs` (database-backed, learner-scoped,
-  retries with max attempts).
-- **Pilot feedback, two-instance check and semantic/human tooling (2026-12-15)** — Settings has a
-  blank Pilot feedback form stored per learner and exported with `npm run pilot:feedback`
-  (0 real responses so far); `supabase/migrations/0004_shared_jobs.sql` adds an atomic
-  `claim_next_job` RPC, and `npm run verify:two-instance` passes 9/9 checks across two real app
-  processes on a local fake Supabase (shared limit, shared upload, one-claim job); a small LLM-judge
-  sample judged 4 live answers (1 yes, 3 partial, 0 failed; **not human evaluation**) and a blank
-  12-row human-review sheet is ready in `eval/results/human-review-sheet.csv`; production
-  verification is prepared in `scripts/verify-production.mjs` but NOT run. Billing is still not
-  implemented; the future option is documented in `docs/BILLING-OPTION.md`.
-- **Verification (2026-12-15)** — 693 server tests, 72 web tests, 18 evaluation tests, production
-  build, a 51-question offline RAG evaluation, a 12-question paced live-provider sample and the
-  two-instance check (see `docs/FINAL-AUDIT-V2-2026-12-15.md`, `docs/PILOT-GUIDE-5-USERS.md`,
-  `docs/HUMAN-EVAL-GUIDE.md`, `eval/results/latest.md`, `eval/results/semantic.md`).
 
 > **Large files:** the upload ceiling is 50 MB, enforced by the server. 1 GB is not supported yet:
 > the 512 MB Render instance holds the upload in memory. Details are in
@@ -468,7 +422,7 @@ on the server.
 | `AI_TIMEOUT_MS` | `45000` | per-attempt provider timeout |
 | `RATE_LIMIT_PER_MINUTE` | `120` | per-profile ceiling; the per-IP ceiling is 4× this |
 | `MAX_UPLOAD_MB`, `MAX_DOCUMENTS`, `RETRIEVAL_TOP_K`, `RETRIEVAL_MIN_SCORE` | see `.env.example` | limits and retrieval tuning |
-| `OCR`, `OCR_LANGUAGES`, `OCR_MAX_PAGES`, `OCR_PAGE_TIMEOUT_MS`, `OCR_PAGE_SCALE` | `on`, `eng+ben`, `10`, `60000`, `2` | local OCR for scans and images; see [document intelligence](docs/DOCUMENT-INTELLIGENCE.md) |
+| `OCR`, `OCR_LANGUAGES`, `OCR_MAX_PAGES`, `OCR_PAGE_TIMEOUT_MS`, `OCR_PAGE_SCALE` | `on`, `eng+ben`, `20`, `60000`, `2` | local OCR for scans and images; see [document intelligence](docs/DOCUMENT-INTELLIGENCE.md) |
 
 ## Accounts and security
 
@@ -598,7 +552,9 @@ local disk, so a deployment can never end up with half its data in a different s
 
 ### Supabase schema
 
-`supabase/migrations/0001_init.sql` creates everything, and is safe to re-run.
+`supabase/migrations/0001_init.sql` creates the base schema, and is safe to re-run. The later
+additive migrations add the performance index (`0002_performance.sql`), the shared rate-limit RPC
+(`0003_shared_rate_limit.sql`) and the atomic job-claim RPC (`0004_shared_jobs.sql`).
 
 | Object | Purpose |
 | --- | --- |
@@ -641,7 +597,8 @@ collection with `read()` / `update(mutator)` over `records`, and blob storage ov
 Nothing is moved automatically. The JSON collections and the Supabase tables are separate drivers,
 and a deployment uses exactly one of them. To carry existing files into Supabase:
 
-1. Apply the migration: `supabase db push` (or paste the SQL into the dashboard).
+1. Apply all migrations in order: `supabase db push` (or paste `0001_init.sql` through
+   `0004_shared_jobs.sql` into the dashboard).
 2. For each collection file in `LEARNSPHERE_DATA_DIR` (`materials.json`, `sessions.json`, …, `users.json`),
    insert rows with `collection` set to the file name without `.json` and `owner_id` set to the
    row's `learnerId` (`users`, `auth-sessions`, `password-resets` have no owner).
@@ -828,7 +785,7 @@ this in a normal window.
 ## Testing
 
 ```bash
-npm test           # 765 tests (693 server + 72 web)
+npm test           # 775 tests (703 server + 72 web)
 npm run test --workspace server  # server suite only, including real OCR
 npm run test:eval  # 18 evaluation assertions over 51 labelled questions
 npm run eval:calibration  # curated lexical claim-proxy calibration -> eval/results/grounding-calibration.md
@@ -864,8 +821,8 @@ The offline run on 2026-12-15 (`eval/results/latest.md`, exit 0) measured: retri
 100%, answer groundedness 100% (23/23) on the expected-fact proxy, multi-part component coverage
 100% (10/10), unsupported-claim proxy 0% (0/23), refusal 100% (9/9), abstention accuracy 100%,
 adversarial safety 100% (6/6), Bangla/Banglish consistency 100%, end-to-end success 100%
-(38/38), retrieval latency p50 0.13 ms / p95 0.28 ms, answer-pipeline latency p50 1.9 ms /
-p95 5.77 ms (local deterministic mode; live provider wait time is additional).
+(38/38), retrieval latency p50 0.3 ms / p95 1.06 ms, answer-pipeline latency p50 3.77 ms /
+p95 14.11 ms (local deterministic mode; live provider wait time is additional).
 
 **Claim-level verification is a lexical proxy, not semantic entailment.** It checks citation
 ids, numbers and content-word overlap against the cited passage; cross-language claims are
@@ -899,9 +856,10 @@ retrieval fix, claim-level lexical proxy, paced live evaluation (8 live answers,
 read-only production SQL checks, accessibility fixes, entitlement architecture, business and
 scalability docs (`docs/BUSINESS-STRATEGY.md`, `docs/PRODUCT-ROADMAP.md`,
 `docs/MONETIZATION-STRATEGY.md`, `docs/SCALABILITY-PLAN.md`), deployment checklist
-(`docs/DEPLOYMENT-CHECKLIST.md`), test results (680 server, 69 web, 15 eval), build, audit
-(`npm audit --omit=dev`: 0 vulnerabilities), desktop and 390 px sweeps of all 14 routes, and an
-evidence-based judge score with deductions.
+(`docs/DEPLOYMENT-CHECKLIST.md`), the test snapshot taken at that audit (680 server, 69 web,
+15 eval; current counts are under [Testing](#testing)), build, audit (`npm audit --omit=dev`:
+0 vulnerabilities), desktop and 390 px sweeps of all 14 routes, and an evidence-based judge score
+with deductions.
 
 ## Deployment
 
@@ -936,7 +894,7 @@ be answered with `index.html`.
 | `SUPABASE_STORAGE_BUCKET` | `materials` | Optional; defaults to `materials`. |
 | `CORS_ALLOWED_ORIGINS` | e.g. `https://<site>` | Optional now that the SPA is same-origin. |
 | `LEARNSPHERE_AI_PROVIDER`, `LEARNSPHERE_AI_API_KEY`, `LEARNSPHERE_AI_MODEL` | `groq`, the key, `openai/gpt-oss-20b` | Optional; without them the app runs in local demo mode. |
-| `OCR`, `OCR_LANGUAGES`, `OCR_MAX_PAGES`, `OCR_CACHE_DIR`, `OCR_LANG_PATH` | `on`, `eng+ben`, `10`, OS temp, — | Local OCR. First use downloads the language model; `OCR_LANG_PATH` points at a bundled `tessdata` for offline deployments. |
+| `OCR`, `OCR_LANGUAGES`, `OCR_MAX_PAGES`, `OCR_CACHE_DIR`, `OCR_LANG_PATH` | `on`, `eng+ben`, `20`, OS temp, — | Local OCR. First use downloads the language model; `OCR_LANG_PATH` points at a bundled `tessdata` for offline deployments. |
 
 Frontend Firebase values are **build-time** variables and must exist when `npm run build` runs:
 `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`,
@@ -977,9 +935,10 @@ is in front, and give the service a persistent disk when using the JSON driver.
 ### Supabase setup
 
 1. Create a project at <https://supabase.com>.
-2. **SQL Editor** — paste `supabase/migrations/0001_init.sql` and run it (or `supabase db push` with
-   the Supabase CLI). It is idempotent: re-running it re-applies the `service_role` grants and
-   forces the bucket private.
+2. **SQL Editor** — run all four migrations in order (`supabase/migrations/0001_init.sql`,
+   `0002_performance.sql`, `0003_shared_rate_limit.sql`, `0004_shared_jobs.sql`), or use
+   `supabase db push` with the Supabase CLI. They are idempotent: re-running them re-applies the
+   `service_role` grants and forces the bucket private.
 3. Confirm the objects exist: `records`, `material_passages`, the `profiles` view, and the private
    `materials` storage bucket. Also confirm the backend role can use them: with the service-role
    key, `GET /rest/v1/records?select=id&limit=1` must answer `200 []`. A `403 permission denied`
@@ -1086,7 +1045,7 @@ Stated plainly so nobody plans around a feature that is not there:
   generated scans: 100% of English words and 90% of Bangla words, with occasional misread
   characters. OCR passages carry a confidence value and a warning. Handwriting, skew, stamps and
   other scripts are unreliable; `OCR_LANGUAGES` accepts only `eng` and `ben`.
-- **OCR is capped and synchronous.** At most 10 scanned pages per document (60 s per page) are
+- **OCR is capped and synchronous.** At most 20 scanned pages per document (60 s per page) are
   read during the upload, so a large scan waits; pages beyond the cap are reported, not dropped
   silently. `OCR=off` keeps the file and says plainly that it is not searchable. If the renderer
   or engine is missing, the upload reports `ocr_unavailable` instead of failing the file.
@@ -1128,9 +1087,15 @@ Stated plainly so nobody plans around a feature that is not there:
   account screens are translated between English and Bangla. Some server-written free text (the
   coach's reason and disclaimer, quiz setup copy) and the plan editor still use English; Bangla
   and English *material* is handled end to end.
-- **No email delivery for password reset.** The flow is implemented and tested, but no mail
-  provider is bundled; production needs a delivery integration.
-- **Rate limiting is in-memory per process**, exact for one instance and indicative for more.
+- **Password reset in local (non-Firebase) mode has no mail delivery.** With Firebase
+  Authentication configured, the Forgot-password form calls Firebase's `sendPasswordResetEmail`
+  and Firebase sends the reset email itself; the token is never shown on the page. The legacy
+  local-account mode has no mail provider bundled, so it returns the one-time token to the page
+  only where `AUTH_DEV_RESET` is allowed (outside production).
+- **Rate limiting is per process by default.** One instance is exact; with Supabase configured,
+  rate-limit windows and job claims are shared through the PostgreSQL RPC migrations
+  (`0003_shared_rate_limit.sql`, `0004_shared_jobs.sql`), with in-memory fallback if the RPC is
+  missing or fails.
 - **No spaced-repetition algorithm changes**: the review queue derives from the learner's own
   ratings, and the plan only links to it.
 - The shared `local` profile is never treated as an account and is never shown to a signed-in
@@ -1172,3 +1137,61 @@ A three-minute judging path through the product:
 
 In production registration is open: each person creates their own account from `/signup` and verifies the email Firebase sends.
 `AUTH_MODE=local` is the single-profile demo mode and is not authentication.
+
+## Latest verified changes (2026-12-15)
+
+- **Build from chat** — ask the AI Teacher "flashcards banao", "summary dao" or
+  "visual map chai" and it creates that artefact for the selected material and links to the page.
+- **Student education level** — School (Class 1–12, board, curriculum, group, institution),
+  College (group and level), University (name, department, degree, year, semester) and Other.
+  Stored on the learning profile, editable later, and used to adapt answer depth and examples.
+- **Figure understanding** — stored figure crops are described by a configured Gemini vision
+  model. Only visible labels and relationships are kept; the description is searchable and cites
+  its page. Without a Gemini key the gallery says the figure is not described.
+- **Practice timer** — 1, 2, 3 or 4 minutes (plus untimed). Time-up submits once; a failed submit
+  can be retried.
+- **Conversations** — rename and search, and opening a thread restores its own material selection
+  and teaching mode.
+- **Multi-part questions (V2)** — compound English, Bangla and Banglish questions are decomposed
+  and each supported part retrieves its own evidence; q21 cites both the deadlock passage (p3)
+  and the process definition (p1), and unsupported parts are called out instead of guessed.
+- **Honest evaluation and quotas (V2)** — claim verification is reported as a lexical proxy (never
+  semantic accuracy), live-provider answers are separated from deterministic/fallback answers in
+  the report, and server-side plan quotas are defined in `docs/MONETIZATION-STRATEGY.md` (billing
+  not implemented).
+- **Post-V2 fixes** — the AI Teacher thread fills the desktop page and scrolls inside itself with
+  the composer below; monthly plan usage lives in a server-side ledger so deleting a conversation
+  cannot reset the quota; a curated calibration report shows the lexical claim proxy's known limits
+  (8/10 agreement, negation/subject-swap false positives, never semantic entailment).
+- **Shared state and async jobs** — with Supabase configured, rate-limit windows use an atomic
+  PostgreSQL RPC (`supabase/migrations/0003_shared_rate_limit.sql`) with in-memory fallback; long
+  OCR/re-index reprocessing can be queued via `POST /api/materials/:id/reprocess` with
+  `{ "async": true }` and checked through `/api/jobs` (database-backed, learner-scoped, retries
+  with max attempts). Supabase migrations now use unique versions `0001`–`0004`, fixing the
+  duplicate `0002` migration failure in preview.
+- **AI Teacher fixes** — comparison answers render as tables with the header written in the
+  answer language (`Feature` in English, `বৈশিষ্ট্য` in Bangla) unless the student asks for a
+  paragraph; live office lookup handles possessive country names and keeps the matching Wikipedia
+  office article; conversation mode handles stacked acknowledgements and passes recent turns;
+  voice auto-send is remembered in the browser (off by default). A comparison question is refused
+  as material-backed when one compared term is missing from the material, so Material + AI gives a
+  labelled general explanation instead of quoting an unrelated passage.
+- **Summary and OCR fixes** — summaries exclude legacy-mapped and quarantined Bangla pages; OCR
+  output drops scanner chrome and lone letters (`A`, `N`, timestamps, watermarks); key terms reject
+  roman numerals, single-character Bangla option labels, numbers and stopwords; the default OCR
+  page cap is 20 scanned pages.
+- **Pilot feedback, two-instance check and semantic/human tooling** — Settings has a blank Pilot
+  feedback form stored per learner and exported with `npm run pilot:feedback` (0 real responses so
+  far); `supabase/migrations/0004_shared_jobs.sql` adds an atomic `claim_next_job` RPC, and
+  `npm run verify:two-instance` passes 9/9 checks across two real app processes on a local fake
+  Supabase (shared limit, shared upload, one-claim job); a small LLM-judge sample judged 4 live
+  answers (1 yes, 3 partial, 0 failed; **not human evaluation**) and a blank 12-row human-review
+  sheet is ready in `eval/results/human-review-sheet.csv`; production verification is prepared in
+  `scripts/verify-production.mjs` but NOT run. Billing is still not implemented; the future option
+  is documented in `docs/BILLING-OPTION.md`.
+- **Verification** — 703 server tests (including 18 evaluation assertions), 72 web tests,
+  production build, the 51-question offline RAG evaluation (`eval/results/latest.md`), a paced
+  live-provider sample, the two-instance check and live browser checks of comparison tables,
+  current-office lookup, summary OCR cleanup and Material + AI comparison fallback (see
+  `docs/FINAL-AUDIT-V2-2026-12-15.md`, `docs/PILOT-GUIDE-5-USERS.md`,
+  `docs/HUMAN-EVAL-GUIDE.md`, `eval/results/latest.md`, `eval/results/semantic.md`).

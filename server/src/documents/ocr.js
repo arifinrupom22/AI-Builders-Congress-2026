@@ -48,6 +48,39 @@ export function repairBanglaSpacing(text) {
   );
 }
 
+/**
+ * Drop scanner-app chrome and watermarks that OCR reads as text.
+ *
+ * Scanned Bangla guides often carry a coaching-centre watermark and the
+ * scanner app's clock in the margin ("A", "N", "= N", "RAGED] 10:08",
+ * "অনলাইন MINUTE", "ব্যাচ EET 10:00"). They repeat on every page, so they
+ * looked like high-frequency key terms and opened every citation excerpt with
+ * junk. A line is removed only when it is short and clearly chrome: a lone
+ * letter, a clock/time line, or a watermark phrase. Normal sentences stay.
+ */
+const OCR_WATERMARK_WORD = /\b(?:minute|scanned|scanner|camscanner|rag[ea]d|batch)\b|অনলাইন/i;
+
+export function cleanOcrText(input) {
+  const lines = String(input ?? '').replace(/\r\n?/g, '\n').split('\n');
+  const kept = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) {
+      if (kept.length > 0 && kept.at(-1) !== '') kept.push('');
+      continue;
+    }
+    const letters = line.match(/\p{L}/gu) ?? [];
+    const core = line.replace(/[^\p{L}\p{N}]/gu, '');
+    // A single stray letter ("A", "N", "= N", "a") is OCR dust, not text.
+    if (letters.length === 1 && core.length === 1) continue;
+    const endsSentence = /[.!?।]$/.test(line);
+    const hasClock = /\b\d{1,2}[:.]\d{2}\b/.test(line);
+    if (line.length <= 42 && !endsSentence && (hasClock || OCR_WATERMARK_WORD.test(line))) continue;
+    kept.push(line);
+  }
+  return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 export function normaliseOcrLanguages(raw) {
   return String(raw ?? 'eng')
     .split('+')
@@ -142,7 +175,7 @@ export function createOcr({ config, logger = null }) {
               // page text reaches the normaliser. Bangla words are repaired in
               // the same step, because a space before a vowel sign splits the
               // word into pieces no search term can match.
-              text: repairBanglaSpacing(text.replace(/-\n(?=\p{Ll})/gu, '')),
+              text: cleanOcrText(repairBanglaSpacing(text.replace(/-\n(?=\p{Ll})/gu, ''))),
               confidence: Number(data?.confidence) || 0,
             });
           } catch (err) {
