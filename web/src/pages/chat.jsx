@@ -864,6 +864,7 @@ export default function ChatPage({ route }) {
               multiple
               accept={acceptTypes}
               className="sr-only"
+              aria-label={bn ? 'ছবি বা নথি বাছুন' : 'Choose an image or document'}
               onChange={(e) => {
                 addFiles(e.target.files);
                 e.target.value = '';

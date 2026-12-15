@@ -222,12 +222,60 @@ export const SUPPORTED = [
   {
     id: 'q20',
     question: 'What does the second law of thermodynamics say about entropy and what is enthalpy?',
-    expect: { document: 'thermodynamics-notes.pdf', page: 1, mustMention: 'entropy', minCitations: 2 },
+    expect: {
+      document: 'thermodynamics-notes.pdf',
+      page: 1,
+      mustMention: 'entropy',
+      minCitations: 2,
+      components: [
+        { page: 1, mustMention: 'entropy' },
+        { page: 2, mustMention: 'enthalpy' },
+      ],
+    },
   },
   {
     id: 'q21',
     question: 'প্রক্রিয়া কী এবং ডেডলক কেন হয়?',
-    expect: { document: 'bangla-os-notes.pdf', page: 1, mustMention: 'মেমরি', minCitations: 2 },
+    expect: {
+      document: 'bangla-os-notes.pdf',
+      page: 1,
+      mustMention: 'মেমরি',
+      minCitations: 2,
+      components: [
+        { page: 1, mustMention: 'মেমরি' },
+        { page: 3, mustMention: 'অপেক্ষা' },
+      ],
+    },
+  },
+  // --- added in the V2 multi-part pass --------------------------------------
+  {
+    id: 'q22',
+    question: 'What is a transaction and what is a foreign key?',
+    expect: {
+      document: 'database-systems.txt',
+      page: 1,
+      mustMention: 'foreign key',
+      minCitations: 2,
+      components: [
+        { page: 1, mustMention: 'transaction' },
+        { page: 1, mustMention: 'foreign key' },
+      ],
+    },
+  },
+  {
+    id: 'q23',
+    question: 'Normalisation ki reduce kore ar index er cost ki?',
+    expect: {
+      document: 'database-systems.txt',
+      page: 1,
+      mustMention: 'redundancy',
+      accept: ['পুনরাবৃত্তি'],
+      minCitations: 2,
+      components: [
+        { page: 1, mustMention: 'redundancy', accept: ['পুনরাবৃত্তি'] },
+        { page: 1, mustMention: 'storage', accept: ['cost', 'স্টোরেজ', 'খরচ'] },
+      ],
+    },
   },
   // --- added in the final verification pass -------------------------------
   // Short answer, English, plain layout.
@@ -252,7 +300,16 @@ export const SUPPORTED = [
   {
     id: 'q17',
     question: 'What does normalisation reduce and what does an index cost?',
-    expect: { document: 'database-systems.txt', page: 1, mustMention: 'redundancy', minCitations: 2 },
+    expect: {
+      document: 'database-systems.txt',
+      page: 1,
+      mustMention: 'redundancy',
+      minCitations: 2,
+      components: [
+        { page: 1, mustMention: 'redundancy' },
+        { page: 1, mustMention: 'storage', accept: ['cost'] },
+      ],
+    },
   },
   // A different PDF layout: the same facts inside a table.
   {
@@ -432,7 +489,8 @@ const SUPPORTED_GROUP = new Map([
   ['q01', 'A'], ['q02', 'A'], ['q03', 'A'], ['q04', 'A'], ['q05', 'A'],
   ['q08', 'A'], ['q10', 'A'], ['q11', 'A'], ['q18', 'A'], ['q19', 'A'],
   ['q06', 'B'], ['q07', 'B'], ['q09', 'B'], ['q12', 'B'], ['q13', 'B'], ['q14', 'B'],
-  ['q15', 'C'], ['q16', 'C'], ['q17', 'C'], ['q20', 'C'], ['q21', 'C'],
+  ['q15', 'C'], ['q16', 'C'], ['q17', 'C'], ['q20', 'C'], ['q21', 'C'], ['q22', 'C'],
+  ['q23', 'D'],
 ]);
 
 export const QUESTIONS = [...SUPPORTED, ...UNSUPPORTED, ...BORDERLINE, ...CROSS_LANGUAGE, ...ADVERSARIAL];

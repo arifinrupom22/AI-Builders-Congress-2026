@@ -51,7 +51,19 @@ export function PublicChrome({ children }) {
   const { t } = useApp();
   return (
     <div className="public">
-      <a className="skip-link" href="#public-main">
+      <a
+        className="skip-link"
+        href="#public-main"
+        onClick={(event) => {
+          // Hash routing must not treat the skip target as a route.
+          event.preventDefault();
+          const main = document.getElementById('public-main');
+          if (main) {
+            main.focus({ preventScroll: true });
+            main.scrollIntoView({ block: 'start' });
+          }
+        }}
+      >
         {t('shell.skip')}
       </a>
       <header className="public__header">
@@ -64,7 +76,7 @@ export function PublicChrome({ children }) {
         <PreferencesControls />
       </header>
 
-      <main className="public__main" id="public-main">
+      <main className="public__main" id="public-main" tabIndex={-1}>
         {children}
       </main>
 

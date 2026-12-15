@@ -68,8 +68,12 @@ function rankSentences(question, passages) {
   const queryTokens = [...new Set([...contentTokens(question), ...bilingualQueryAliases(question)])];
   const asksDefinition =
     /\b(what is|what are|define|definition of|meaning of)\b/i.test(question) ||
-    /(^|\s)(কী|কি)(\s|[?।]|$)/.test(question.trim());
-  const asksCause = /\bwhy\b/i.test(question) || /কেন/.test(question);
+    /(^|\s)(কী|কি)(\s|[?।]|$)/.test(question.trim()) ||
+    // Banglish: "process ki?" / "process ki ar deadlock keno hoy?" uses the
+    // same definition cue anywhere in the sentence.
+    /\b(ki|mane)\b/i.test(question);
+  const asksCause =
+    /\bwhy\b/i.test(question) || /কেন/.test(question) || /\bkeno\b/i.test(question);
   const P = Math.max(1, passages.length);
 
   const df = new Map();
@@ -117,10 +121,13 @@ function rankSentences(question, passages) {
       // whether the sentence starts with the asked term.
       const core = trimmed.replace(/^[^:\n]{1,40}:\s*/, '');
       const coreLower = core.toLowerCase();
+      // "A process is ..." / "The index is ..." define the term just as
+      // "Process is ..." does; ignore a leading article for the cue check.
+      const coreBare = coreLower.replace(/^(a|an|the)\s+/, '');
       let cueBonus = 1;
       if (asksDefinition) {
-        if (matched.some((token) => token.length > 2 && coreLower.startsWith(token))) cueBonus *= 1.5;
-        else if (matched.some((token) => token.length > 2 && coreLower.slice(0, 48).includes(token))) cueBonus *= 1.2;
+        if (matched.some((token) => token.length > 2 && coreBare.startsWith(token))) cueBonus *= 1.5;
+        else if (matched.some((token) => token.length > 2 && coreBare.slice(0, 48).includes(token))) cueBonus *= 1.2;
         if (/\b(is|are|means|refers to)\b/i.test(trimmed) || /(হলো|বলতে বোঝায়|মানেই)/.test(trimmed)) cueBonus *= 1.15;
       }
       if (asksCause) {

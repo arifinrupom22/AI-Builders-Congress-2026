@@ -290,7 +290,21 @@ export function AppShell({ route, children }) {
       data-section={section.key}
       style={{ '--aura-h1': section.hue, '--aura-h2': section.hue2 }}
     >
-      <a className="skip-link" href="#content">
+      <a
+        className="skip-link"
+        href="#content"
+        onClick={(event) => {
+          // The app uses hash routing: letting the browser follow "#content"
+          // would send the student to the Not found screen instead of the main
+          // content. Move focus and scroll directly, keeping the link semantic.
+          event.preventDefault();
+          const main = document.getElementById('content');
+          if (main) {
+            main.focus({ preventScroll: true });
+            main.scrollIntoView({ block: 'start' });
+          }
+        }}
+      >
         {t('shell.skip')}
       </a>
 
@@ -483,7 +497,7 @@ export function AppShell({ route, children }) {
 
         <PwaStatus />
 
-        <main className="app__content" id="content">
+        <main className="app__content" id="content" tabIndex={-1}>
           {/* A new key per route replays the entrance, so moving between
               sections reads as a change of place rather than a repaint. */}
           <div className="page-transition" key={route.path}>

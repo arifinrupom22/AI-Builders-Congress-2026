@@ -1171,6 +1171,24 @@ export async function createStore({ dataDir, logger, adapters = null }) {
     },
 
     // --- chat sessions ------------------------------------------------------
+    /**
+     * Count AI Teacher questions in a time window for server-side plan quotas.
+     * Reads the stored chat transcripts so no separate usage schema is needed.
+     */
+    async countMonthlyQuestions(learnerId, startIso, endIso) {
+      const all = await sessions.read();
+      let count = 0;
+      for (const s of all) {
+        if (s.learnerId !== learnerId) continue;
+        for (const message of s.messages ?? []) {
+          if (message.role !== 'user') continue;
+          const stamp = message.createdAt;
+          if (typeof stamp === 'string' && stamp >= startIso && stamp < endIso) count += 1;
+        }
+      }
+      return count;
+    },
+
     async listSessions(learnerId, { limit = 20 } = {}) {
       const all = await sessions.read();
       return all

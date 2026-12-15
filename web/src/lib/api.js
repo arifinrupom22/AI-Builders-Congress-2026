@@ -387,6 +387,8 @@ export const api = {
   // --- system ---------------------------------------------------------------
   config: () => request('/config'),
   health: () => request('/health'),
+  /** Plan, feature entitlements and this month's server-counted usage. */
+  entitlements: () => request('/entitlements'),
   metaOptions: () => request('/materials/meta/options'),
 
   // --- materials ------------------------------------------------------------

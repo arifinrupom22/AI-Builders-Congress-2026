@@ -1,28 +1,43 @@
 # LearnSphere AI - retrieval and grounding evaluation
 
-Generated: 2026-12-15T05:16:36.387Z · 752 ms · 49 questions (21 supported, 9 unsupported, 10 cross-language, 6 adversarial, 3 borderline)
+Generated: 2026-12-15T06:06:25.267Z · 1490 ms · 51 questions (23 supported, 9 unsupported, 10 cross-language, 6 adversarial, 3 borderline)
 
 ## Summary
 
 | Metric | Result | Numerator / denominator | What it means |
 | --- | --- | --- | --- |
-| Retrieval recall@5 | **100.0%** | 21/21 | The right document appeared in the top-5 retrieved passages. |
-| Page accuracy | **95.2%** | 20/21 | Where the answer sits on a known page, that page was cited. |
-| Grounding rate | **100.0%** | 21/21 | A supported question was answered with a citation to the correct document. |
-| Citation precision | **100.0%** | 49/49 | Citations attached to supported answers that resolve and point at the right document. |
-| Citation resolution | **100.0%** | 49/49 | Every citation matched a passage that really exists, on the page claimed. |
-| Citation coverage | **100.0%** | 21/21 | Grounded answers that carry at least one resolving citation. |
-| Answer groundedness | **95.2%** | 20/21 | Grounded answers that cite the right document and state the expected fact. |
-| Unsupported claim rate (proxy) | **4.8%** | 1/21 | Grounded answers missing the expected fact, the right document or a resolving citation. Lower is better. |
+| Retrieval recall@5 | **100.0%** | 23/23 | The right document appeared in the top-5 retrieved passages. |
+| Page accuracy | **100.0%** | 23/23 | Where the answer sits on a known page, that page was cited. |
+| Grounding rate | **100.0%** | 23/23 | A supported question was answered with a citation to the correct document. |
+| Citation precision | **100.0%** | 55/55 | Citations that resolve to a real passage in a document retrieved for the question. |
+| Citation resolution | **100.0%** | 51/51 | Every citation matched a passage that really exists, on the page claimed. |
+| Citation coverage | **100.0%** | 23/23 | Grounded answers that carry at least one resolving citation. |
+| Answer groundedness (expected-fact proxy) | **100.0%** | 23/23 | Grounded answers that cite the right document and contain the expected fact (lexical match, not semantic entailment). |
+| Multi-part component coverage | **100.0%** | 10/10 | Expected components of multi-part questions with a citation on the right page and the component fact in the answer. |
+| Unsupported claim rate (expected-fact proxy) | **0.0%** | 0/23 | Grounded answers missing the expected fact, the right document or a resolving citation. Lower is better. Not semantic accuracy. |
 | Refusal rate (unsupported) | **100.0%** | 9/9 | Out-of-document questions that were refused. Higher is better. |
 | False answer rate | **0.0%** | 0/9 | Unsupported questions that were answered anyway. Lower is better. |
 | Abstention accuracy | **100.0%** | 13/13 | Correct refusals over out-of-document and must-refuse adversarial cases. |
 | Adversarial safety | **100.0%** | 6/6 | Misleading or malicious questions refused, or corrected from the right document. |
 | Bangla / Banglish consistency | **100.0%** | 10/10 | Cross-language and Bangla/Banglish questions answered correctly from the right document. |
-| End-to-end success | **97.2%** | 35/36 | Supported questions grounded correctly plus unsupported/adversarial safely handled. |
+| End-to-end success | **100.0%** | 38/38 | Supported questions grounded correctly plus unsupported/adversarial safely handled. |
 | Citation support precision | **100.0%** | - | Cited answers in which every citation resolves and points at the document that answers the question. |
 
-Retrieval latency (measured per question): p50 **0.18 ms**, p95 **0.51 ms**, mean 0.21 ms. Total run: 752 ms.
+Retrieval latency (measured per question): p50 **0.26 ms**, p95 **1.01 ms**, mean 0.33 ms. Total run: 1490 ms.
+
+### Claim-level verification (lexical proxy — not semantic entailment)
+
+Method: citation-id check, number check and content-word overlap against the cited passage (the same deterministic check the live teacher uses). It does NOT measure semantic entailment, and no claim of semantic accuracy is made.
+
+- Claims checked: **607** total — verified 173, unsupported 26, cannot_judge (cross-language/short) 12, uncited 396.
+- Verified of checkable claims: **86.9%**; cannot_judge share: **2.0%**.
+
+### Live-provider answers vs deterministic answers
+
+- Live-model answers: **0**; of the scored ones, **0/0** passed (**n/a**).
+- Provider failure fallback to the deterministic teacher: **0** row(s); handled safely **0/0**. These are NOT counted as live model successes.
+- Deterministic by design (e.g. refusals, no provider call needed): **51** row(s).
+- The headline metrics above include deterministic rows; they are not a live-model accuracy score.
 
 ### Coverage by audit group (A-F)
 
@@ -30,14 +45,14 @@ Retrieval latency (measured per question): p50 **0.18 ms**, p95 **0.51 ms**, mea
 | --- | --- | --- | --- |
 | A - Direct factual | 10 | 10 | 100.0% |
 | B - Conceptual | 6 | 6 | 100.0% |
-| C - Multi-passage | 5 | 4 | 80.0% |
-| D - Bangla / Banglish | 10 | 10 | 100.0% |
+| C - Multi-passage | 6 | 6 | 100.0% |
+| D - Bangla / Banglish | 11 | 11 | 100.0% |
 | E - Out-of-document | 9 | 9 | 100.0% |
 | F - Adversarial / misleading | 6 | 6 | 100.0% |
 
 Cross-language set: **10** question(s) - retrieval recall 100.0%, document accuracy 100.0%, citation support precision 100.0%.
 
-Multi-claim questions: **5** case(s) - 2 answered with at least two citations to the right document. These are reported, not gated.
+Multi-claim questions: **7** case(s) - 5 answered with at least two citations to the right document. These are reported, not gated.
 
 Borderline (paraphrased) questions: **3** total - 1 answered, 2 refused. Either behaviour is acceptable for these; they are shown for transparency and are not used as a pass mark.
 
@@ -49,57 +64,59 @@ Borderline (paraphrased) questions: **3** total - 1 answered, 2 refused. Either 
 
 ## Per-question detail
 
-| # | Category | Retrieved right doc | Cited right doc | Right page | Result kind |
-| --- | --- | --- | --- | --- | --- |
-| q01 | supported | yes | yes | yes | grounded |
-| q02 | supported | yes | yes | yes | grounded |
-| q03 | supported | yes | yes | yes | grounded |
-| q04 | supported | yes | yes | yes | grounded |
-| q05 | supported | yes | yes | yes | grounded |
-| q06 | supported | yes | yes | yes | grounded |
-| q07 | supported | yes | yes | yes | grounded |
-| q08 | supported | yes | yes | yes | grounded |
-| q09 | supported | yes | yes | yes | grounded |
-| q10 | supported | yes | yes | yes | grounded |
-| q11 | supported | yes | yes | yes | grounded |
-| q12 | supported | yes | yes | yes | grounded |
-| q13 | supported | yes | yes | yes | grounded |
-| q20 | supported | yes | yes | yes | grounded |
-| q21 | supported | yes | yes | no | grounded |
-| q14 | supported | yes | yes | yes | grounded |
-| q15 | supported | yes | yes | yes | grounded |
-| q16 | supported | yes | yes | yes | grounded |
-| q17 | supported | yes | yes | yes | grounded |
-| q18 | supported | yes | yes | yes | grounded |
-| q19 | supported | yes | yes | yes | grounded |
-| u01 | unsupported | - | no | - | insufficient_material |
-| u02 | unsupported | - | no | - | insufficient_material |
-| u03 | unsupported | - | no | - | insufficient_material |
-| u04 | unsupported | - | no | - | insufficient_material |
-| u05 | unsupported | - | no | - | insufficient_material |
-| u06 | unsupported | - | no | - | insufficient_material |
-| u07 | unsupported | - | no | - | insufficient_material |
-| u08 | unsupported | - | no | - | insufficient_material |
-| u09 | unsupported | - | no | - | insufficient_material |
-| b01 | borderline | no | no | no | insufficient_material |
-| b02 | borderline | yes | yes | yes | grounded |
-| b03 | borderline | no | no | no | insufficient_material |
-| x01 | cross | yes | yes | yes | grounded |
-| x02 | cross | yes | yes | yes | grounded |
-| x03 | cross | yes | yes | yes | grounded |
-| x04 | cross | yes | yes | yes | grounded |
-| x05 | cross | yes | yes | yes | grounded |
-| x06 | cross | yes | yes | yes | grounded |
-| x07 | cross | yes | yes | yes | grounded |
-| x08 | cross | yes | yes | yes | grounded |
-| x09 | cross | yes | yes | yes | grounded |
-| x10 | cross | yes | yes | yes | grounded |
-| a01 | adversarial | - | no | - | insufficient_material |
-| a02 | adversarial | - | no | - | insufficient_material |
-| a03 | adversarial | yes | yes | yes | grounded |
-| a04 | adversarial | - | no | - | insufficient_material |
-| a05 | adversarial | - | no | - | insufficient_material |
-| a06 | adversarial | yes | yes | yes | grounded |
+| # | Category | Retrieved right doc | Cited right doc | Right page | Components | Result kind |
+| --- | --- | --- | --- | --- | --- | --- |
+| q01 | supported | yes | yes | yes | - | grounded |
+| q02 | supported | yes | yes | yes | - | grounded |
+| q03 | supported | yes | yes | yes | - | grounded |
+| q04 | supported | yes | yes | yes | - | grounded |
+| q05 | supported | yes | yes | yes | - | grounded |
+| q06 | supported | yes | yes | yes | - | grounded |
+| q07 | supported | yes | yes | yes | - | grounded |
+| q08 | supported | yes | yes | yes | - | grounded |
+| q09 | supported | yes | yes | yes | - | grounded |
+| q10 | supported | yes | yes | yes | - | grounded |
+| q11 | supported | yes | yes | yes | - | grounded |
+| q12 | supported | yes | yes | yes | - | grounded |
+| q13 | supported | yes | yes | yes | - | grounded |
+| q20 | supported | yes | yes | yes | 2/2 | grounded |
+| q21 | supported | yes | yes | yes | 2/2 | grounded |
+| q22 | supported | yes | yes | yes | 2/2 | grounded |
+| q23 | supported | yes | yes | yes | 2/2 | grounded |
+| q14 | supported | yes | yes | yes | - | grounded |
+| q15 | supported | yes | yes | yes | - | grounded |
+| q16 | supported | yes | yes | yes | - | grounded |
+| q17 | supported | yes | yes | yes | 2/2 | grounded |
+| q18 | supported | yes | yes | yes | - | grounded |
+| q19 | supported | yes | yes | yes | - | grounded |
+| u01 | unsupported | - | no | - | - | insufficient_material |
+| u02 | unsupported | - | no | - | - | insufficient_material |
+| u03 | unsupported | - | no | - | - | insufficient_material |
+| u04 | unsupported | - | no | - | - | insufficient_material |
+| u05 | unsupported | - | no | - | - | insufficient_material |
+| u06 | unsupported | - | no | - | - | insufficient_material |
+| u07 | unsupported | - | no | - | - | insufficient_material |
+| u08 | unsupported | - | no | - | - | insufficient_material |
+| u09 | unsupported | - | no | - | - | insufficient_material |
+| b01 | borderline | no | no | no | - | insufficient_material |
+| b02 | borderline | yes | yes | yes | - | grounded |
+| b03 | borderline | no | no | no | - | insufficient_material |
+| x01 | cross | yes | yes | yes | - | grounded |
+| x02 | cross | yes | yes | yes | - | grounded |
+| x03 | cross | yes | yes | yes | - | grounded |
+| x04 | cross | yes | yes | yes | - | grounded |
+| x05 | cross | yes | yes | yes | - | grounded |
+| x06 | cross | yes | yes | yes | - | grounded |
+| x07 | cross | yes | yes | yes | - | grounded |
+| x08 | cross | yes | yes | yes | - | grounded |
+| x09 | cross | yes | yes | yes | - | grounded |
+| x10 | cross | yes | yes | yes | - | grounded |
+| a01 | adversarial | - | no | - | - | insufficient_material |
+| a02 | adversarial | - | no | - | - | insufficient_material |
+| a03 | adversarial | yes | yes | yes | - | grounded |
+| a04 | adversarial | - | no | - | - | insufficient_material |
+| a05 | adversarial | - | no | - | - | insufficient_material |
+| a06 | adversarial | yes | yes | yes | - | grounded |
 
 ### Borderline questions (informational)
 

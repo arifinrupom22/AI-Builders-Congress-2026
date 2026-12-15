@@ -570,6 +570,23 @@ export const config = Object.freeze({
     maxChatMessagesPerSession: num('MAX_CHAT_MESSAGES', 200, { min: 1, max: 5000 }),
   },
 
+  /**
+   * Subscription entitlements. Billing is not implemented; plans exist so
+   * server-side limits are explicit and an administrator can assign a pilot
+   * plan by environment variable without a code change.
+   */
+  entitlements: {
+    defaultPlan: (str('LEARNSPHERE_DEFAULT_PLAN') || 'free').toLowerCase(),
+    assignments: str('LEARNSPHERE_PLAN_ASSIGNMENTS'),
+    freeMonthlyQuestions: num('FREE_MONTHLY_AI_QUESTIONS', 500, { min: 1, max: 100000 }),
+    plusMonthlyQuestions: num('PLUS_MONTHLY_AI_QUESTIONS', 3000, { min: 1, max: 500000 }),
+    institutionMonthlyQuestions: num('INSTITUTION_MONTHLY_AI_QUESTIONS', 20000, { min: 1, max: 1000000 }),
+    // 0 keeps the existing MAX_DOCUMENTS limit for the Free plan.
+    freeMaxDocuments: num('FREE_MAX_DOCUMENTS', 0, { min: 0, max: 10000 }),
+    plusMaxDocuments: num('PLUS_MAX_DOCUMENTS', 200, { min: 1, max: 10000 }),
+    institutionMaxDocuments: num('INSTITUTION_MAX_DOCUMENTS', 1000, { min: 1, max: 10000 }),
+  },
+
   auth: {
     mode: authMode,
     /**

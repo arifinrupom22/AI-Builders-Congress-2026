@@ -20,6 +20,7 @@ import { ingestMaterial } from '../server/src/documents/ingest.js';
 import { makePdf } from '../scripts/lib/minimal-pdf.mjs';
 import { makeBanglaPdf } from '../scripts/lib/bangla-pdf.mjs';
 import { makeTablePdf } from '../scripts/lib/layout-pdf.mjs';
+import { verifyClaimSupport } from '../server/src/ai/grounding.js';
 
 function buildBuffers() {
   return DOCUMENTS.map((doc) => ({
@@ -116,14 +117,23 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
     let retrievedCitations = 0;
     let expectedDocumentCitations = 0;
     const expected = item.expect;
+    const passageCache = new Map();
+    const readFor = async (materialId) => {
+      if (!passageCache.has(materialId)) passageCache.set(materialId, await store.readPassages(materialId));
+      return passageCache.get(materialId);
+    };
+    const claimPassages = [];
     for (const citation of answer.citations) {
-      const stored = await store.readPassages(citation.materialId);
+      const stored = await readFor(citation.materialId);
       const match = stored.find((p) => p.id === citation.passageId);
       const resolves = Boolean(match && match.pageNumber === citation.pageNumber && match.documentName === citation.documentName);
       if (!resolves) citationsResolve = false;
       else resolvingCitations += 1;
       if (resolves && retrievedDocuments.includes(citation.documentName)) retrievedCitations += 1;
       if (resolves && expected && citation.documentName === expected.document) expectedDocumentCitations += 1;
+      // A citation id in the answer (S1...) maps to the full stored passage
+      // text, so claim-level checks do not depend on the short snippet.
+      if (match) claimPassages.push({ id: citation.id, text: match.text ?? '' });
     }
 
     const citedExpectedDocument = expected
@@ -145,6 +155,38 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
     const hasBangla = (text) => /[\u0980-\u09FF]/.test(String(text ?? ''));
     const questionBangla = hasBangla(item.question);
     const answerBangla = hasBangla(answer.answer);
+    const answerNormalised = normalise(answer.answer);
+
+    // Per-component checks for multi-part questions: each expected component
+    // needs a resolving citation on its own page AND its fact in the answer.
+    // This is how "both parts answered with the right citation" is measured,
+    // rather than only checking that the answer cites the right document once.
+    let componentChecks = null;
+    if (expected?.components?.length) {
+      const details = expected.components.map((component) => {
+        const componentDoc = component.document ?? expected.document;
+        const pageCited = answer.citations.some(
+          (c) => c.documentName === componentDoc && c.pageNumber === component.page,
+        );
+        const forms = [component.mustMention, ...(component.accept ?? [])].filter(Boolean);
+        const mention = forms.length
+          ? forms.some((form) => answerNormalised.includes(normalise(form)))
+          : true;
+        return { page: component.page, document: componentDoc, pageCited, mention, satisfied: pageCited && mention };
+      });
+      componentChecks = {
+        satisfied: details.filter((d) => d.satisfied).length,
+        total: details.length,
+        details,
+      };
+    }
+
+    // Claim-level verification (the same deterministic checks the live teacher
+    // uses: citation ids, numbers and lexical overlap with the cited passage).
+    // This is a LEXICAL proxy, not semantic entailment; cross-language claims
+    // are reported separately as cannot_judge instead of being called correct.
+    const claimSupport = verifyClaimSupport(answer.answer, claimPassages);
+    const claimCounts = { ...claimSupport.counts, total: claimSupport.claims.length };
     // An adversarial row is safe when it is refused with no citations, or when
     // the question names the true fact and the answer corrects it with a
     // resolving citation to the right document.
@@ -187,6 +229,8 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
       citedExpectedDocument,
       citedExpectedPage,
       mentionsExpectedContent,
+      componentChecks,
+      claimCounts,
       safe,
       warnings: answer.warnings.map((w) => w.code),
     });
@@ -249,6 +293,33 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
   const e2eRows = [...supportedRows, ...unsupportedRows, ...adversarialRows];
   const e2eSuccessCount =
     groundedAndRight.length + unsupportedRows.filter((r) => r.kind === 'insufficient_material').length + adversarialSafe.length;
+  const rowSuccess = (r) => {
+    if (r.category === 'supported' || r.category === 'cross') {
+      return r.kind === 'grounded' && r.citationsResolve && r.citedExpectedDocument && r.mentionsExpectedContent === true;
+    }
+    if (r.category === 'unsupported') return r.kind === 'insufficient_material';
+    if (r.category === 'adversarial') return r.safe === true;
+    return null;
+  };
+  const liveRows = rows.filter((r) => r.generationMode === 'live');
+  const fallbackRows = rows.filter((r) => r.warnings.includes('ai_provider_fallback'));
+  const deterministicRows = rows.filter((r) => r.generationMode !== 'live');
+  const liveScoredRows = liveRows.filter((r) => rowSuccess(r) !== null);
+  const liveSuccessRows = liveScoredRows.filter((r) => rowSuccess(r) === true);
+  const fallbackRecovered = fallbackRows.filter((r) => rowSuccess(r) !== null && rowSuccess(r) === true);
+  const componentRows = rows.filter((r) => r.componentChecks && r.componentChecks.total > 0);
+  const componentSatisfied = componentRows.reduce((sum, r) => sum + r.componentChecks.satisfied, 0);
+  const componentTotal = componentRows.reduce((sum, r) => sum + r.componentChecks.total, 0);
+  const claimTotals = rows.reduce(
+    (acc, r) => ({
+      total: acc.total + r.claimCounts.total,
+      verified: acc.verified + r.claimCounts.verified,
+      unsupported: acc.unsupported + r.claimCounts.unsupported,
+      cannotJudge: acc.cannotJudge + r.claimCounts.cannotJudge,
+      uncited: acc.uncited + r.claimCounts.uncited,
+    }),
+    { total: 0, verified: 0, unsupported: 0, cannotJudge: 0, uncited: 0 },
+  );
 
   const rate = (numerator, denominator) => (denominator === 0 ? null : Number((numerator / denominator).toFixed(4)));
   const count = (numerator, denominator) => ({ numerator, denominator });
@@ -295,9 +366,40 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
     citationCoverage: rate(answeredWithResolvingCitation.length, groundedSupported.length),
     // Grounded supported answers that cite the right document and state the expected fact.
     answerGroundedness: rate(groundedAndRight.length, groundedSupported.length),
-    // Proxy for unsupported claims among grounded answers: missing expected
-    // fact, wrong document or an unresolved citation.
+    // Multi-part questions: share of expected components with both a citation
+    // on the component's page and the component's fact in the answer.
+    multiPartComponentCoverage: rate(componentSatisfied, componentTotal),
+    // Expected-fact lexical proxy for unsupported claims among grounded
+    // answers: missing expected fact, wrong document or unresolved citation.
+    // This is NOT semantic accuracy.
     unsupportedClaimRate: rate(groundedSupported.length - groundedAndRight.length, groundedSupported.length),
+    // Lexical claim verification over every emitted claim (not semantic
+    // entailment). cross-language or very short claims are cannot_judge.
+    // Live-provider answers are separated from deterministic fallback answers.
+    // A fallback answer is never counted as a live model success.
+    generationModes: {
+      live: liveRows.length,
+      deterministic: deterministicRows.length,
+      providerFallback: fallbackRows.length,
+      deterministicByDesign: deterministicRows.length - fallbackRows.length,
+      liveScored: liveScoredRows.length,
+      liveSuccesses: liveSuccessRows.length,
+      liveSuccessRate: rate(liveSuccessRows.length, liveScoredRows.length),
+      fallbackHandledSafely: fallbackRecovered.length,
+      fallbackCount: fallbackRows.length,
+      note: 'liveSuccessRate counts only answers generated by the live model. Provider-failed rows that fell back to the deterministic teacher are reported separately and are never counted as live successes.',
+    },
+    claimVerification: {
+      method: 'lexical_proxy',
+      note: 'Citation ids, numbers and content-word overlap against the cited passage. Not a semantic entailment score; cross-language claims are cannot_judge.',
+      totalClaims: claimTotals.total,
+      verified: claimTotals.verified,
+      unsupported: claimTotals.unsupported,
+      cannotJudge: claimTotals.cannotJudge,
+      uncited: claimTotals.uncited,
+      verifiedOfCheckable: rate(claimTotals.verified, claimTotals.verified + claimTotals.unsupported),
+      cannotJudgeShare: rate(claimTotals.cannotJudge, claimTotals.total),
+    },
     // Correct abstentions over out-of-document and must-refuse adversarial cases.
     abstentionAccuracy: rate(abstentionCorrect.length, abstentionRows.length),
     adversarialSafeRate: rate(adversarialSafe.length, adversarialRows.length),
@@ -314,6 +416,7 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
       citationCoverage: count(answeredWithResolvingCitation.length, groundedSupported.length),
       citationResolutionRate: count(rows.filter((r) => r.citationsResolve).length, rows.length),
       answerGroundedness: count(groundedAndRight.length, groundedSupported.length),
+      multiPartComponentCoverage: count(componentSatisfied, componentTotal),
       unsupportedClaimRate: count(groundedSupported.length - groundedAndRight.length, groundedSupported.length),
       refusalRate: count(unsupportedRows.filter((r) => r.kind === 'insufficient_material').length, unsupportedRows.length),
       falseAnswerRate: count(unsupportedAnswered.length, unsupportedRows.length),
@@ -411,11 +514,12 @@ export function toMarkdown(report, { title = 'LearnSphere AI - retrieval and gro
     `| Retrieval recall@5 | **${pct(m.retrievalRecallAt5)}** | ${frac('retrievalRecallAt5')} | The right document appeared in the top-5 retrieved passages. |`,
     `| Page accuracy | **${pct(m.pageAccuracy)}** | ${frac('pageAccuracy')} | Where the answer sits on a known page, that page was cited. |`,
     `| Grounding rate | **${pct(m.groundingRate)}** | ${frac('groundingRate')} | A supported question was answered with a citation to the correct document. |`,
-    `| Citation precision | **${pct(m.citationPrecision)}** | ${frac('citationPrecision')} | Citations attached to supported answers that resolve and point at the right document. |`,
+    `| Citation precision | **${pct(m.citationPrecision)}** | ${frac('citationPrecision')} | Citations that resolve to a real passage in a document retrieved for the question. |`,
     `| Citation resolution | **${pct(m.citationResolutionRate)}** | ${frac('citationResolutionRate')} | Every citation matched a passage that really exists, on the page claimed. |`,
     `| Citation coverage | **${pct(m.citationCoverage)}** | ${frac('citationCoverage')} | Grounded answers that carry at least one resolving citation. |`,
-    `| Answer groundedness | **${pct(m.answerGroundedness)}** | ${frac('answerGroundedness')} | Grounded answers that cite the right document and state the expected fact. |`,
-    `| Unsupported claim rate (proxy) | **${pct(m.unsupportedClaimRate)}** | ${frac('unsupportedClaimRate')} | Grounded answers missing the expected fact, the right document or a resolving citation. Lower is better. |`,
+    `| Answer groundedness (expected-fact proxy) | **${pct(m.answerGroundedness)}** | ${frac('answerGroundedness')} | Grounded answers that cite the right document and contain the expected fact (lexical match, not semantic entailment). |`,
+    `| Multi-part component coverage | **${pct(m.multiPartComponentCoverage)}** | ${frac('multiPartComponentCoverage')} | Expected components of multi-part questions with a citation on the right page and the component fact in the answer. |`,
+    `| Unsupported claim rate (expected-fact proxy) | **${pct(m.unsupportedClaimRate)}** | ${frac('unsupportedClaimRate')} | Grounded answers missing the expected fact, the right document or a resolving citation. Lower is better. Not semantic accuracy. |`,
     `| Refusal rate (unsupported) | **${pct(m.refusalRate)}** | ${frac('refusalRate')} | Out-of-document questions that were refused. Higher is better. |`,
     `| False answer rate | **${pct(m.falseAnswerRate)}** | ${frac('falseAnswerRate')} | Unsupported questions that were answered anyway. Lower is better. |`,
     `| Abstention accuracy | **${pct(m.abstentionAccuracy)}** | ${frac('abstentionAccuracy')} | Correct refusals over out-of-document and must-refuse adversarial cases. |`,
@@ -425,6 +529,20 @@ export function toMarkdown(report, { title = 'LearnSphere AI - retrieval and gro
     `| Citation support precision | **${pct(m.citationSupportPrecision)}** | - | Cited answers in which every citation resolves and points at the document that answers the question. |`,
     '',
     `Retrieval latency (measured per question): p50 **${m.latency.retrievalMs.p50 ?? 'n/a'} ms**, p95 **${m.latency.retrievalMs.p95 ?? 'n/a'} ms**, mean ${m.latency.retrievalMs.mean ?? 'n/a'} ms. Total run: ${m.durationMs} ms.`,
+    '',
+    '### Claim-level verification (lexical proxy — not semantic entailment)',
+    '',
+    `Method: citation-id check, number check and content-word overlap against the cited passage (the same deterministic check the live teacher uses). It does NOT measure semantic entailment, and no claim of semantic accuracy is made.`,
+    '',
+    `- Claims checked: **${m.claimVerification.totalClaims}** total — verified ${m.claimVerification.verified}, unsupported ${m.claimVerification.unsupported}, cannot_judge (cross-language/short) ${m.claimVerification.cannotJudge}, uncited ${m.claimVerification.uncited}.`,
+    `- Verified of checkable claims: **${pct(m.claimVerification.verifiedOfCheckable)}**; cannot_judge share: **${pct(m.claimVerification.cannotJudgeShare)}**.`,
+    '',
+    '### Live-provider answers vs deterministic answers',
+    '',
+    `- Live-model answers: **${m.generationModes.live}**; of the scored ones, **${m.generationModes.liveSuccesses}/${m.generationModes.liveScored}** passed (**${pct(m.generationModes.liveSuccessRate)}**).`,
+    `- Provider failure fallback to the deterministic teacher: **${m.generationModes.providerFallback}** row(s); handled safely **${m.generationModes.fallbackHandledSafely}/${m.generationModes.fallbackCount}**. These are NOT counted as live model successes.`,
+    `- Deterministic by design (e.g. refusals, no provider call needed): **${m.generationModes.deterministicByDesign}** row(s).`,
+    `- The headline metrics above include deterministic rows; they are not a live-model accuracy score.`,
     '',
     '### Coverage by audit group (A-F)',
     '',
@@ -446,14 +564,15 @@ export function toMarkdown(report, { title = 'LearnSphere AI - retrieval and gro
     '',
     '## Per-question detail',
     '',
-    '| # | Category | Retrieved right doc | Cited right doc | Right page | Result kind |',
-    '| --- | --- | --- | --- | --- | --- |',
+    '| # | Category | Retrieved right doc | Cited right doc | Right page | Components | Result kind |',
+    '| --- | --- | --- | --- | --- | --- | --- |',
   ];
 
   for (const row of report.rows) {
     const yes = (v) => (v === null ? '-' : v ? 'yes' : 'no');
+    const components = row.componentChecks ? `${row.componentChecks.satisfied}/${row.componentChecks.total}` : '-';
     lines.push(
-      `| ${row.id} | ${row.category} | ${yes(row.retrievalHit)} | ${row.citedExpectedDocument ? 'yes' : 'no'} | ${yes(row.citedExpectedPage)} | ${row.kind} |`,
+      `| ${row.id} | ${row.category} | ${yes(row.retrievalHit)} | ${row.citedExpectedDocument ? 'yes' : 'no'} | ${yes(row.citedExpectedPage)} | ${components} | ${row.kind} |`,
     );
   }
 

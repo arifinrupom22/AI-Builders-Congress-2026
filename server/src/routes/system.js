@@ -7,6 +7,7 @@
  */
 import express from 'express';
 import { ANSWER_MODES, ANSWER_LENGTHS, SUMMARY_LENGTHS } from '../ai/prompts.js';
+import { entitlementSummary } from '../entitlements/index.js';
 
 /**
  * `config` is injected (not imported) so the test harness can run the app
@@ -14,6 +15,16 @@ import { ANSWER_MODES, ANSWER_LENGTHS, SUMMARY_LENGTHS } from '../ai/prompts.js'
  */
 export function systemRouter({ store, retrieval, teacher, config, startedAt = Date.now() }) {
   const router = express.Router();
+
+  /**
+   * The caller's plan, feature entitlements and monthly quota. Scoped to the
+   * authenticated learner; never lists another learner's assignment.
+   */
+  router.get('/entitlements', async (req, res) => {
+    const scoped = config.auth.mode === 'local' || req.auth?.authenticated === true;
+    if (!scoped || !req.learnerId) return res.json({ authenticated: false, plan: null });
+    res.json(await entitlementSummary({ store, config, learnerId: req.learnerId }));
+  });
 
   router.get('/health', async (req, res) => {
     // Counts describe an account's library. They are read only for an identity

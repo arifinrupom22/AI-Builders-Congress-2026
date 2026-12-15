@@ -15,6 +15,7 @@ import { parseBody, parseQuery } from './validate.js';
 import { ANSWER_MODES, ANSWER_LENGTHS } from '../ai/prompts.js';
 import { legacyBanglaPagesFromPassages } from '../documents/extract.js';
 import { isLevelId } from '../curriculum/catalogue.js';
+import { resolvePlan } from '../entitlements/index.js';
 
 const idParam = z.string().trim();
 
@@ -168,7 +169,7 @@ export function materialsRouter({ store, retrieval, config, logger, uploadMiddle
     res.json({
       allowedExtensions: config.upload.allowedExtensions,
       maxUploadBytes: config.upload.maxBytes,
-      maxDocuments: config.upload.maxDocuments,
+      maxDocuments: resolvePlan(config, req.learnerId).limits.maxDocuments,
       answerModes: ANSWER_MODES,
       answerLengths: ANSWER_LENGTHS,
     });

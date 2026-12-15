@@ -33,6 +33,7 @@ import {
 import { detectAnswerRequest, detectSmallTalk, isFollowUp, isTimeSensitive } from './instructions.js';
 import { detectTopicIntent, cleanTopic } from './topicIntent.js';
 import { detectBuildIntent, detectBuildOffer } from './buildIntent.js';
+import { splitMultiPartQuestion, mergeMultiPartSearches } from './multiPart.js';
 import { buildDeterministicQuiz, matchDefinition } from '../quiz/generator.js';
 import { splitSentences } from './extractive-utils.js';
 import {
@@ -951,6 +952,30 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     let instructionLanguage = null;
     let search = await retrieval.search({ learnerId, query: retrievalQuery, materialIds });
 
+    // A compound question ("প্রক্রিয়া কী এবং ডেডলক কেন হয়?") scored as one BM25
+    // query lets the rarer term dominate the coverage gate, so the passage that
+    // answers the other part is rejected. Search each part with the SAME
+    // thresholds and merge the evidence; unsupported parts are reported, not
+    // guessed. Single-intent questions are not split and make no extra search.
+    let multiPart = null;
+    if (typeof retrieval.search === 'function') {
+      // Use the student's own question here: the topic cleaner strips
+      // conjunctions ("এবং"), which removes the boundary between the two parts.
+      const decomposition = splitMultiPartQuestion(question);
+      if (decomposition.isMultiPart) {
+        const partSearches = [];
+        for (const part of decomposition.parts) {
+          partSearches.push({
+            query: part,
+            search: await retrieval.search({ learnerId, query: part, materialIds }),
+          });
+        }
+        const merged = mergeMultiPartSearches({ full: search, partSearches, topK: search.topK });
+        multiPart = merged.multiPart ?? null;
+        search = merged;
+      }
+    }
+
     // Cross-language search: the uploaded book is in Bangla and the question is
     // in English (or the reverse), so keyword matching can find nothing. The
     // answer then falls back to general knowledge while the student's own notes
@@ -1040,6 +1065,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         score: r.score,
         matchedTerms: r.matchedTerms,
       })),
+      ...(multiPart ? { multiPart } : {}),
     };
 
     // Two technical terms are equally close to the written word. Guessing one
@@ -1527,6 +1553,13 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     let answerMessages = null;
     const warnings = [...notes];
     if (correctionWarning) warnings.push(correctionWarning);
+    const unsupportedParts = multiPart?.partialParts ?? [];
+    if (unsupportedParts.length > 0) {
+      warnings.push({
+        code: 'partial_material_coverage',
+        message: `Your material covers part of this question but not: ${unsupportedParts.join('; ')}. Only the supported part is answered from your material.`,
+      });
+    }
     if (focus.dropped.length > 0) {
       warnings.push({
         code: 'answered_from_one_document',

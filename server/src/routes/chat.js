@@ -18,6 +18,7 @@ import { parseBody } from './validate.js';
 import { assertSafeId } from '../storage/store.js';
 import { ANSWER_MODES, ANSWER_LENGTHS, DEFAULT_MODE, DEFAULT_LENGTH } from '../ai/prompts.js';
 import { presentProfile, describeEducation } from '../learning/service.js';
+import { assertQuestionQuota } from '../entitlements/index.js';
 
 const askSchema = z.object({
   question: z.string().trim().min(2, 'Type a question first.').max(2000),
@@ -52,6 +53,9 @@ export function chatRouter({ store, teacher, config }) {
     if (body.question.length > config.limits.chatQuestionMaxChars) {
       throw AppError.badRequest(`Questions are limited to ${config.limits.chatQuestionMaxChars} characters.`);
     }
+
+    // Server-side monthly plan quota, checked before any session is created.
+    await assertQuestionQuota({ store, config, learnerId: req.learnerId });
 
     // Resolve or create the session BEFORE answering, so a failed generation
     // still leaves the student's question in their history.

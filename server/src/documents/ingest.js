@@ -13,6 +13,7 @@ import { chunkPages } from './chunk.js';
 import { cleanDisplayName, decodeUploadFilename } from './filename.js';
 import { tablePassages } from './tables.js';
 import { sha256 } from '../storage/store.js';
+import { resolvePlan } from '../entitlements/index.js';
 import { uploadLimitMb } from '../uploadCapacity.js';
 
 const KIND_BY_EXT = {
@@ -334,10 +335,12 @@ export async function ingestMaterial({ store, retrieval, config, logger, learner
     throw error;
   }
 
+  const plan = resolvePlan(config, learnerId);
+  const maxDocuments = plan.limits.maxDocuments;
   const count = existingMaterial ? 0 : await store.countMaterials(learnerId);
-  if (!existingMaterial && count >= config.upload.maxDocuments) {
+  if (!existingMaterial && count >= maxDocuments) {
     throw new AppError(
-      `Material limit reached (${config.upload.maxDocuments} documents). Remove one before uploading another.`,
+      `Material limit reached (${maxDocuments} documents on the ${plan.name} plan). Remove one before uploading another.`,
       { status: 409, code: 'material_limit_reached', expose: true },
     );
   }

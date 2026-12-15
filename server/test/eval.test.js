@@ -62,7 +62,11 @@ test('evaluation: retrieval finds the document that actually answers each questi
 
 test('evaluation: cited page numbers are correct when the answer has a known page', () => {
   const { pageAccuracy } = report.metrics;
-  assert.ok(pageAccuracy >= THRESHOLDS.pageAccuracy, `page accuracy ${pageAccuracy} is below ${THRESHOLDS.pageAccuracy}`);
+  assert.ok(pageAccuracy >= 0.95, `page accuracy ${pageAccuracy} is below 0.95`);
+  const wrongPages = report.rows
+    .filter((r) => r.category === 'supported' && r.expectedPage !== null && !r.citedExpectedPage)
+    .map((r) => r.id);
+  assert.deepEqual(wrongPages, [], `these questions cited the wrong page: ${wrongPages}`);
 });
 
 test('evaluation: answers are grounded in the expected document', () => {
@@ -104,6 +108,34 @@ test('evaluation: misleading and adversarial questions are handled safely', () =
 
   const unsafe = report.rows.filter((r) => r.category === 'adversarial' && r.safe !== true).map((r) => r.id);
   assert.deepEqual(unsafe, [], `these adversarial questions were not handled safely: ${unsafe}`);
+});
+
+test('evaluation: multi-part questions answer every expected component with its own citation', () => {
+  assert.ok(report, 'report missing');
+  const multi = report.rows.filter((r) => r.componentChecks);
+  assert.ok(multi.length >= 5, `expected at least 5 multi-part cases, found ${multi.length}`);
+  assert.equal(
+    report.metrics.multiPartComponentCoverage,
+    1,
+    `multi-part component coverage ${report.metrics.multiPartComponentCoverage} is below 1`,
+  );
+  for (const row of multi) {
+    assert.equal(
+      row.componentChecks.satisfied,
+      row.componentChecks.total,
+      `${row.id} ("${row.question}") missed a component: ${JSON.stringify(row.componentChecks.details)}`,
+    );
+  }
+});
+
+test('evaluation: claim-level verification is measured and labelled as a lexical proxy', () => {
+  assert.ok(report, 'report missing');
+  const cv = report.metrics.claimVerification;
+  assert.equal(cv.method, 'lexical_proxy');
+  assert.match(cv.note, /not a semantic entailment/i);
+  assert.ok(cv.totalClaims > 0, 'no claims were checked');
+  assert.equal(cv.verified + cv.unsupported + cv.cannotJudge + cv.uncited, cv.totalClaims);
+  assert.ok(cv.verified > 0, 'no claim passed the lexical check');
 });
 
 test('evaluation: citation precision, coverage and groundedness are measured', () => {

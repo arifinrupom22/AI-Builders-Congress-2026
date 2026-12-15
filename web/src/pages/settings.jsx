@@ -468,6 +468,85 @@ function DataRightsCard() {
   );
 }
 
+function PlanCard() {
+  const { language } = useApp();
+  const bn = language === 'bn';
+  const [data, setData] = useState(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .entitlements()
+      .then((result) => {
+        if (live) setData(result);
+      })
+      .catch(() => {
+        if (live) setFailed(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  if (failed || !data?.plan) return null;
+  const { plan, usage, quota } = data;
+  const percent = quota.limit > 0 ? Math.min(100, Math.round((quota.used / quota.limit) * 100)) : 0;
+
+  return (
+    <Card
+      title={bn ? 'প্ল্যান ও মাসিক ব্যবহার' : 'Plan and monthly usage'}
+      subtitle={
+        bn
+          ? 'সার্ভার আপনার এই মাসের ব্যবহার গুনে সীমা প্রয়োগ করে।'
+          : 'Counted by the server from your stored questions for the current UTC calendar month.'
+      }
+    >
+      <div className="kv-grid kv-grid--three">
+        <div className="kv">
+          <span className="kv__k">{bn ? 'প্ল্যান' : 'Plan'}</span>
+          <span className="kv__v">{plan.name}</span>
+        </div>
+        <div className="kv">
+          <span className="kv__k">{bn ? 'এআই প্রশ্ন (এই মাস)' : 'AI questions (this month)'}</span>
+          <span className="kv__v">
+            {formatNumber(quota.used)} / {formatNumber(quota.limit)} ({percent}%)
+          </span>
+        </div>
+        <div className="kv">
+          <span className="kv__k">{bn ? 'সীমা রিসেট' : 'Quota resets'}</span>
+          <span className="kv__v">{String(quota.resetAt).slice(0, 10)}</span>
+        </div>
+        <div className="kv">
+          <span className="kv__k">{bn ? 'নথি' : 'Documents'}</span>
+          <span className="kv__v">
+            {formatNumber(usage.documents)} / {formatNumber(plan.limits.maxDocuments)}
+          </span>
+        </div>
+      </div>
+      {quota.warning && quota.remaining > 0 ? (
+        <Alert tone="warning" title={bn ? 'মাসিক সীমার কাছাকাছি' : 'Approaching this month\u2019s limit'}>
+          {bn
+            ? `এই মাসে আর ${formatNumber(quota.remaining)}টি এআই প্রশ্ন বাকি আছে।`
+            : `${formatNumber(quota.remaining)} AI Teacher question(s) remain this month.`}
+        </Alert>
+      ) : null}
+      {quota.remaining === 0 ? (
+        <Alert tone="warning" title={bn ? 'এই মাসের সীমা পূর্ণ' : 'Monthly limit reached'}>
+          {bn
+            ? `আপনি ${formatNumber(quota.limit)}টি প্রশ্নের সীমা শেষ করেছেন। ${String(quota.resetAt).slice(0, 10)} তারিখে সীমা রিসেট হবে।`
+            : `You have used all ${formatNumber(quota.limit)} questions on the ${plan.name} plan. The quota resets on ${String(quota.resetAt).slice(0, 10)}.`}
+        </Alert>
+      ) : null}
+      <p className="page__note">
+        {bn
+          ? 'আপগ্রেড ও পেমেন্ট এখনো চালু হয়নি; ফ্রি প্ল্যানের সব ফিচার আগের মতোই আছে। পিলট প্ল্যান শুধু অ্যাডমিন সার্ভার সেটিংস দিয়ে দেওয়া যায়।'
+          : 'Billing and paid plans are not implemented in this build; every existing feature stays available on the Free plan. Pilot plans can only be assigned by the administrator through server environment settings.'}
+      </p>
+    </Card>
+  );
+}
+
 export default function SettingsPage() {
   const { ai, config, health, materials, reload, notify, learnerId, auth, language } = useApp();
   const bn = language === 'bn';
@@ -602,6 +681,7 @@ export default function SettingsPage() {
 
       {config?.auth?.accounts ? <AccountCard /> : <StudyProfileCard />}
       {config?.auth?.accounts ? <ProfileDetailsCard /> : null}
+      <PlanCard />
       <LearningProfileCard />
       <PreferencesCard />
       <DataRightsCard />

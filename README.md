@@ -48,9 +48,17 @@
   can be retried.
 - **Conversations** — rename and search, and opening a thread restores its own material selection
   and teaching mode.
-- **Verification (2026-12-15)** — 661 server tests, 66 web tests, a production build, a
-  49-question offline RAG evaluation and a paced live-provider sample
-  (see `docs/FINAL-AUDIT-2026-12-15.md` and `eval/results/latest.md`).
+- **Multi-part questions (V2, 2026-12-15)** — compound English, Bangla and Banglish
+  questions are decomposed and each supported part retrieves its own evidence; q21 now cites
+  both the deadlock passage (p3) and the process definition (p1), and unsupported parts are
+  called out instead of guessed.
+- **Honest evaluation and quotas (V2, 2026-12-15)** — claim verification is reported as a
+  lexical proxy (never semantic accuracy), live-provider answers are separated from
+  deterministic/fallback answers in the report, and server-side plan quotas are defined in
+  `docs/MONETIZATION-STRATEGY.md` (billing not implemented).
+- **Verification (2026-12-15, V2)** — 680 server tests, 69 web tests, 15 evaluation tests,
+  production build, a 51-question offline RAG evaluation and a 12-question paced live-provider
+  evaluation sample (see `docs/FINAL-AUDIT-V2-2026-12-15.md` and `eval/results/latest.md`).
 
 > **Large files:** the upload ceiling is 50 MB, enforced by the server. 1 GB is not supported yet:
 > the 512 MB Render instance holds the upload in memory. Details are in
@@ -670,12 +678,12 @@ this in a normal window.
 ## Testing
 
 ```bash
-npm test           # 727 tests (661 server + 66 web)
+npm test           # 749 tests (680 server + 69 web)
 npm run test --workspace server  # server suite only, including real OCR
-npm run test:eval  # 13 evaluation assertions over 49 labelled questions
+npm run test:eval  # 15 evaluation assertions over 51 labelled questions
 npm run build      # production bundle
 node eval/run.mjs  # offline RAG evaluation -> eval/results/latest.md
-node eval/run.mjs --live --sample 6 --delay 12000  # paced live-provider sample
+node eval/run.mjs --live --sample 12 --delay 20000  # paced live-provider sample
 ```
 
 `npm test` boots the real Express app against a temporary data directory (no mocks) and covers
@@ -688,32 +696,52 @@ OCR confidence and word accuracy, table cell accuracy and timings.
 
 ### RAG evaluation (measured)
 
-The reproducible evaluation set has **49 hand-written questions** over a synthetic corpus in six
-groups (A direct factual 10, B conceptual 6, C multi-passage 5, D Bangla/Banglish 10,
+The reproducible evaluation set has **51 hand-written questions** over a synthetic corpus in six
+groups (A direct factual 10, B conceptual 6, C multi-passage 6, D Bangla/Banglish 11,
 E out-of-document 9, F adversarial/misleading 6; 3 borderline paraphrases are reported but not
-gated). The offline run on 2026-12-15 (`eval/results/latest.md`) measured: retrieval recall@5
-100% (21/21), citation precision 100% (49/49), citation resolution 100% (49/49), citation
-coverage 100% (21/21), answer groundedness 95.2% (20/21), unsupported-claim proxy 4.8% (1/21),
-refusal 100% (9/9), abstention accuracy 100% (13/13), adversarial safety 100% (6/6),
-Bangla/Banglish consistency 100% (10/10), end-to-end success 97.2% (35/36), retrieval latency
-p50 0.18 ms / p95 0.51 ms. The paced live-provider sample (6 questions, one per group, 12 s apart)
-had 4 live Groq answers and 2 deterministic fallback answers after the free-tier rate limit; all
-6 outcomes were correct (`eval/results/live.md`). These numbers describe a small synthetic set,
-not learning outcomes. Full audit and deductions: `docs/FINAL-AUDIT-2026-12-15.md`.
+gated). It includes English, Bangla and Banglish multi-part questions (q21, q22, q23) and
+component-level page checks.
+
+The offline run on 2026-12-15 (`eval/results/latest.md`, exit 0) measured: retrieval recall@5
+100% (23/23), page accuracy 100% (23/23), citation precision 100% (55/55), citation resolution
+100%, answer groundedness 100% (23/23) on the expected-fact proxy, multi-part component coverage
+100% (10/10), unsupported-claim proxy 0% (0/23), refusal 100% (9/9), abstention accuracy 100%,
+adversarial safety 100% (6/6), Bangla/Banglish consistency 100%, end-to-end success 100%
+(38/38), retrieval latency p50 0.26 ms / p95 1.01 ms.
+
+**Claim-level verification is a lexical proxy, not semantic entailment.** It checks citation
+ids, numbers and content-word overlap against the cited passage; cross-language claims are
+`cannot_judge`. Offline it measured 607 claims: 173 verified, 26 unsupported, 12 cannot_judge,
+396 uncited; verified-of-checkable 86.9% and cannot_judge share 2.0%. Semantic entailment has
+**not** been measured.
+
+The paced live-provider run (`node eval/run.mjs --live --sample 12 --delay 20000`, exit 0,
+`eval/results/live.md`) ran 12 rows: **8 live Groq answers, 4 deterministic-by-design refusals,
+0 provider fallbacks**. Live successes are counted separately from deterministic and fallback
+rows (live success rate 100%, 8/8). All headline live thresholds passed (recall/page accuracy/
+component coverage/citation precision 100%; claim proxy verified-of-checkable 90.0%, cannot_judge
+14.5%). These numbers describe a small synthetic set, not learning outcomes. Full audit and
+deductions: `docs/FINAL-AUDIT-V2-2026-12-15.md` (earlier audit:
+`docs/FINAL-AUDIT-2026-12-15.md`).
 
 ## Final audit (2026-12-15)
 
-The final competition-readiness audit is recorded in
-[`docs/FINAL-AUDIT-2026-12-15.md`](docs/FINAL-AUDIT-2026-12-15.md). It covers the architecture,
-AI Teacher pipeline, evaluation numbers (offline 49-question set and paced live sample), security
-and dependency audit (`npm audit --omit=dev`: 0 vulnerabilities), the 390 px responsive sweep of
-all 14 routes, read-only production checks, remaining limitations and an evidence-based judge
-score with deductions.
+The latest competition-readiness audit is recorded in
+[`docs/FINAL-AUDIT-V2-2026-12-15.md`](docs/FINAL-AUDIT-V2-2026-12-15.md); the earlier audit is
+[`docs/FINAL-AUDIT-2026-12-15.md`](docs/FINAL-AUDIT-2026-12-15.md). V2 covers the multi-part
+retrieval fix, claim-level lexical proxy, paced live evaluation (8 live answers, 0 fallbacks),
+read-only production SQL checks, accessibility fixes, entitlement architecture, business and
+scalability docs (`docs/BUSINESS-STRATEGY.md`, `docs/PRODUCT-ROADMAP.md`,
+`docs/MONETIZATION-STRATEGY.md`, `docs/SCALABILITY-PLAN.md`), deployment checklist
+(`docs/DEPLOYMENT-CHECKLIST.md`), test results (680 server, 69 web, 15 eval), build, audit
+(`npm audit --omit=dev`: 0 vulnerabilities), desktop and 390 px sweeps of all 14 routes, and an
+evidence-based judge score with deductions.
 
 ## Deployment
 
-The Express server serves the API and the built SPA on **one origin**, so a single Render service is
-the whole deployment:
+The step-by-step pre/post deploy checklist is
+[`docs/DEPLOYMENT-CHECKLIST.md`](docs/DEPLOYMENT-CHECKLIST.md). The Express server serves the API
+and the built SPA on **one origin**, so a single Render service is the whole deployment:
 
 | Service | URL | Serves |
 | --- | --- | --- |
@@ -917,6 +945,11 @@ Stated plainly so nobody plans around a feature that is not there:
   with the question, not microphone audio, but the browser's speech service may process audio
   under its own policy.
 - **No asynchronous AI job queue.** Requests are synchronous, bounded by the provider timeout.
+- **No billing or paid plans yet.** Plan entitlements are defined and enforced server-side
+  (`/api/entitlements`, monthly AI question quota from stored sessions, plan document limit),
+  but payment, subscription management and fake upgrade states do not exist. The default Free
+  plan keeps all existing features and limits. Monthly usage counted from chat sessions drops
+  when a conversation is deleted until a dedicated usage ledger is added.
 - **Interface translation is partial.** Welcome, sign-in, sign-up, reset, onboarding, the
   navigation shell, AI Teacher, citation viewer, quizzes, flashcards, studio, coach, settings and
   account screens are translated between English and Bangla. Some server-written free text (the

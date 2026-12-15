@@ -52,7 +52,8 @@ const { runEvaluation, toMarkdown } = await import('./evaluate.js');
 
 export const THRESHOLDS = {
   retrievalRecallAt5: 0.85,
-  pageAccuracy: 0.8,
+  pageAccuracy: 0.95,
+  multiPartComponentCoverage: 0.95,
   groundingRate: 0.85,
   citationResolutionRate: 1,
   citationPrecision: 0.9,
