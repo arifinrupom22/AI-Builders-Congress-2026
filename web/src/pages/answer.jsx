@@ -24,6 +24,7 @@ import {
   VOICE_LANGUAGE_OPTIONS,
   preferredSpeechLanguage,
   primeSpeechSynthesis,
+  rememberedAutoSend,
   rememberedVoiceLanguage,
   rememberVoiceLanguage,
   requestMicrophoneAccess,
@@ -784,8 +785,15 @@ export default function AnswerPage({ route }) {
         const spoken = String(finalText ?? '').trim();
         const transcript = `${prefix}${spoken}`.trim();
         if (spoken.length >= 2) {
-          // Read, edit, then send: a misheard word must not become the question.
           setFollowUp(transcript);
+          if (rememberedAutoSend()) {
+            // The student turned on auto-send in Answer settings: send the
+            // spoken follow-up straight away.
+            setDictationNotice(null);
+            askFollowUp(null, transcript);
+            return;
+          }
+          // Default: read, edit, then send. A misheard word must not become the question.
           setDictationNotice(
             speechLanguage === 'bn-BD' && speechLanguageFor(transcript) === 'en-US'
               ? 'Transcript ready, but the browser recognised it as English. Try again in Bangla, or edit the text and press Ask.'
@@ -806,7 +814,7 @@ export default function AnswerPage({ route }) {
       setListeningLanguage(speechLanguage);
     }
     startingRef.current = false;
-  }, [listening, canDictate, requestingMic, asking, speechLang, followUp, language, notify, stopSpeech]);
+  }, [listening, canDictate, requestingMic, asking, speechLang, followUp, language, notify, stopSpeech, askFollowUp]);
 
   if (!sessionParam) {
     return (

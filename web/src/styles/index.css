@@ -4264,6 +4264,54 @@ select.ls-input {
   font-style: italic;
 }
 
+/* Comparison tables (Feature | X | Y). Scroll sideways on small screens. */
+.md-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md, 12px);
+  margin: var(--s3) 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 420px;
+  font-size: var(--text-sm, 0.92rem);
+  line-height: 1.55;
+}
+
+.md-table th,
+.md-table td {
+  padding: 9px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--c-border);
+  border-right: 1px solid var(--c-border);
+}
+
+.md-table th:last-child,
+.md-table td:last-child {
+  border-right: none;
+}
+
+.md-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.md-table th {
+  background: var(--c-accent-soft);
+  color: var(--c-ink);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.md-table td:first-child {
+  font-weight: 600;
+  color: var(--c-ink);
+}
+
 .cite-chip {
   display: inline-flex;
   align-items: center;
@@ -8025,9 +8073,13 @@ select.ls-input {
 .page.chat--ask.chat--conversation {
   grid-template-rows: minmax(0, 1fr) auto;
   align-items: stretch;
-  height: calc(100dvh - 170px);
+  /* Give the conversation the larger share of the page, like a chat app. It
+     keeps at least ~500px of visible thread on laptops and grows with taller
+     displays; when the page is short the composer sits just below the fold
+     instead of squeezing the thread to two rows. */
+  height: max(calc(100dvh - 110px), 840px);
   min-height: 480px;
-  max-height: 920px;
+  max-height: 1200px;
 }
 
 .chat--conversation .chat__thread-card {
@@ -8216,6 +8268,44 @@ select.ls-input {
 
 .chat__ask .composer__hint--check {
   margin: var(--s2) 0;
+}
+
+/* The voice note is helpful once, not on every question. Collapsed by
+   default so the composer stays compact and the thread above gets the room. */
+.composer__voice-help {
+  margin: var(--s2) 0 0;
+  font-size: var(--text-xs);
+  color: var(--c-ink-3);
+}
+
+.composer__voice-help > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  color: var(--c-ink-2);
+  list-style: none;
+}
+
+.composer__voice-help > summary::-webkit-details-marker {
+  display: none;
+}
+
+.composer__voice-help > summary::before {
+  content: '?';
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--c-border);
+  border-radius: 50%;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.composer__voice-help .muted-xs {
+  margin-top: var(--s2);
 }
 
 .chat__ask .composer__actions {

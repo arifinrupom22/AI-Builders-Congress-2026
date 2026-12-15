@@ -39,7 +39,7 @@ const MAX_SNIPPET_CHARS = 280;
  */
 const OFFICE_LABELS = [
   {
-    re: /\b(?:prime minister|pm)\b|\u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0/i,
+    re: /\b(?:prime minister|pm|prodhan\s?montri|prodhanmontri|pradhanmantri)\b|\u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0/i,
     en: 'Prime Minister',
     bn: '\u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0',
   },
@@ -106,9 +106,10 @@ function asksWhoHoldsOffice(text) {
  */
 function officeSearchQueries(query, label) {
   const labelTokens = label.toLowerCase().split(/\s+/);
-  const subject = buildLiveQuery(query, 8)
-    .split(/\s+/)
-    .filter(Boolean)
+  // Same subject words the article check uses: filler, the office words and
+  // their Banglish spellings ("prodhanmontri") are removed, so a query never
+  // becomes "bangladesher prodhanmontri Prime Minister" and lose the country.
+  const rawSubject = officeSubjectTerms(query, label)
     .filter((word) => {
       const lower = word.toLowerCase();
       if (labelTokens.includes(lower)) return false;
@@ -117,8 +118,15 @@ function officeSearchQueries(query, label) {
       return true;
     })
     .slice(0, 3);
+  // "bangladesher" needs the possessive removed, but only as a second try:
+  // stripping the suffix unconditionally turned a real name such as "Niger"
+  // into "nig". The original words are searched first.
+  const trimmed = rawSubject.map((word) => word.replace(/(?:er|ar|r)$/i, '')).filter(Boolean);
   const queries = [];
-  if (subject.length > 0) queries.push(`${subject.join(' ')} ${label}`);
+  if (rawSubject.length > 0) queries.push(`${rawSubject.join(' ')} ${label}`);
+  if (trimmed.length > 0 && trimmed.join(' ') !== rawSubject.join(' ')) {
+    queries.push(`${trimmed.join(' ')} ${label}`);
+  }
   queries.push(label);
   return [...new Set(queries)];
 }
@@ -134,10 +142,13 @@ function officeSearchQueries(query, label) {
  */
 function officeSubjectTerms(query, label) {
   const labelTokens = label.toLowerCase().split(/\s+/);
+  const officeWords = new Set(['pm', 'prime', 'minister', 'prodhanmontri', 'prodhan', 'montri', 'pradhanmantri']);
   return relevanceTerms(buildLiveQuery(query, 8)).filter(
     (term) =>
+      !QUERY_NOISE.has(term) &&
+      !officeWords.has(term) &&
       !labelTokens.includes(term) &&
-      !termStems(term).some((stem) => labelTokens.includes(stem)),
+      !termStems(term).some((stem) => labelTokens.includes(stem) || officeWords.has(stem)),
   );
 }
 
@@ -281,8 +292,8 @@ const QUERY_NOISE = new Set([
   'onek', 'dhore', 'dekhini', 'dekhi', 'janina', 'jani', 'update', 'ekhonkar',
   'ekhono', 'kothin', 'bhalo', 'valo', 'dorkar', 'lagbe', 'hobe', 'hoy', 'chilo',
   'vabe', 'vhabe', 'bhabe', 'hoi', 'holo', 'chole', 'bole', 'mone',
-  'me', 'about', 'what', 'which', 'who', 'whom', 'is', 'are', 'was', 'were',
-  'of', 'in', 'on', 'at', 'to', 'for', 'and', 'or', 'a', 'an', 'do', 'does', 'did',
+  'me', 'about', 'what', 'which', 'who', 'whom', 'ke', 'kaun', 'kake', 'is', 'are', 'was', 'were',
+  'of', 'in', 'on', 'at', 'to', 'for', 'and', 'or', 'a', 'an', 'the', 'do', 'does', 'did',
   'explain', 'describe', 'say', 'give', 'now', 'today', 'current', 'currently',
   'how', 'much', 'many', 'cost', 'name', 'boltoh',
   'কি', 'কী', 'কেন', 'কিভাবে', 'কীভাবে', 'বলো', 'বলেন', 'দাও', 'দিন', 'করো', 'করে',
@@ -473,8 +484,19 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
         rows.find((row) => {
           if (!titlePattern.test(row.title) || !row.title.includes(label)) return false;
           const title = row.title.toLowerCase();
+          const titleWords = title.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
           return subjectTerms.some((term) =>
-            termStems(term).some((stem) => title.includes(stem)),
+            termStems(term).some((stem) =>
+              title.includes(stem) ||
+              // "bangladesher" names the same country as "bangladesh" in the
+              // article title; a possessive suffix must not hide the subject.
+              titleWords.some(
+                (word) =>
+                  stem.length >= 4 &&
+                  (stem.startsWith(word) || word.startsWith(stem)) &&
+                  Math.min(stem.length, word.length) >= 4,
+              ),
+            ),
           );
         }) ?? null;
       if (page) break;
@@ -578,7 +600,11 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
           // Feeding "Iron Man finally suits up" to a question about a prime
           // minister reads as a wrong answer, so a headline with no shared word
           // with the question is dropped rather than passed to the model.
-          if (!isRelevant(result, wanted)) continue;
+          // The office article already passed its own subject check, and its
+          // title uses the plain country name ("Bangladesh") where the question
+          // used a possessive ("bangladesher"), so it must not be dropped here.
+          const officeArticle = result.source === 'Wikipedia (office article)';
+          if (!officeArticle && !isRelevant(result, wanted)) continue;
           const key = result.title.toLowerCase().slice(0, 90);
           if (seen.has(key)) continue;
           seen.add(key);
@@ -642,7 +668,12 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
       // "photosynthesis \u0995\u09c0? \u09b8\u09b9\u099c \u0995\u09b0\u09c7 \u09ac\u09c1\u099d\u09be\u0993" is a Bangla question that names an
       // English topic; the full mixed-script query matches nothing in either
       // edition, while the English term alone finds the article.
+      // Punctuation is stripped before the word test: "Bangladesh?" failed
+      // it, so the country was dropped and "Who is the prime minister of
+      // Bangladesh?" was looked up as "the prime minister" - which returned
+      // the UK office article for a question about Bangladesh.
       const latinOnly = String(text)
+        .replace(/[.,!?;:'"()\[\]{}]/g, ' ')
         .split(/\s+/)
         .filter((word) => /^[A-Za-z][A-Za-z0-9'.-]*$/.test(word) && !QUERY_NOISE.has(word.toLowerCase()))
         .join(' ');

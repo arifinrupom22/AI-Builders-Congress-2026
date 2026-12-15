@@ -16,7 +16,7 @@ server without one reports that figures are not described instead of inventing a
 | **Retrieval** | OCR text, table passages and figure descriptions enter the same chunker, BM25 index and Gemini embedding pipeline as normal text | Normal hybrid search and citations, per learner; a figure passage cites its own page |
 
 Processing is synchronous during upload. OCR runs one worker per document and stops the worker
-afterwards. A page has a 60 s limit and a document is capped at 10 OCR pages by default.
+afterwards. A page has a 60 s limit and a document is capped at 20 OCR pages by default.
 
 ## Configuration
 
@@ -24,7 +24,7 @@ afterwards. A page has a 60 s limit and a document is capped at 10 OCR pages by 
 | --- | --- | --- |
 | `OCR` | `on` | `off` keeps every file but skips all OCR; the upload is marked honestly as unsearchable |
 | `OCR_LANGUAGES` | `eng+ben` | Ordered Tesseract language list; unknown codes are dropped |
-| `OCR_MAX_PAGES` | `10` | Scanned pages OCR-processed per document |
+| `OCR_MAX_PAGES` | `20` | Scanned or legacy-mapped pages OCR-processed per document |
 | `OCR_PAGE_TIMEOUT_MS` | `60000` | Per-page limit |
 | `OCR_PAGE_SCALE` | `2` | PDF render scale (1–4) |
 | `OCR_CACHE_DIR` | OS temp `learnsphere-ocr-cache` | Where the language model is cached |
@@ -63,8 +63,10 @@ opens the original page. Do not treat OCR text as exact.
 
 ## Honesty rules
 
-- OCR only runs when a page has no text layer **and** an embedded image. A page with neither is
-  reported as blank, not as an OCR failure.
+- OCR runs when a page has no text layer **and** an embedded image, and on pages whose
+  selectable text is a legacy Bengali font mapping. A page with neither is reported as blank, not
+  as an OCR failure. If OCR cannot read a legacy-mapped page reliably, that page is quarantined and
+  excluded from search, summaries and answers instead of quoting reversed glyphs.
 - OCR-disabled, renderer-missing, engine-missing, per-page failure and page-cap outcomes each have
   their own warning and message.
 - If OCR produces no text, the material stays `empty`; nothing is indexed and no citation can
@@ -92,9 +94,9 @@ opens the original page. Do not treat OCR text as exact.
   `OCR_LANGUAGES` changed.
 - **Not all scans have an embedded image.** A vector-only page with no text layer is treated as
   blank/unsupported rather than rendered.
-- **Uploads wait for OCR.** There is no background job queue; a 10-page scan can add roughly
-  10–20 seconds (measured ~0.7–1 s per page after the model loads). Lower `OCR_MAX_PAGES` or turn
-  `OCR=off` for faster uploads.
+- **Uploads wait for OCR.** Long scans can add roughly 0.7–1 s per page after the model loads
+  (a 20-page scan is about 20–40 seconds). Lower `OCR_MAX_PAGES`, queue the re-read as an async
+  job, or turn `OCR=off` for faster uploads.
 - **The Bangla fixture is not a good OCR sample.** `server/test/fixtures/bangla-multipage.pdf`
   renders with a synthetic font, so OCR of it is unreliable; its text layer extracts correctly
   (501 chars). The Bangla OCR measurement above uses a font-rendered scan instead.

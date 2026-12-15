@@ -64,7 +64,7 @@ export function createOcr({ config, logger = null }) {
   const settings = config?.ocr ?? {};
   const enabled = settings.enabled !== false;
   const languages = normaliseOcrLanguages(settings.languages);
-  const maxPages = settings.maxPages ?? 10;
+  const maxPages = settings.maxPages ?? 20;
   const timeoutMs = settings.timeoutMs ?? 60000;
 
   function withTimeout(promise, pageNumber) {

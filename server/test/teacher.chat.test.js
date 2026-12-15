@@ -24,6 +24,8 @@ import {
   buildChatFallback,
   buildAnswerMessages,
   buildGeneralMessages,
+  buildConversationMessages,
+  comparisonFormatBlock,
   normaliseAnswerFormat,
 } from '../src/ai/prompts.js';
 
@@ -104,6 +106,62 @@ test('greetings and small talk are recognised as conversation, not questions', (
   assert.equal(detectSmallTalk('thik ache'), 'ack');
   assert.equal(detectSmallTalk('who are you'), 'about');
   assert.equal(detectSmallTalk('What can you do?'), 'about');
+});
+
+test('stacked acknowledgements are conversation, not study questions', () => {
+  // "Accha thik ase" after an explanation used to miss this path and reach the
+  // general prompt, which answered "what do you mean by accha thik ase?".
+  for (const text of ['Accha thik ase', 'accha thik ache', 'ok bujhlam vai', 'hmm thik ase', 'accha thik ase bondhu']) {
+    assert.equal(detectSmallTalk(text), 'ack', text);
+  }
+  assert.equal(detectSmallTalk('accha thik ase, ekhon photosynthesis bujhao'), null);
+});
+
+test('an acknowledgement sees the earlier turns and is not asked what it means', () => {
+  const messages = buildConversationMessages({
+    message: 'Accha thik ase',
+    category: 'ack',
+    language: 'bn',
+    banglish: true,
+    history: [
+      { role: 'user', content: 'photosynthesis ki?' },
+      { role: 'assistant', content: 'Photosynthesis holo plant-er khabar banano process.' },
+    ],
+  });
+  assert.match(messages[1].content, /RECENT CONVERSATION/);
+  assert.match(messages[1].content, /Photosynthesis holo/);
+  assert.match(messages[1].content, /Never ask what they meant/i);
+});
+
+test('a comparison question asks for a three-column table, or prose when asked', () => {
+  const table = comparisonFormatBlock('Difference between mitosis and meiosis');
+  assert.match(table, /\| Feature \| <first thing> \| <second thing> \|/);
+  assert.match(table, /COMPARISON FORMAT - TABLE/);
+
+  // The first header follows the answer language, not the example phrase.
+  const banglaTable = comparisonFormatBlock('মাইটোসিস ও মায়োসিসের পার্থক্য', 'bn');
+  assert.match(banglaTable, /\| \u09ac\u09c8\u09b6\u09bf\u09b7\u09cd\u099f\u09cd\u09af \| <first thing> \| <second thing> \|/);
+  assert.doesNotMatch(banglaTable, /\| Feature \|/);
+  const englishTable = comparisonFormatBlock('Difference between mitosis and meiosis', 'en');
+  assert.doesNotMatch(englishTable, /\u09ac\u09c8\u09b6\u09bf\u09b7\u09cd\u099f\u09cd\u09af/);
+
+  const prose = comparisonFormatBlock('difference between mitosis and meiosis paragraph akare bolo');
+  assert.match(prose, /PARAGRAPH/);
+  assert.doesNotMatch(prose, /COMPARISON FORMAT - TABLE/);
+
+  assert.equal(comparisonFormatBlock('What is photosynthesis?'), '');
+
+  const answer = buildAnswerMessages({
+    question: 'Photosynthesis and respiration er difference ki?',
+    passages: [
+      { id: 'S1', documentName: 'biology.pdf', pageNumber: 2, text: 'Photosynthesis stores energy; respiration releases it.' },
+    ],
+    mode: 'simple',
+    length: 'standard',
+    language: 'bn',
+  });
+  assert.match(answer[1].content, /COMPARISON FORMAT - TABLE/);
+  assert.match(answer[0].content, /Feature \| X \| Y/);
 });
 
 test('a statement of intent to study is understood as study, in English, Banglish and Bangla', () => {

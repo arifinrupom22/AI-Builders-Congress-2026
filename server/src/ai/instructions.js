@@ -113,8 +113,13 @@ const SMALL_TALK_RULES = [
   },
   { category: 'farewell', re: /^(?:bye|byebye|goodbye|good bye|see you|see ya|tata|ok bye|\u09ac\u09bf\u09a6\u09be\u0987)$/i },
   {
+    // One short acknowledgement or a stack of them ("accha thik ase", "ok
+    // bujhlam vai", "hmm thik ache"). The old pattern matched one word only,
+    // so "Accha thik ase" after an explanation fell through to retrieval and
+    // the general prompt, and the model answered "what do you mean by accha
+    // thik ase?" instead of accepting it like a person would.
     category: 'ack',
-    re: /^(?:ok|okay|k|kk|got it|gotcha|bujhlam|bujhechi|bujlam|thik ache|thikase|tik ache|accha|achha|nice|cool|great|perfect|\u09ac\u09c1\u099d\u09b2\u09be\u09ae|\u09a0\u09bf\u0995 \u0986\u099b\u09c7)$/i,
+    re: /^(?:(?:ok|okay|okie|k|kk|hmm+|hm+|ha+|haan|han|ji|jii|acha|accha|achha|acchha|thik|tik|bujhlam|bujhechi|bujhlam na|bujhte parlam|bujhte parlam na|got it|gotcha|nice|cool|great|perfect|good|fine|alright|all right|right|thanks|thank you|dhonnobad|valo|bhalo|darun|ase|ache|achhe|vai|bhai|bondhu|sir|maam)(?:\s+|$)){1,5}$/i,
   },
   // "Who are you?" arrives in many spellings, and every one of them must take
   // the identity path. Sent to retrieval or the general prompt, the model

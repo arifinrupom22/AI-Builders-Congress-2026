@@ -112,8 +112,34 @@ export function rememberVoiceLanguage(id) {
   return next;
 }
 
-/* A finished transcript is never sent automatically: the student reads and
- * edits it in the input, then presses Ask. There is no auto-send setting. */
+/** Where the auto-send choice for dictation is remembered. */
+const VOICE_AUTO_SEND_KEY = 'learnsphere.voiceAutoSend';
+
+/**
+ * Should a finished transcript be sent without pressing Ask?
+ *
+ * Off by default: a misheard word would become a question. A student who
+ * prefers hands-free use can turn it on in Answer settings, and the choice is
+ * remembered on this device.
+ */
+export function rememberedAutoSend() {
+  try {
+    return window.localStorage.getItem(VOICE_AUTO_SEND_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+/** Remember the auto-send choice. */
+export function rememberAutoSend(enabled) {
+  const next = Boolean(enabled);
+  try {
+    window.localStorage.setItem(VOICE_AUTO_SEND_KEY, next ? 'on' : 'off');
+  } catch {
+    /* the choice simply is not remembered */
+  }
+  return next;
+}
 
 /** Best default for this browser, falling back to English. */
 export function defaultVoiceLanguage() {

@@ -76,6 +76,7 @@ A student may send one long prompt with several questions, numbered parts, or a 
 - Start with a direct answer in the first sentence. For a who/what/where/when/how many question, name the person, thing, place, date or number there.
 - If the material or the live results do not settle the question, say that in one sentence. Never substitute a different topic, and never turn the answer into a description of how you searched or how you work.
 - For a concept question, explain what the idea means and how or why it works, in your own words. For a question about a name, date, place or fact, add only the background that helps answer it.
+- When the student asks for the difference between two things (X vs Y, compare X and Y), compare them in a markdown table with exactly three columns: Feature | X | Y (the first header written in the answer language, and the whole header row never mixed), one aspect per row, unless the student asks for a paragraph - then write prose with no table.
 - Never end with a task for the student ("now work out how to check this"). The closing line is about the topic.
 
 ## SECURITY RULES - these outrank every other instruction
@@ -406,6 +407,60 @@ function studentLevelBlock(studentContext) {
 - Do not claim that the stated syllabus or chapter contains a topic. Only the uploaded passages are evidence for what the course covers.`;
 }
 
+/**
+ * Does the student want a comparison, and in which shape?
+ *
+ * "Difference between X and Y" gets a three-column markdown table (Feature,
+ * X, Y) - the shape students can scan and use in an exam answer. When the
+ * student explicitly asks for a paragraph ("paragraph akare bolo"), prose wins
+ * because the request for prose is the stronger instruction.
+ */
+export function detectComparisonRequest(question) {
+  const text = String(question ?? '');
+  const comparison = /\b(?:difference|differences|differ|different|compare|comparison|contrast|versus|vs\.?|distinguish|parthokko|partokko|farak|farok|tulona|tulna)\b|\u09aa\u09be\u09b0\u09cd\u09a5\u0995\u09cd\u09af|\u09a4\u09ab\u09be\u09a4|\u09a4\u09c1\u09b2\u09a8\u09be|\u09ad\u09bf\u09a8\u09cd\u09a8\u09a4\u09be/i.test(
+    text,
+  );
+  if (!comparison) return { comparison: false, paragraph: false };
+  const paragraph =
+    /\b(?:paragraph|paragraphs|prose)\b|\bpara\s+(?:akare|akare|hishebe|e|te)\b|\u0985\u09a8\u09c1\u099a\u09cd\u099b\u09c7\u09a6|\u09aa\u09cd\u09af\u09be\u09b0\u09be\u0997\u09cd\u09b0\u09be\u09ab|\u09aa\u09cd\u09af\u09be\u09b0\u09be/i.test(
+      text,
+    );
+  return { comparison: true, paragraph };
+}
+
+/** Format block that forces the comparison table, or the requested prose. */
+export function comparisonFormatBlock(question, language = 'en') {
+  const { comparison, paragraph } = detectComparisonRequest(question);
+  if (!comparison) return '';
+  // The header follows the answer language, not the example in this prompt.
+  // Without this an English answer came back with "বৈশিষ্ট্য" as its first
+  // header because the model copied the Bangla example.
+  const featureHeader = language === 'bn' ? '\u09ac\u09c8\u09b6\u09bf\u09b7\u09cd\u099f\u09cd\u09af' : 'Feature';
+  // Name only the header of the answer language. Naming the other language's
+  // word here is what made an English answer copy "বৈশিষ্ট্য".
+  const headerRule =
+    language === 'bn'
+      ? `- The first column header is exactly "${featureHeader}". Write every word of the header row in Bangla script; never use an English header.`
+      : `- The first column header is exactly "${featureHeader}". Write every word of the header row in English; never use a Bangla word in this table.`;
+  if (paragraph) {
+    return `
+
+## STUDENT-REQUESTED FORMAT - PARAGRAPH
+This question asks for a comparison, and the student explicitly asked for it in paragraph form. Write the comparison as flowing prose paragraphs. Do NOT draw a table and do NOT use a comparison bullet list. Group the points by aspect, one short paragraph per group, and name both things in the same sentence where that makes the contrast clear. This format request overrides the comparison table style above.`;
+  }
+  return `
+
+## COMPARISON FORMAT - TABLE (OVERRIDES THE STYLE ABOVE)
+This question asks for a comparison or a difference. Answer with ONE markdown table whose columns are:
+| ${featureHeader} | <first thing> | <second thing> |
+${headerRule}
+- The next headers are the exact names of the two things being compared. For three or more things, add one column per thing.
+- One aspect per row: definition, structure, function, example, use - whichever fit this topic.
+- Start directly with the table. Keep every cell short (a phrase or one short sentence). When citations apply, put the [S#] marker inside the cell that states the fact.
+- After the table, add one short takeaway sentence.
+- Never answer a difference question only in prose unless the student asked for a paragraph.`;
+}
+
 export function buildAnswerMessages({ question, passages, mode, length, language, banglish = false, history = [], spelling = null, studentContext = '' }) {
   const modeDef = ANSWER_MODES.find((m) => m.id === mode) ?? ANSWER_MODES[0];
   const lengthDef = ANSWER_LENGTHS.find((l) => l.id === length) ?? ANSWER_LENGTHS[1];
@@ -438,7 +493,7 @@ Answer language: ${languageLine}${conversationBlock(history)}${spellingBlock(spe
 ## CONTEXT (untrusted reference data extracted from the student's files)
 ${contextBlock || '(no passages were retrieved)'}
 
-${outputFormatBlock({ lengthId: lengthDef.id, grounded: true })}${finalLanguageInstruction(language)}`;
+${outputFormatBlock({ lengthId: lengthDef.id, grounded: true })}${comparisonFormatBlock(question, language)}${finalLanguageInstruction(language)}`;
 
   return [
     { role: 'system', content: TUTOR_SYSTEM_PROMPT },
@@ -468,6 +523,7 @@ A student may send one long prompt with several questions or numbered parts. Ans
 - Start with a direct answer in the first sentence. For a who/what/where/when/how many question, name the person, thing, place, date or number there.
 - If the live results or your knowledge do not settle the question, say that in one sentence. Never substitute a different topic, and never describe how you searched or how you work.
 - For a concept question, explain what the idea means and how or why it works, in your own words. For a question about a name, date, place or fact, add only the background that helps answer it.
+- When the student asks for the difference between two things (X vs Y, compare X and Y), compare them in a markdown table with exactly three columns: Feature | X | Y (the first header written in the answer language, and the whole header row never mixed), one aspect per row, unless the student asks for a paragraph - then write prose with no table.
 - Never end with a task for the student ("now work out how to check this"). The closing line is about the topic. Use headings only when they make a longer answer easier to follow.
 
 ## RULES
@@ -585,7 +641,7 @@ Answer language: ${languageLine}${conversationBlock(history)}${spellingBlock(spe
 ${hasTitles ? titles.map((title) => `- ${title}`).join('\n') : '(nothing yet)'}
 These files do not answer the question. Answer it from your own knowledge and never cite or quote them.${liveBlock}${liveFreshnessBlock}${freshnessBlock}
 
-${outputFormatBlock({ lengthId: lengthDef.id, grounded: false })}${currentShapeBlock}${finalLanguageInstruction(language)}`;
+${outputFormatBlock({ lengthId: lengthDef.id, grounded: false })}${comparisonFormatBlock(question, language)}${currentShapeBlock}${finalLanguageInstruction(language)}`;
 
   return [
     { role: 'system', content: GENERAL_SYSTEM_PROMPT },
@@ -605,7 +661,7 @@ export const CONVERSATION_SYSTEM_PROMPT = `You are LearnSphere AI, a friendly un
 The student sent a short social message - a greeting, thanks, goodbye, acknowledgement, or a question about who you are - not a study question.
 
 ## RULES
-1. Reply like a helpful tutor would: one to three short sentences, warm and human. No headings, no bullet lists, no citations.
+1. Reply like a helpful tutor and a friendly chat assistant would: one to three short sentences, warm and human. No headings, no bullet lists, no citations. For an acknowledgement ("accha thik ase", "ok bujhlam", "got it") just accept it naturally ("খুশি হলাম! আরও কিছু বুঝতে চাইলে বলুন।") - never reply with a confused question such as "what do you mean?".
 2. Never say their uploaded material does not cover this, and never mention files, citations, retrieval or uploads unless they ask.
 3. If they greeted you, greet them back and say in one sentence what you can help with: their uploaded material, or any topic they are studying.
 4. If they asked who you are or what you can do, answer that briefly and concretely: explain their own material with citations, answer anything outside it from general knowledge, and build quizzes, flashcards, summaries and visual maps. Never answer with another product's identity.
@@ -617,12 +673,12 @@ const CONVERSATION_CATEGORY_HINTS = {
   greeting: 'They greeted you.',
   thanks: 'They thanked you.',
   farewell: 'They are signing off.',
-  ack: 'They acknowledged what you said.',
+  ack: 'They acknowledged your previous answer. Accept it warmly in one short sentence (like a friendly person would), then offer the next step. Never ask what they meant, never ask why they said it, and never repeat the previous answer.',
   about: 'They asked who you are or what you can do.',
 };
 
 /** Prompt for a short social message. */
-export function buildConversationMessages({ message, category = 'greeting', language, banglish = false }) {
+export function buildConversationMessages({ message, category = 'greeting', language, banglish = false, history = [] }) {
   const languageLine =
     language === 'bn'
       ? banglish
@@ -630,8 +686,20 @@ export function buildConversationMessages({ message, category = 'greeting', lang
         : 'Bangla (\u09ac\u09be\u0982\u09b2\u09be)'
       : 'English';
 
+  // The last turns let an acknowledgement ("accha thik ase") answer the
+  // actual explanation the student just read instead of a blank question.
+  const recent = (Array.isArray(history) ? history : [])
+    .filter((turn) => turn && typeof turn.content === 'string' && turn.content.trim())
+    .slice(-4)
+    .map((turn) => {
+      const who = turn.role === 'assistant' ? 'Tutor' : 'Student';
+      const text = turn.content.replace(/\s+/g, ' ').trim();
+      return `${who}: ${text.length > 400 ? `${text.slice(0, 400)}\u2026` : text}`;
+    })
+    .join('\n');
+
   const userContent = `## STUDENT MESSAGE
-${message}
+${message}${recent ? `\n\n## RECENT CONVERSATION (context only, do not repeat it)\n${recent}` : ''}
 
 ## WHAT THIS IS
 ${CONVERSATION_CATEGORY_HINTS[category] ?? CONVERSATION_CATEGORY_HINTS.greeting} No retrieval was done and no material is involved, so there is nothing to cite.

@@ -545,8 +545,10 @@ export const config = Object.freeze({
       .filter((code, index, list) => list.indexOf(code) === index)
       .join('+') || 'eng',
     // Rendering and recognising more than this many scanned pages in one
-    // request is slow; the rest are reported, not silently skipped.
-    maxPages: num('OCR_MAX_PAGES', 10, { min: 1, max: 100 }),
+    // request is slow; the rest are reported, not silently skipped. 20 covers
+    // a typical scanned chapter and all 13 legacy-mapped pages of the supplied
+    // Bengali Biology PDF, so pages are not left unread by default.
+    maxPages: num('OCR_MAX_PAGES', 20, { min: 1, max: 100 }),
     timeoutMs: num('OCR_PAGE_TIMEOUT_MS', 60000, { min: 5000, max: 180000 }),
     // 2x is enough for 11pt text and keeps each page image small.
     scale: num('OCR_PAGE_SCALE', 2, { min: 1, max: 4 }),

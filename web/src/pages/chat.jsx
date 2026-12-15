@@ -23,7 +23,9 @@ import {
   VOICE_LANGUAGE_OPTIONS,
   preferredSpeechLanguage,
   primeSpeechSynthesis,
+  rememberAutoSend,
   rememberVoiceLanguage,
+  rememberedAutoSend,
   rememberedVoiceLanguage,
   requestMicrophoneAccess,
   speakText,
@@ -179,6 +181,10 @@ export default function ChatPage({ route }) {
   const [error, setError] = useState(null);
   const [listening, setListening] = useState(false);
   const [dictationLang, setDictationLang] = useState(() => rememberedVoiceLanguage());
+  // Optional hands-free mode: when the browser finishes hearing a question and
+  // this is on, the transcript is sent without pressing Ask. Off by default,
+  // chosen in Answer settings.
+  const [autoSendVoice, setAutoSendVoice] = useState(() => rememberedAutoSend());
   const [listeningLanguage, setListeningLanguage] = useState(null);
   // Reading aloud is opt-in; a student who submits a question should not get
   // unexpected audio from the answer page.
@@ -195,6 +201,12 @@ export default function ChatPage({ route }) {
   const [transcriptReady, setTranscriptReady] = useState(false);
   const [requestingMic, setRequestingMic] = useState(false);
   const recognitionRef = useRef(null);
+  // Read inside the recognizer's onEnd, which closes over the value from the
+  // click that started listening: the ref always holds the current choice.
+  const autoSendVoiceRef = useRef(autoSendVoice);
+  useEffect(() => {
+    autoSendVoiceRef.current = autoSendVoice;
+  }, [autoSendVoice]);
   const stoppedByHandRef = useRef(false);
   // True from the press of Speak until the recognizer exists, so two presses in
   // the same frame cannot open two recognizers and two permission prompts.
@@ -643,9 +655,17 @@ export default function ChatPage({ route }) {
         const spoken = String(finalText ?? '').trim();
         const transcript = `${prefix}${spoken}`.trim();
         if (spoken.length >= 2) {
-          // The transcript lands in the box and stays there. The student reads
-          // and edits it, then presses Ask; nothing is sent from here.
           setQuestion(transcript);
+          if (autoSendVoiceRef.current) {
+            // Hands-free mode chosen in Answer settings: send what was heard
+            // straight away, without waiting for the Ask button.
+            setTranscriptReady(false);
+            setVoiceNotice(null);
+            ask(transcript);
+            return;
+          }
+          // Default: the transcript lands in the box and stays there. The
+          // student reads and edits it, then presses Ask.
           setTranscriptReady(true);
           setVoiceNotice(
             voiceNoticeText(
@@ -674,7 +694,7 @@ export default function ChatPage({ route }) {
       setListeningLanguage(speechLanguage);
     }
     startingRef.current = false;
-  }, [question, listening, canDictate, requestingMic, dictationLang, language, notify]);
+  }, [question, listening, canDictate, requestingMic, dictationLang, language, notify, ask]);
 
   const displayedMessages = useMemo(
     () => (pendingQuestion ? [...thread, { role: 'user', content: pendingQuestion }] : thread),
@@ -818,6 +838,24 @@ export default function ChatPage({ route }) {
                   <span>{bn ? 'উত্তর জোরে পড়ে শোনাও' : 'Read answers aloud'}</span>
                 </label>
               ) : null}
+              {canDictate ? (
+                <label className="composer__switch">
+                  <input
+                    type="checkbox"
+                    checked={autoSendVoice}
+                    onChange={(e) => {
+                      const next = rememberAutoSend(e.target.checked);
+                      autoSendVoiceRef.current = next;
+                      setAutoSendVoice(next);
+                    }}
+                  />
+                  <span>
+                    {bn
+                      ? 'ভয়েসে বলা শেষ হলে প্রশ্ন নিজে থেকেই পাঠাও'
+                      : 'Send voice questions automatically'}
+                  </span>
+                </label>
+              ) : null}
               <div className="composer__switch" role="radiogroup" aria-label={bn ? 'উত্তরের উৎস' : 'Answer source'}>
                 <label className="composer__switch">
                   <input type="radio" name="answer-scope" checked={scopeMode === 'material_ai'} onChange={() => setScopeMode('material_ai')} />
@@ -911,8 +949,12 @@ export default function ChatPage({ route }) {
                     ? 'English'
                     : 'auto'}
                 ) — {bn
-                  ? 'বলুন। থামার পর লেখাটি দেখে ঠিক করে “জিজ্ঞাসা করুন” চাপুন।'
-                  : 'Speak. When you stop, check the words, edit them if needed, then press Ask.'}
+                  ? autoSendVoice
+                    ? 'বলুন। কথা থামলেই প্রশ্নটি নিজে থেকে পাঠানো হবে।'
+                    : 'বলুন। থামার পর লেখাটি দেখে ঠিক করে “জিজ্ঞাসা করুন” চাপুন।'
+                  : autoSendVoice
+                    ? 'Speak. When you stop, the question is sent automatically.'
+                    : 'Speak. When you stop, check the words, edit them if needed, then press Ask.'}
               </p>
             ) : null}
             {!listening && voiceNotice ? (
@@ -1051,11 +1093,14 @@ export default function ChatPage({ route }) {
               </div>
             </div>
             {canDictate ? (
-              <p className="muted-xs">
-                {bn
-                  ? 'স্বয়ংক্রিয় (Auto) আপনার লেখা বা অ্যাপের ভাষা ধরে একটি ভাষা বেছে নেয়; মিশ্র বাংলা-ইংরেজি (Banglish) ভুল শোনা হতে পারে। কথা থামার পর লেখা দেখে সম্পাদনা করে “জিজ্ঞাসা করুন” চাপুন। LearnSphere অডিও আপলোড করে না; তবে ব্রাউজারের স্পিচ সেবা নিজের নীতিতে অডিও প্রক্রিয়া করতে পারে।'
-                  : 'Auto chooses a recognition language from your draft or app language; mixed Bangla-English/Banglish may be misheard. When you stop, review and edit the transcript, then press Ask. LearnSphere does not upload audio, though your browser’s speech service may process it under its own policy.'}
-              </p>
+              <details className="composer__voice-help">
+                <summary>{bn ? 'ভয়েস ইনপুট সম্পর্কে' : 'About voice input'}</summary>
+                <p className="muted-xs">
+                  {bn
+                    ? 'স্বয়ংক্রিয় (Auto) আপনার লেখা বা অ্যাপের ভাষা ধরে একটি ভাষা বেছে নেয়; মিশ্র বাংলা-ইংরেজি (Banglish) ভুল শোনা হতে পারে। স্বয়ংক্রিয় পাঠানো বন্ধ থাকলে কথা থামার পর লেখা দেখে সম্পাদনা করে “জিজ্ঞাসা করুন” চাপুন; Answer settings থেকে এটি চালু করা যায়। LearnSphere অডিও আপলোড করে না; তবে ব্রাউজারের স্পিচ সেবা নিজের নীতিতে অডিও প্রক্রিয়া করতে পারে।'
+                    : 'Auto chooses a recognition language from your draft or app language; mixed Bangla-English/Banglish may be misheard. With auto-send off (the default), review and edit the transcript, then press Ask; turn auto-send on in Answer settings. LearnSphere does not upload audio, though your browser’s speech service may process it under its own policy.'}
+                </p>
+              </details>
             ) : null}
           </div>
         </form>

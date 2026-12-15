@@ -116,6 +116,17 @@ function parseBlocks(text, citations, onCitation) {
 
   const nextKey = () => `b${blockKey++}`;
 
+  // GFM table helpers: a header row, a separator row (|---|), then body rows.
+  const isTableSeparator = (row) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(row);
+  const startsTable = (at) =>
+    at + 1 < lines.length && lines[at].includes('|') && isTableSeparator(lines[at + 1]);
+  const splitCells = (row) => {
+    let cells = String(row).trim();
+    if (cells.startsWith('|')) cells = cells.slice(1);
+    if (cells.endsWith('|')) cells = cells.slice(0, -1);
+    return cells.split('|').map((cell) => cell.trim());
+  };
+
   while (index < lines.length) {
     const line = lines[index];
 
@@ -177,6 +188,63 @@ function parseBlocks(text, citations, onCitation) {
         </p>,
       );
       index += 1;
+      continue;
+    }
+
+    // GFM table: header row + separator row + body rows. Answers use this for
+    // comparisons (Feature | X | Y). Cells can hold [S#] citation chips.
+    if (startsTable(index)) {
+      const header = splitCells(line);
+      index += 2;
+      const rows = [];
+      while (
+        index < lines.length &&
+        lines[index].trim() &&
+        lines[index].includes('|') &&
+        !/^\s*(#{1,6}\s|>\s?|```)/.test(lines[index])
+      ) {
+        rows.push(splitCells(lines[index]));
+        index += 1;
+      }
+      const key = nextKey();
+      blocks.push(
+        <div key={key} className="md-table-wrap" role="region" aria-label="Table" tabIndex={0}>
+          <table className="md-table">
+            <thead>
+              <tr>
+                {header.map((cell, column) => (
+                  <th key={column}>
+                    <InlineText
+                      text={cell}
+                      citations={citations}
+                      onCitation={onCitation}
+                      idPrefix={`${key}-h${column}`}
+                    />
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            {rows.length > 0 ? (
+              <tbody>
+                {rows.map((row, rowIndex) => (
+                  <tr key={rowIndex}>
+                    {header.map((_, column) => (
+                      <td key={column}>
+                        <InlineText
+                          text={row[column] ?? ''}
+                          citations={citations}
+                          onCitation={onCitation}
+                          idPrefix={`${key}-r${rowIndex}c${column}`}
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            ) : null}
+          </table>
+        </div>,
+      );
       continue;
     }
 
@@ -254,6 +322,7 @@ function parseBlocks(text, citations, onCitation) {
       index < lines.length &&
       lines[index].trim() &&
       !/^\s*(#{1,6}\s|[-*•+]\s|\d+[.)]\s|>\s?|```)/.test(lines[index]) &&
+      !startsTable(index) &&
       !/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(lines[index])
     ) {
       paragraph.push(lines[index].trim());

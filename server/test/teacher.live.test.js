@@ -655,3 +655,61 @@ test('an office article for a country the question never named is rejected', asy
   assert.equal(result.results.length, 0);
   assert.equal(requested.some((url) => url.includes('action=parse')), false);
 });
+
+test('a question ending in "?" keeps the country in the office lookup', async () => {
+  // "Who is the current prime minister of Bangladesh?" lost "Bangladesh?" from
+  // the query (punctuation failed the word test) and the UK office article was
+  // returned for a question about Bangladesh.
+  const requested = [];
+  const live = createLiveWeb({
+    config: { live: { enabled: true, timeoutMs: 1000, maxResults: 4 } },
+    logger: { info() {}, warn() {} },
+    fetchImpl: async (url) => {
+      const decoded = decodeURIComponent(String(url));
+      requested.push(decoded);
+      if (url.includes('news.google.com')) return { ok: true, text: async () => '<rss><channel></channel></rss>' };
+      if (url.includes('action=parse')) {
+        const page = /[?&]page=([^&]+)/.exec(decoded)?.[1] ?? '';
+        return {
+          ok: true,
+          json: async () => ({
+            parse: { wikitext: page.includes('Bangladesh') ? '|incumbent= Tarique Rahman' : '|incumbent= Andy Burnham' },
+          }),
+        };
+      }
+      if (url.includes('/api/rest_v1/page/summary/')) {
+        return {
+          ok: true,
+          json: async () => ({
+            extract: 'The prime minister leads the government.',
+            timestamp: '2026-12-11T05:26:28Z',
+            content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Prime_Minister' } },
+          }),
+        };
+      }
+      const bangladesh = /Bangladesh/i.test(decoded);
+      return {
+        ok: true,
+        json: async () => ({
+          query: {
+            search: [
+              {
+                title: bangladesh ? 'Prime Minister of Bangladesh' : 'Prime Minister of the United Kingdom',
+                snippet: 'Head of government',
+              },
+            ],
+          },
+        }),
+      };
+    },
+  });
+
+  const result = await live.search({ query: 'Who is the current prime minister of Bangladesh?', timeSensitive: true });
+  assert.equal(result.used, true);
+  assert.equal(result.results[0].title, 'Prime Minister of Bangladesh');
+  assert.equal(result.results[0].incumbent, 'Tarique Rahman');
+  assert.ok(
+    requested.some((url) => url.includes('action=parse') && /Bangladesh/i.test(url)),
+    'the office lookup must ask for Bangladesh, not just "the prime minister"',
+  );
+});

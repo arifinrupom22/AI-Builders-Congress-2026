@@ -361,7 +361,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
    * that the uploaded material did not cover it. A student who says hello gets
    * a person-shaped reply, and the UI labels it as a conversation.
    */
-  async function answerSmallTalk({ learnerId, category, question, onDelta = null, signal = null }) {
+  async function answerSmallTalk({ learnerId, category, question, history = [], onDelta = null, signal = null }) {
     const detected = detectQuestionLanguage(question);
     const language = detected === 'en' ? 'en' : 'bn';
     const banglish = detected === 'banglish';
@@ -387,7 +387,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
 
     try {
       const response = await chatWithLanguage({
-        messages: buildConversationMessages({ message: question, category, language, banglish }),
+        messages: buildConversationMessages({ message: question, category, language, banglish, history }),
         maxTokens: 320,
         temperature: 0.6,
         language,
@@ -869,7 +869,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     // A statement of intent about studying gets an instant, material-aware
     // reply rather than being searched for as a topic.
     if (smallTalk === 'study') return answerStudyIntent({ learnerId, question });
-    if (smallTalk) return answerSmallTalk({ learnerId, category: smallTalk, question, onDelta, signal });
+    if (smallTalk) return answerSmallTalk({ learnerId, category: smallTalk, question, history, onDelta, signal });
 
     // "flashcards banao", "summary dao", "visual map chai": build the artefact
     // with the page's own generator and return it with a link.

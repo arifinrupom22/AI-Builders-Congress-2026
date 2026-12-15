@@ -1,4 +1,4 @@
-import { normaliseText, pdfOverviewText } from '../documents/extract.js';
+import { normaliseText, pdfOverviewText, legacyBanglaPagesFromPassages } from '../documents/extract.js';
 import { docxToText, odtToText, legacyDocToText, rtfToText } from '../documents/office.js';
 import { contentTokens, sentences } from '../retrieval/tokenize.js';
 import {
@@ -460,6 +460,37 @@ export async function documentOverviewText(buffer, format) {
   }
   return '';
 }
+/**
+ * Keep unreliable pages out of summaries even when a retrieval cache or an
+ * older stored material still contains them.
+ *
+ * Legacy Bengali PDFs can expose visual-order glyphs (for example "েয" or
+ * "িনিদর্ষ্ট") that look like Bengali but are not readable words. The
+ * retrieval index already excludes those pages and quarantined pages; this
+ * second check guarantees that a summary, citation snippet or key-term list
+ * can never quote them, regardless of where the passage list came from.
+ */
+export function filterSummaryPassages(passages) {
+  const list = Array.isArray(passages) ? passages : [];
+  const byMaterial = new Map();
+  for (const passage of list) {
+    const key = String(passage?.materialId ?? passage?.material?.id ?? passage?.documentName ?? 'Document');
+    if (!byMaterial.has(key)) byMaterial.set(key, []);
+    byMaterial.get(key).push(passage);
+  }
+  const legacyKeys = new Set();
+  for (const [key, group] of byMaterial) {
+    for (const pageNumber of legacyBanglaPagesFromPassages(group)) {
+      legacyKeys.add(`${key}:${Number(pageNumber)}`);
+    }
+  }
+  return list.filter((passage) => {
+    if (passage?.source === 'quarantined' || passage?.quarantined === true) return false;
+    const key = String(passage?.materialId ?? passage?.material?.id ?? passage?.documentName ?? 'Document');
+    return !legacyKeys.has(`${key}:${Number(passage?.pageNumber)}`);
+  });
+}
+
 export function createSummaryService({ store, retrieval, provider, config, logger }) {
   const providerInfo = provider ? { id: provider.id, label: provider.label, model: provider.model } : null;
 
@@ -489,6 +520,7 @@ export function createSummaryService({ store, retrieval, provider, config, logge
     const resolvedStudentContext = studentContext || describeEducation(learningProfile);
 
     const all = await retrieval.allPassages(learnerId, materialIds);
+    const usable = filterSummaryPassages(all);
 
     // Validate the requested document ids before anything is read from them.
     // A stale id (a deleted upload, or a document that failed to index) used to
@@ -525,7 +557,7 @@ export function createSummaryService({ store, retrieval, provider, config, logge
       allRequestedMissing = missing.length === requestedIds.length;
     }
 
-    if (all.length === 0) {
+    if (usable.length === 0) {
       const materials = await store.listMaterials(learnerId);
       if (allRequestedMissing) {
         return {
@@ -549,7 +581,7 @@ export function createSummaryService({ store, retrieval, provider, config, logge
     // student selected (or added) it, not the order passages happen to be
     // stored in.
     const selection = Array.isArray(materialIds) && materialIds.length > 0 ? new Map(materialIds.map((id, i) => [id, i])) : null;
-    const ordered = [...all].sort(
+    const ordered = [...usable].sort(
       (a, b) =>
         (selection?.get(a.materialId) ?? 0) - (selection?.get(b.materialId) ?? 0) ||
         String(a.material?.createdAt ?? '').localeCompare(String(b.material?.createdAt ?? '')) ||
@@ -817,7 +849,7 @@ export function createSummaryService({ store, retrieval, provider, config, logge
     // document, so pages that produced no readable text are named in a warning
     // that the summary screen already shows.
     const indexedByDocument = new Map();
-    for (const passage of all) {
+    for (const passage of usable) {
       const key = String(passage.materialId ?? passage.material?.id ?? passage.documentName ?? 'Document');
       if (!indexedByDocument.has(key)) indexedByDocument.set(key, new Set());
       const pageNumber = Number(passage.pageNumber);
@@ -860,10 +892,14 @@ export function createSummaryService({ store, retrieval, provider, config, logge
       const reviewOnly = new Set();
       try {
         if (group.materialId && typeof store.readPassages === 'function') {
-          for (const passage of (await store.readPassages(group.materialId)) ?? []) {
-            if (passage?.source !== 'quarantined') continue;
+          const stored = (await store.readPassages(group.materialId)) ?? [];
+          const legacyPages = legacyBanglaPagesFromPassages(stored);
+          for (const passage of stored) {
             const pageNumber = Number(passage.pageNumber);
-            if (missing.includes(pageNumber)) reviewOnly.add(pageNumber);
+            if (!missing.includes(pageNumber)) continue;
+            if (passage?.source === 'quarantined' || passage?.quarantined === true || legacyPages.has(pageNumber)) {
+              reviewOnly.add(pageNumber);
+            }
           }
         }
       } catch {
@@ -988,7 +1024,7 @@ export function createSummaryService({ store, retrieval, provider, config, logge
       provenance,
       stats: {
         documents,
-        passagesAvailable: ordered.length,
+        passagesAvailable: usable.length,
         passagesUsed,
         summaryPages: finalPages.length,
         chunksFailed,
