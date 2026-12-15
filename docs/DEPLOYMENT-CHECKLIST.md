@@ -88,12 +88,33 @@ deploy until these pass and the owner approves.
    effective cap (`config.upload.maxBytes` / `uploadLimitedByStorage`). Change
    the bucket limit only with owner approval.
 
-## 4b. Supabase migration for shared state
+## 4b. Supabase migrations for shared state
 
-Apply `supabase/migrations/0002_shared_rate_limit.sql` before running more than
-one instance. It adds `rate_limit_windows` and the atomic
-`consume_rate_limit` RPC, restricted to `service_role` with RLS enabled. After
-deploy, confirm logs do **not** say "Shared rate limiter unavailable".
+Apply `supabase/migrations/0002_shared_rate_limit.sql` and
+`supabase/migrations/0003_shared_jobs.sql` before running more than one
+instance. `0002` adds `rate_limit_windows` and the atomic `consume_rate_limit`
+RPC; `0003` adds the atomic `claim_next_job` RPC (`FOR UPDATE SKIP LOCKED`).
+Both are additive, service-role-only and do not change existing tables, grants,
+RLS or policies. After deploy, confirm logs do **not** say "Shared rate limiter
+unavailable" or "Shared job claim RPC unavailable".
+
+Local proof before production: `npm run verify:two-instance` starts two real
+app processes against a fake Supabase REST server and checks the shared limit,
+shared upload visibility and single-claim job completion. It is local
+integration evidence, not production verification.
+
+Read-only production probe (requires `SUPABASE_URL` and
+`SUPABASE_SERVICE_ROLE_KEY` in the environment or repo-root `.env`):
+
+```bash
+npm run verify:production -- --url https://your-deployed-app.example
+```
+
+It checks the 0002 table and both RPC functions with invalid-argument probes
+(no writes), and checks `/api/health` and `/api/config` (`auth.mode=required`,
+no service key in the response). Then run
+`supabase/checks/production_readonly_checks.sql` for RLS, grants, function
+attributes and job counts, and record the output in the deployment log.
 
 Background jobs use the existing `records` collection (`collection = 'jobs'`),
 so no new table is needed. Smoke-test async reprocessing with

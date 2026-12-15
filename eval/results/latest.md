@@ -1,6 +1,6 @@
 # LearnSphere AI - retrieval and grounding evaluation
 
-Generated: 2026-12-15T06:24:08.372Z · 1271 ms · 51 questions (23 supported, 9 unsupported, 10 cross-language, 6 adversarial, 3 borderline)
+Generated: 2026-12-15T07:23:55.357Z · 1172 ms · 51 questions (23 supported, 9 unsupported, 10 cross-language, 6 adversarial, 3 borderline)
 
 ## Summary
 
@@ -23,8 +23,8 @@ Generated: 2026-12-15T06:24:08.372Z · 1271 ms · 51 questions (23 supported, 9 
 | End-to-end success | **100.0%** | 38/38 | Supported questions grounded correctly plus unsupported/adversarial safely handled. |
 | Citation support precision | **100.0%** | - | Cited answers in which every citation resolves and points at the document that answers the question. |
 
-Retrieval latency (measured per question): p50 **0.13 ms**, p95 **0.28 ms**, mean 0.16 ms.
-Answer-pipeline latency per question: p50 **1.9 ms**, p95 **5.77 ms**, mean 2.58 ms. Total run: 1271 ms.
+Retrieval latency (measured per question): p50 **0.31 ms**, p95 **0.49 ms**, mean 0.31 ms.
+Answer-pipeline latency per question: p50 **4.01 ms**, p95 **12.67 ms**, mean 5.28 ms. Total run: 1172 ms.
 
 ### Claim-level verification (lexical proxy — not semantic entailment)
 

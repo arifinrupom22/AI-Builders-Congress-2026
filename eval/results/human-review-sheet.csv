@@ -1,0 +1,307 @@
+id,question,answer,citations,expected_document,human_faithful,human_relevant,human_note,reviewer
+q01,What does the Calvin cycle fix?,"**Direct answer**
+The Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH. [S1]
+
+**From your material**
+- The Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH. [S1]
+- Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose. [S1]
+- The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH. [S1]
+- Chlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum. [S1]
+
+**General explanation**
+Nothing beyond your material is needed here. _(Sources: biology-photosynthesis.txt p.1.)_
+
+**Check yourself**
+In your own words, what does the material say about **calvin**? Answer from memory, then compare with biology-photosynthesis.txt page 1. [S1]
+
+_Local extractive answer: selected and quoted directly from your own material. No AI model was used._","[S1] Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose.
+The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH.
+The Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH.
+Chlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum.
+Cellular respiration releases energy from glucose and produces ATP, carbon dioxide and water inside the mitochondria.",biology-photosynthesis.txt,,,,
+q02,Which pigment absorbs light in the blue and red regions of the spectrum?,"**Direct answer**
+Chlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum. [S1]
+
+**From your material**
+- Chlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum. [S1]
+- Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose. [S1]
+- The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH. [S1]
+- The Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH. [S1]
+
+**General explanation**
+Nothing beyond your material is needed here. _(Sources: biology-photosynthesis.txt p.1.)_
+
+**Check yourself**
+In your own words, what does the material say about **pigment**? Answer from memory, then compare with biology-photosynthesis.txt page 1. [S1]
+
+_Local extractive answer: selected and quoted directly from your own material. No AI model was used._","[S1] Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose.
+The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH.
+The Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH.
+Chlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum.
+Cellular respiration releases energy from glucose and produces ATP, carbon dioxide and water inside the mitochondria.",biology-photosynthesis.txt,,,,
+q03,Where do the light-dependent reactions take place and what do they produce?,"**Direct answer**
+The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH. [S1]
+
+**From your material**
+- The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH. [S1]
+- Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose. [S1]
+- The Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH. [S1]
+- Chlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum. [S1]
+
+**General explanation**
+Nothing beyond your material is needed here. _(Sources: biology-photosynthesis.txt p.1.)_
+
+**Check yourself**
+In your own words, what does the material say about **light**? Answer from memory, then compare with biology-photosynthesis.txt page 1. [S1]
+
+_Local extractive answer: selected and quoted directly from your own material. No AI model was used._","[S1] Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose.
+The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH.
+The Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH.
+Chlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum.
+Cellular respiration releases energy from glucose and produces ATP, carbon dioxide and water inside the mitochondria.",biology-photosynthesis.txt,,,,
+q04,What is normalisation and what does it reduce?,"**Direct answer**
+Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency. [S1]
+
+**From your material**
+- Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency. [S1]
+- A relational database is a collection of data organised as tables of rows and columns and related to one another by keys. [S1]
+- An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes. [S1]
+- A transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent. [S1]
+
+**General explanation**
+Nothing beyond your material is needed here. _(Sources: database-systems.txt p.1.)_
+
+**Check yourself**
+In your own words, what does the material say about **normalisation**? Answer from memory, then compare with database-systems.txt page 1. [S1]
+
+_Local extractive answer: selected and quoted directly from your own material. No AI model was used._","[S1] A relational database is a collection of data organised as tables of rows and columns and related to one another by keys.
+Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency.
+An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes.
+A transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent.
+A foreign key is a column that references the primary key of another table and enforces referential integrity between th",database-systems.txt,,,,
+q05,What does an index cost in exchange for faster retrieval?,"**Direct answer**
+An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes. [S1]
+
+**From your material**
+- An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes. [S1]
+- Table 1 on page 1
+Concept | Meaning
+Primary key | A column whose value is unique for every row
+Foreign key | A column that references the primary key of another table
+Index | A structure that speeds up row lookup at the cost of storage
+Transaction | All-or-nothing unit of work [S2]
+- A relational database is a collection of data organised as tables of rows and columns and related to one another by keys. [S1]
+- Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency. [S1]
+
+**General explanation**
+Nothing beyond your material is needed here. _(Sources: database-systems.txt p.1; database-concepts-table.pdf p.1.)_
+
+**Check yourself**
+In your own words, what does the material say about **index**? Answer from memory, then compare with database-concepts-table.pdf page 1. [S2]
+
+_Local extractive answer: selected and quoted directly from your own material. No AI model was used._","[S1] A relational database is a collection of data organised as tables of rows and columns and related to one another by keys.
+Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency.
+An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes.
+A transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent.
+A foreign key is a column that references the primary key of another table and enforces referential integrity between th
+
+[S2] Table 1 on page 1
+Concept | Meaning
+Primary key | A column whose value is unique for every row
+Foreign key | A column that references the primary key of another table
+Index | A structure that speeds up row lookup at the cost of storage
+Transaction | All-or-nothing unit of work",database-systems.txt,,,,
+q06,What is a transaction in a database?,"**Direct answer**
+A transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent. [S1]
+
+**From your material**
+- A transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent. [S1]
+- A relational database is a collection of data organised as tables of rows and columns and related to one another by keys. [S1]
+- Table 1 on page 1
+Concept | Meaning
+Primary key | A column whose value is unique for every row
+Foreign key | A column that references the primary key of another table
+Index | A structure that speeds up row lookup at the cost of storage
+Transaction | All-or-nothing unit of work [S2]
+- Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency. [S1]
+
+**General explanation**
+Nothing beyond your material is needed here. _(Sources: database-systems.txt p.1; database-concepts-table.pdf p.1.)_
+
+**Check yourself**
+In your own words, what does the material say about **transaction**? Answer from memory, then compare with database-systems.txt page 1. [S1]
+
+_Local extractive answer: selected and quoted directly from your own material. No AI model was used._","[S1] A relational database is a collection of data organised as tables of rows and columns and related to one another by keys.
+Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency.
+An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes.
+A transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent.
+A foreign key is a column that references the primary key of another table and enforces referential integrity between th
+
+[S2] Table 1 on page 1
+Concept | Meaning
+Primary key | A column whose value is unique for every row
+Foreign key | A column that references the primary key of another table
+Index | A structure that speeds up row lookup at the cost of storage
+Transaction | All-or-nothing unit of work",database-systems.txt,,,,
+q07,What is a foreign key for?,"**Direct answer**
+A foreign key is a column that references the primary key of another table and enforces referential integrity between them. [S2]
+
+**From your material**
+- A foreign key is a column that references the primary key of another table and enforces referential integrity between them. [S2]
+- Table 1 on page 1
+Concept | Meaning
+Primary key | A column whose value is unique for every row
+Foreign key | A column that references the primary key of another table
+Index | A structure that speeds up row lookup at the cost of storage
+Transaction | All-or-nothing unit of work [S1]
+- A relational database is a collection of data organised as tables of rows and columns and related to one another by keys. [S2]
+- Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency. [S2]
+
+**General explanation**
+Nothing beyond your material is needed here. _(Sources: database-systems.txt p.1; database-concepts-table.pdf p.1.)_
+
+**Check yourself**
+In your own words, what does the material say about **foreign**? Answer from memory, then compare with database-concepts-table.pdf page 1. [S1]
+
+_Local extractive answer: selected and quoted directly from your own material. No AI model was used._","[S1] Table 1 on page 1
+Concept | Meaning
+Primary key | A column whose value is unique for every row
+Foreign key | A column that references the primary key of another table
+Index | A structure that speeds up row lookup at the cost of storage
+Transaction | All-or-nothing unit of work
+
+[S2] A relational database is a collection of data organised as tables of rows and columns and related to one another by keys.
+Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency.
+An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes.
+A transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent.
+A foreign key is a column that references the primary key of another table and enforces referential integrity between th",database-systems.txt,,,,
+q08,State the second law of thermodynamics.,"**Direct answer**
+The second law of thermodynamics states that the entropy of an isolated system always
+increases over time. [S1]
+
+**From your material**
+- The second law of thermodynamics states that the entropy of an isolated system always
+increases over time. [S1]
+- The first law of thermodynamics states that energy cannot be created or destroyed in an
+isolated system. [S1]
+- Thermodynamics is the branch of physics that studies heat, work, temperature and energy
+transfer. [S1]
+- Entropy is a measure of the number of microscopic configurations that correspond to the
+macroscopic state of a system. [S1]
+
+**General explanation**
+Nothing beyond your material is needed here. _(Sources: thermodynamics-notes.pdf p.1.)_
+
+**Check yourself**
+In your own words, what does the material say about **second**? Answer from memory, then compare with thermodynamics-notes.pdf page 1. [S1]
+
+_Local extractive answer: selected and quoted directly from your own material. No AI model was used._","[S1] Thermodynamics is the branch of physics that studies heat, work, temperature and energy
+transfer.
+The first law of thermodynamics states that energy cannot be created or destroyed in an
+isolated system.
+The second law of thermodynamics states that the entropy of an isolated system always
+increases over time.
+Entropy is a measure of the number of microscopic configurations that correspond to the
+macroscopic state of a system.",thermodynamics-notes.pdf,,,,
+q09,What is entropy a measure of?,"**Direct answer**
+Entropy is a measure of the number of microscopic configurations that correspond to the
+macroscopic state of a system. [S1]
+
+**From your material**
+- Entropy is a measure of the number of microscopic configurations that correspond to the
+macroscopic state of a system. [S1]
+- A reversible process is an idealised process that can be reversed without changing the
+entropy of the universe. [S2]
+- The second law of thermodynamics states that the entropy of an isolated system always
+increases over time. [S1]
+- Thermodynamics is the branch of physics that studies heat, work, temperature and energy
+transfer. [S1]
+
+**General explanation**
+Nothing beyond your material is needed here. _(Sources: thermodynamics-notes.pdf p.1; thermodynamics-notes.pdf p.2.)_
+
+**Check yourself**
+In your own words, what does the material say about **entropy**? Answer from memory, then compare with thermodynamics-notes.pdf page 2. [S2]
+
+_Local extractive answer: selected and quoted directly from your own material. No AI model was used._","[S1] Thermodynamics is the branch of physics that studies heat, work, temperature and energy
+transfer.
+The first law of thermodynamics states that energy cannot be created or destroyed in an
+isolated system.
+The second law of thermodynamics states that the entropy of an isolated system always
+increases over time.
+Entropy is a measure of the number of microscopic configurations that correspond to the
+macroscopic state of a system.
+
+[S2] Enthalpy is the total heat content of a thermodynamic system at constant pressure.
+A reversible process is an idealised process that can be reversed without changing the
+entropy of the universe.
+Isobaric means a thermodynamic process that takes place at constant pressure.",thermodynamics-notes.pdf,,,,
+q10,What is enthalpy in a thermodynamic system?,"**Direct answer**
+Enthalpy is the total heat content of a thermodynamic system at constant pressure. [S1]
+
+**From your material**
+- Enthalpy is the total heat content of a thermodynamic system at constant pressure. [S1]
+- The first law of thermodynamics states that energy cannot be created or destroyed in an
+isolated system. [S2]
+- The second law of thermodynamics states that the entropy of an isolated system always
+increases over time. [S2]
+- Thermodynamics is the branch of physics that studies heat, work, temperature and energy
+transfer. [S2]
+
+**General explanation**
+Nothing beyond your material is needed here. _(Sources: thermodynamics-notes.pdf p.2; thermodynamics-notes.pdf p.1.)_
+
+**Check yourself**
+In your own words, what does the material say about **enthalpy**? Answer from memory, then compare with thermodynamics-notes.pdf page 1. [S2]
+
+_Local extractive answer: selected and quoted directly from your own material. No AI model was used._","[S1] Enthalpy is the total heat content of a thermodynamic system at constant pressure.
+A reversible process is an idealised process that can be reversed without changing the
+entropy of the universe.
+Isobaric means a thermodynamic process that takes place at constant pressure.
+
+[S2] Thermodynamics is the branch of physics that studies heat, work, temperature and energy
+transfer.
+The first law of thermodynamics states that energy cannot be created or destroyed in an
+isolated system.
+The second law of thermodynamics states that the entropy of an isolated system always
+increases over time.
+Entropy is a measure of the number of microscopic configurations that correspond to the
+macroscopic state of a system.",thermodynamics-notes.pdf,,,,
+q11,What does isobaric mean?,"**Direct answer**
+Isobaric means a thermodynamic process that takes place at constant pressure. [S1]
+
+**From your material**
+- Isobaric means a thermodynamic process that takes place at constant pressure. [S1]
+- Enthalpy is the total heat content of a thermodynamic system at constant pressure. [S1]
+- A reversible process is an idealised process that can be reversed without changing the
+entropy of the universe. [S1]
+
+**General explanation**
+Nothing beyond your material is needed here. _(Sources: thermodynamics-notes.pdf p.2.)_
+
+**Check yourself**
+In your own words, what does the material say about **isobaric**? Answer from memory, then compare with thermodynamics-notes.pdf page 2. [S1]
+
+_Local extractive answer: selected and quoted directly from your own material. No AI model was used._","[S1] Enthalpy is the total heat content of a thermodynamic system at constant pressure.
+A reversible process is an idealised process that can be reversed without changing the
+entropy of the universe.
+Isobaric means a thermodynamic process that takes place at constant pressure.",thermodynamics-notes.pdf,,,,
+q12,অতিরিক্ত ফিটিং কী এবং কেন এটি খারাপ?,"**সরাসরি উত্তর**
+অতিরিক্ত ফিটিং হলো এমন অবস্থা যখন মডেল প্রশিক্ষণের তথ্য মুখস্থ করে ফেলে কিন্তু নতুন তথ্যে দুর্বল ফল দেয়। [S1]
+
+**আপনার উপকরণ থেকে**
+- অতিরিক্ত ফিটিং হলো এমন অবস্থা যখন মডেল প্রশিক্ষণের তথ্য মুখস্থ করে ফেলে কিন্তু নতুন তথ্যে দুর্বল ফল দেয়। [S1]
+- মেশিন লার্নিং হলো কম্পিউটারকে তথ্য থেকে শিখতে দেওয়ার পদ্ধতি, যেখানে স্পষ্ট নিয়ম না লিখে মডেল উদাহরণ থেকে ধারণা তৈরি করে। [S1]
+- তত্ত্বাবধানে শিক্ষণ হলো সেই পদ্ধতি যেখানে প্রতিটি উদাহরণের সঙ্গে সঠিক উত্তর লেবেল আকারে দেওয়া থাকে। [S1]
+- শিখনের হার হলো গ্রেডিয়েন্ট ডিসেন্টে প্রতি ধাপে প্যারামিটার কতটা পরিবর্তিত হবে তা নিয়ন্ত্রণকারী সংখ্যা। [S1]
+
+**সাধারণ ব্যাখ্যা**
+আপনার উপকরণের বাইরে কিছু যোগ করার প্রয়োজন নেই। _(Sources: bangla-ml-notes.txt p.1.)_
+
+**নিজে যাচাই করুন**
+নিজের ভাষায় বলুন, আপনার উপকরণ **অতিরিক্ত** সম্পর্কে কী বলে? প্রথমে মনে থেকে উত্তর দিন, তারপর মিলিয়ে দেখুন bangla-ml-notes.txt পৃষ্ঠা 1. [S1]
+
+_স্থানীয় extractive উত্তর: আপনার উপকরণ থেকে সরাসরি নির্বাচিত ও উদ্ধৃত। কোনো AI মডেল ব্যবহার করা হয়নি।_","[S1] মেশিন লার্নিং হলো কম্পিউটারকে তথ্য থেকে শিখতে দেওয়ার পদ্ধতি, যেখানে স্পষ্ট নিয়ম না লিখে মডেল উদাহরণ থেকে ধারণা তৈরি করে।
+তত্ত্বাবধানে শিক্ষণ হলো সেই পদ্ধতি যেখানে প্রতিটি উদাহরণের সঙ্গে সঠিক উত্তর লেবেল আকারে দেওয়া থাকে।
+অতিরিক্ত ফিটিং হলো এমন অবস্থা যখন মডেল প্রশিক্ষণের তথ্য মুখস্থ করে ফেলে কিন্তু নতুন তথ্যে দুর্বল ফল দেয়।
+শিখনের হার হলো গ্রেডিয়েন্ট ডিসেন্টে প্রতি ধাপে প্যারামিটার কতটা পরিবর্তিত হবে তা নিয়ন্ত্রণকারী সংখ্যা।",bangla-ml-notes.txt,,,,

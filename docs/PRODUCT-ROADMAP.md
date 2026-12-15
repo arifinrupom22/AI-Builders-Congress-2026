@@ -39,20 +39,28 @@ Planned next, in priority order:
 2. **Deploy current build** with explicit owner approval and complete
    `docs/DEPLOYMENT-CHECKLIST.md`.
 3. **Shared-state rate limiting and background jobs** are implemented for
-   Supabase deployments (atomic rate-limit RPC + async reprocess job queue).
-   Still planned: apply migration `0002` in production, verify on two instances,
-   move normal large uploads into the queue, and add embedding rebuild jobs.
+   Supabase deployments (atomic rate-limit RPC + async reprocess job queue +
+   atomic `claim_next_job` RPC). A local two-instance test
+   (`npm run verify:two-instance`) verifies shared limits and single-claim jobs
+   against a fake Supabase server. Still planned: apply migrations `0002` and
+   `0003` in production, run `npm run verify:production` and the read-only SQL
+   checks on the live project, move normal large uploads into the queue, and
+   add embedding rebuild jobs.
 4. **Email delivery** for password reset and optional revision reminders.
 5. **Pilot feedback loop**: run the 5-user guide (`docs/PILOT-GUIDE-5-USERS.md`),
-   instrument measured live cost per active learner, and evaluate real
-   (consented) study questions.
+   use the in-app Settings feedback form and `npm run pilot:feedback` for real
+   responses, instrument measured live cost per active learner, and evaluate
+   real (consented) study questions. Semantic model-judge and human-review
+   tools are in `eval/semantic.mjs` and `docs/HUMAN-EVAL-GUIDE.md`; results are
+   not yet collected.
 
 ## Stage 3 — Scalable commercial platform
 
 Planned only:
 
 - Billing provider integration with webhooks and server-owned subscription
-  state.
+  state. The future option is documented in `docs/BILLING-OPTION.md` (Paddle
+  merchant-of-record first, local BDT gateways later); not implemented.
 - Institution workspace: cohorts, instructor dashboards, shared resources,
   role-based permissions.
 - Multi-instance architecture with shared storage, shared limiter and job

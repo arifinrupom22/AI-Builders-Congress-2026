@@ -547,6 +547,145 @@ function PlanCard() {
   );
 }
 
+const FEEDBACK_EMPTY = {
+  role: '',
+  device: '',
+  uploadWorked: 'not_tested',
+  groundedAnswer: 'not_tested',
+  citationOpened: 'not_tested',
+  banglaWorked: 'not_tested',
+  refusalHonest: 'not_tested',
+  quizPersisted: 'not_tested',
+  mobileUsable: 'not_tested',
+  timeToFirstAnswerSec: '',
+  wouldUseAgain: 'not_answered',
+  topComplaint: '',
+};
+
+const TESTED_FIELDS = [
+  ['uploadWorked', 'Upload worked', 'আপলোড হয়েছে', false],
+  ['groundedAnswer', 'Grounded answer correct', 'উপকরণভিত্তিক উত্তর ঠিক ছিল', true],
+  ['citationOpened', 'Citation opened the right page', 'সাইটেশন সঠিক পৃষ্ঠা খুলেছে', false],
+  ['banglaWorked', 'Bangla or Banglish worked', 'বাংলা বা Banglish কাজ করেছে', true],
+  ['refusalHonest', 'Unsupported question refused honestly', 'উপকরণে না থাকা প্রশ্ন সৎভাবে ফিরিয়ে দেওয়া হয়েছে', false],
+  ['quizPersisted', 'Quiz survived a reload', 'রিলোডের পরও কুইজ ছিল', false],
+  ['mobileUsable', 'Mobile layout usable', 'মোবাইল লেআউট ব্যবহারযোগ্য', false],
+];
+
+/** Real pilot feedback form; optional, never pre-filled with invented answers. */
+function FeedbackCard() {
+  const { notify, language } = useApp();
+  const bn = language === 'bn';
+  const [form, setForm] = useState(FEEDBACK_EMPTY);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  const hasAnswer =
+    form.topComplaint.trim() !== '' || TESTED_FIELDS.some(([key]) => form[key] !== 'not_tested') || form.wouldUseAgain !== 'not_answered';
+
+  async function submit() {
+    setBusy(true);
+    setSaved(false);
+    try {
+      await api.submitFeedback({
+        ...form,
+        timeToFirstAnswerSec: form.timeToFirstAnswerSec === '' ? null : Number(form.timeToFirstAnswerSec),
+      });
+      setForm((current) => ({ ...FEEDBACK_EMPTY, role: current.role, device: current.device }));
+      setSaved(true);
+      notify(bn ? 'ফিডব্যাক সংরক্ষিত হয়েছে। ধন্যবাদ।' : 'Feedback saved. Thank you.', 'success');
+    } catch (err) {
+      notify(err.message ?? (bn ? 'ফিডব্যাক সংরক্ষণ করা যায়নি।' : 'Could not save feedback.'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card
+      title={bn ? 'পাইলট ফিডব্যাক' : 'Pilot feedback'}
+      subtitle={
+        bn
+          ? 'আজকের ব্যবহারের অভিজ্ঞতা সত্যি লিখুন। এটি অ্যাডমিন আপনার প্রোফাইলের সঙ্গে সংরক্ষণ করবে।'
+          : 'Record what really happened in today’s session. The administrator stores it with your profile; nothing is filled in for you.'
+      }
+    >
+      <div className="settings-grid">
+        <Field label={bn ? 'ভূমিকা / কোর্স' : 'Role / course'} hint={bn ? 'যেমন CSE ২য় বর্ষ' : 'e.g. CSE 2nd year'}>
+          {({ id, ...aria }) => (
+            <input id={id} className="ls-input" maxLength={120} value={form.role} onChange={(event) => set('role', event.target.value)} {...aria} />
+          )}
+        </Field>
+        <Field label={bn ? 'ডিভাইস / ব্রাউজার' : 'Device / browser'} hint={bn ? 'যেমন ল্যাপটপ / Chrome' : 'e.g. laptop / Chrome'}>
+          {({ id, ...aria }) => (
+            <input id={id} className="ls-input" maxLength={120} value={form.device} onChange={(event) => set('device', event.target.value)} {...aria} />
+          )}
+        </Field>
+        {TESTED_FIELDS.map(([key, en, bnLabel, partly]) => (
+          <Field key={key} label={bn ? bnLabel : en}>
+            {({ id, ...aria }) => (
+              <select id={id} className="ls-input" value={form[key]} onChange={(event) => set(key, event.target.value)} {...aria}>
+                <option value="not_tested">{bn ? 'চেষ্টা করিনি' : 'Not tried'}</option>
+                <option value="yes">{bn ? 'হ্যাঁ' : 'Yes'}</option>
+                {partly ? <option value="partly">{bn ? 'আংশিক' : 'Partly'}</option> : null}
+                <option value="no">{bn ? 'না' : 'No'}</option>
+              </select>
+            )}
+          </Field>
+        ))}
+        <Field label={bn ? 'প্রথম দরকারি উত্তরে সময় (সেকেন্ড)' : 'Time to first useful answer (seconds)'}>
+          {({ id, ...aria }) => (
+            <input
+              id={id}
+              type="number"
+              min={0}
+              max={3600}
+              className="ls-input"
+              value={form.timeToFirstAnswerSec}
+              onChange={(event) => set('timeToFirstAnswerSec', event.target.value)}
+              {...aria}
+            />
+          )}
+        </Field>
+        <Field label={bn ? 'আবার ব্যবহার করবেন / টাকা দেবেন?' : 'Would use again / pay?'}>
+          {({ id, ...aria }) => (
+            <select id={id} className="ls-input" value={form.wouldUseAgain} onChange={(event) => set('wouldUseAgain', event.target.value)} {...aria}>
+              <option value="not_answered">{bn ? 'উত্তর দিইনি' : 'Not answered'}</option>
+              <option value="yes">{bn ? 'হ্যাঁ' : 'Yes'}</option>
+              <option value="maybe">{bn ? 'হয়তো' : 'Maybe'}</option>
+              <option value="no">{bn ? 'না' : 'No'}</option>
+            </select>
+          )}
+        </Field>
+      </div>
+      <Field
+        label={bn ? 'সবচেয়ে বড় অভিযোগ (নিজের ভাষায়)' : 'Top complaint (in your own words)'}
+        hint={bn ? 'ব্যক্তিগত নথির লেখা বা পাসওয়ার্ড লিখবেন না।' : 'Do not paste private document text or passwords.'}
+      >
+        {({ id, ...aria }) => (
+          <textarea
+            id={id}
+            className="ls-input"
+            rows={2}
+            maxLength={1000}
+            value={form.topComplaint}
+            onChange={(event) => set('topComplaint', event.target.value)}
+            {...aria}
+          />
+        )}
+      </Field>
+      <div className="row-actions">
+        <Button icon="check" loading={busy} disabled={!hasAnswer} onClick={submit}>
+          {bn ? 'ফিডব্যাক পাঠান' : 'Send feedback'}
+        </Button>
+        {saved ? (
+          <span className="muted-xs">{bn ? 'সংরক্ষিত হয়েছে।' : 'Saved to the server.'}</span>
+        ) : null}
+      </div>
+    </Card>
+  );
+}
+
 export default function SettingsPage() {
   const { ai, config, health, materials, reload, notify, learnerId, auth, language } = useApp();
   const bn = language === 'bn';
@@ -682,6 +821,7 @@ export default function SettingsPage() {
       {config?.auth?.accounts ? <AccountCard /> : <StudyProfileCard />}
       {config?.auth?.accounts ? <ProfileDetailsCard /> : null}
       <PlanCard />
+      <FeedbackCard />
       <LearningProfileCard />
       <PreferencesCard />
       <DataRightsCard />

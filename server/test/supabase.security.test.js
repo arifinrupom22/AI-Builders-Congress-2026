@@ -60,6 +60,17 @@ test('supabase migrations: performance migration is additive only', async () => 
   assert.doesNotMatch(body, /\b(drop|delete|update|alter|truncate|insert)\b/);
 });
 
+test('supabase migrations: shared job claim is additive and service-role-only', async () => {
+  const sql = (await read('supabase/migrations/0003_shared_jobs.sql')).toLowerCase();
+  assert.match(sql, /create or replace function public\.claim_next_job/);
+  assert.match(sql, /security definer/);
+  assert.match(sql, /for update skip locked/);
+  assert.match(sql, /revoke all on function public\.claim_next_job\(text, integer\) from public, anon, authenticated/);
+  assert.match(sql, /grant execute on function public\.claim_next_job\(text, integer\) to service_role/);
+  const body = sql.replace(/--.*$/gm, '');
+  assert.doesNotMatch(body, /\b(drop|truncate|alter table|grant [^;]* to (anon|authenticated))\b/);
+});
+
 test('supabase production check file is read-only', async () => {
   const raw = await read('supabase/checks/production_readonly_checks.sql');
   const body = raw.replace(/--.*$/gm, '').toLowerCase();

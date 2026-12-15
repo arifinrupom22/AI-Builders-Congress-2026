@@ -129,18 +129,18 @@
     },
     "latency": {
       "retrievalMs": {
-        "p50": 0.13,
-        "p95": 0.28,
-        "max": 0.48,
-        "mean": 0.16
+        "p50": 0.31,
+        "p95": 0.49,
+        "max": 0.65,
+        "mean": 0.31
       },
       "answerMs": {
-        "p50": 1.9,
-        "p95": 5.77,
-        "max": 24.12,
-        "mean": 2.58
+        "p50": 4.01,
+        "p95": 12.67,
+        "max": 57.47,
+        "mean": 5.28
       },
-      "totalMs": 1271
+      "totalMs": 1172
     },
     "crossLanguage": {
       "questions": 10,
@@ -201,7 +201,7 @@
       "reason": null,
       "generationMode": "demo"
     },
-    "durationMs": 1271,
+    "durationMs": 1172,
     "corpus": [
       {
         "name": "biology-photosynthesis.txt",
@@ -252,7 +252,7 @@
         "passages": 1
       }
     ],
-    "generatedAt": "2026-12-15T06:24:08.372Z"
+    "generatedAt": "2026-12-15T07:23:55.357Z"
   },
   "rows": [
     {
@@ -269,12 +269,19 @@
         "biology-photosynthesis.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.19,
-      "answerMs": 24.12,
+      "retrievalMs": 0.65,
+      "answerMs": 57.47,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**Direct answer** The Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH. [S1] **From your material** - The Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH. [S1] - Photosynthesis ",
+      "answer": "**Direct answer**\nThe Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH. [S1]\n\n**From your material**\n- The Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH. [S1]\n- Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose. [S1]\n- The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH. [S1]\n- Chlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: biology-photosynthesis.txt p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **calvin**? Answer from memory, then compare with biology-photosynthesis.txt page 1. [S1]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose.\nThe light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH.\nThe Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH.\nChlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum.\nCellular respiration releases energy from glucose and produces ATP, carbon dioxide and water inside the mitochondria."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -314,12 +321,19 @@
         "biology-photosynthesis.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.2,
-      "answerMs": 5.49,
+      "retrievalMs": 0.31,
+      "answerMs": 12.67,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**Direct answer** Chlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum. [S1] **From your material** - Chlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum. [S1] - Photosynthesis is the proce",
+      "answer": "**Direct answer**\nChlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum. [S1]\n\n**From your material**\n- Chlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum. [S1]\n- Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose. [S1]\n- The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH. [S1]\n- The Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: biology-photosynthesis.txt p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **pigment**? Answer from memory, then compare with biology-photosynthesis.txt page 1. [S1]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose.\nThe light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH.\nThe Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH.\nChlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum.\nCellular respiration releases energy from glucose and produces ATP, carbon dioxide and water inside the mitochondria."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -359,12 +373,19 @@
         "biology-photosynthesis.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.19,
-      "answerMs": 3.29,
+      "retrievalMs": 0.47,
+      "answerMs": 5.93,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**Direct answer** The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH. [S1] **From your material** - The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH. [S1] - Photosynthesis is the process by which ",
+      "answer": "**Direct answer**\nThe light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH. [S1]\n\n**From your material**\n- The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH. [S1]\n- Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose. [S1]\n- The Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH. [S1]\n- Chlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: biology-photosynthesis.txt p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **light**? Answer from memory, then compare with biology-photosynthesis.txt page 1. [S1]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose.\nThe light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH.\nThe Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH.\nChlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum.\nCellular respiration releases energy from glucose and produces ATP, carbon dioxide and water inside the mitochondria."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -404,12 +425,19 @@
         "database-systems.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.19,
-      "answerMs": 2.31,
+      "retrievalMs": 0.43,
+      "answerMs": 5.11,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**Direct answer** Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency. [S1] **From your material** - Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency. [S1] - A relational database is a collecti",
+      "answer": "**Direct answer**\nNormalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency. [S1]\n\n**From your material**\n- Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency. [S1]\n- A relational database is a collection of data organised as tables of rows and columns and related to one another by keys. [S1]\n- An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes. [S1]\n- A transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: database-systems.txt p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **normalisation**? Answer from memory, then compare with database-systems.txt page 1. [S1]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "A relational database is a collection of data organised as tables of rows and columns and related to one another by keys.\nNormalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency.\nAn index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes.\nA transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent.\nA foreign key is a column that references the primary key of another table and enforces referential integrity between them."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -450,12 +478,23 @@
         "database-concepts-table.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.37,
-      "answerMs": 5.77,
+      "retrievalMs": 0.49,
+      "answerMs": 7.89,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 2,
       "answerPreview": "**Direct answer** An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes. [S1] **From your material** - An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes. [S1] - Table 1 on page 1 Concept",
+      "answer": "**Direct answer**\nAn index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes. [S1]\n\n**From your material**\n- An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes. [S1]\n- Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work [S2]\n- A relational database is a collection of data organised as tables of rows and columns and related to one another by keys. [S1]\n- Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: database-systems.txt p.1; database-concepts-table.pdf p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **index**? Answer from memory, then compare with database-concepts-table.pdf page 1. [S2]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "A relational database is a collection of data organised as tables of rows and columns and related to one another by keys.\nNormalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency.\nAn index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes.\nA transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent.\nA foreign key is a column that references the primary key of another table and enforces referential integrity between them."
+        },
+        {
+          "id": "S2",
+          "text": "Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work"
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -494,12 +533,23 @@
         "database-concepts-table.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.28,
-      "answerMs": 3.21,
+      "retrievalMs": 0.42,
+      "answerMs": 4.62,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 2,
       "answerPreview": "**Direct answer** A transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent. [S1] **From your material** - A transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent. [S1] - A relational databa",
+      "answer": "**Direct answer**\nA transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent. [S1]\n\n**From your material**\n- A transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent. [S1]\n- A relational database is a collection of data organised as tables of rows and columns and related to one another by keys. [S1]\n- Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work [S2]\n- Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: database-systems.txt p.1; database-concepts-table.pdf p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **transaction**? Answer from memory, then compare with database-systems.txt page 1. [S1]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "A relational database is a collection of data organised as tables of rows and columns and related to one another by keys.\nNormalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency.\nAn index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes.\nA transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent.\nA foreign key is a column that references the primary key of another table and enforces referential integrity between them."
+        },
+        {
+          "id": "S2",
+          "text": "Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work"
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -540,12 +590,23 @@
         "database-systems.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.48,
-      "answerMs": 3.19,
+      "retrievalMs": 0.36,
+      "answerMs": 5.24,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 2,
       "answerPreview": "**Direct answer** A foreign key is a column that references the primary key of another table and enforces referential integrity between them. [S2] **From your material** - A foreign key is a column that references the primary key of another table and enforces referential integrity between them. [S2] - Table 1 on page 1",
+      "answer": "**Direct answer**\nA foreign key is a column that references the primary key of another table and enforces referential integrity between them. [S2]\n\n**From your material**\n- A foreign key is a column that references the primary key of another table and enforces referential integrity between them. [S2]\n- Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work [S1]\n- A relational database is a collection of data organised as tables of rows and columns and related to one another by keys. [S2]\n- Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency. [S2]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: database-systems.txt p.1; database-concepts-table.pdf p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **foreign**? Answer from memory, then compare with database-concepts-table.pdf page 1. [S1]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work"
+        },
+        {
+          "id": "S2",
+          "text": "A relational database is a collection of data organised as tables of rows and columns and related to one another by keys.\nNormalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency.\nAn index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes.\nA transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent.\nA foreign key is a column that references the primary key of another table and enforces referential integrity between them."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -583,12 +644,19 @@
         "thermodynamics-notes.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.19,
-      "answerMs": 1.95,
+      "retrievalMs": 0.27,
+      "answerMs": 2.49,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**Direct answer** The second law of thermodynamics states that the entropy of an isolated system always increases over time. [S1] **From your material** - The second law of thermodynamics states that the entropy of an isolated system always increases over time. [S1] - The first law of thermodynamics states that energy ",
+      "answer": "**Direct answer**\nThe second law of thermodynamics states that the entropy of an isolated system always\nincreases over time. [S1]\n\n**From your material**\n- The second law of thermodynamics states that the entropy of an isolated system always\nincreases over time. [S1]\n- The first law of thermodynamics states that energy cannot be created or destroyed in an\nisolated system. [S1]\n- Thermodynamics is the branch of physics that studies heat, work, temperature and energy\ntransfer. [S1]\n- Entropy is a measure of the number of microscopic configurations that correspond to the\nmacroscopic state of a system. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: thermodynamics-notes.pdf p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **second**? Answer from memory, then compare with thermodynamics-notes.pdf page 1. [S1]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Thermodynamics is the branch of physics that studies heat, work, temperature and energy\ntransfer.\nThe first law of thermodynamics states that energy cannot be created or destroyed in an\nisolated system.\nThe second law of thermodynamics states that the entropy of an isolated system always\nincreases over time.\nEntropy is a measure of the number of microscopic configurations that correspond to the\nmacroscopic state of a system."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -630,12 +698,23 @@
         "robotics-notes.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.12,
-      "answerMs": 1.66,
+      "retrievalMs": 0.38,
+      "answerMs": 3.24,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 2,
       "answerPreview": "**Direct answer** Entropy is a measure of the number of microscopic configurations that correspond to the macroscopic state of a system. [S1] **From your material** - Entropy is a measure of the number of microscopic configurations that correspond to the macroscopic state of a system. [S1] - A reversible process is an ",
+      "answer": "**Direct answer**\nEntropy is a measure of the number of microscopic configurations that correspond to the\nmacroscopic state of a system. [S1]\n\n**From your material**\n- Entropy is a measure of the number of microscopic configurations that correspond to the\nmacroscopic state of a system. [S1]\n- A reversible process is an idealised process that can be reversed without changing the\nentropy of the universe. [S2]\n- The second law of thermodynamics states that the entropy of an isolated system always\nincreases over time. [S1]\n- Thermodynamics is the branch of physics that studies heat, work, temperature and energy\ntransfer. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: thermodynamics-notes.pdf p.1; thermodynamics-notes.pdf p.2.)_\n\n**Check yourself**\nIn your own words, what does the material say about **entropy**? Answer from memory, then compare with thermodynamics-notes.pdf page 2. [S2]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Thermodynamics is the branch of physics that studies heat, work, temperature and energy\ntransfer.\nThe first law of thermodynamics states that energy cannot be created or destroyed in an\nisolated system.\nThe second law of thermodynamics states that the entropy of an isolated system always\nincreases over time.\nEntropy is a measure of the number of microscopic configurations that correspond to the\nmacroscopic state of a system."
+        },
+        {
+          "id": "S2",
+          "text": "Enthalpy is the total heat content of a thermodynamic system at constant pressure.\nA reversible process is an idealised process that can be reversed without changing the\nentropy of the universe.\nIsobaric means a thermodynamic process that takes place at constant pressure."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -677,12 +756,23 @@
         "thermodynamics-notes.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.11,
-      "answerMs": 1.15,
+      "retrievalMs": 0.39,
+      "answerMs": 3.91,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 2,
       "answerPreview": "**Direct answer** Enthalpy is the total heat content of a thermodynamic system at constant pressure. [S1] **From your material** - Enthalpy is the total heat content of a thermodynamic system at constant pressure. [S1] - The first law of thermodynamics states that energy cannot be created or destroyed in an isolated sy",
+      "answer": "**Direct answer**\nEnthalpy is the total heat content of a thermodynamic system at constant pressure. [S1]\n\n**From your material**\n- Enthalpy is the total heat content of a thermodynamic system at constant pressure. [S1]\n- The first law of thermodynamics states that energy cannot be created or destroyed in an\nisolated system. [S2]\n- The second law of thermodynamics states that the entropy of an isolated system always\nincreases over time. [S2]\n- Thermodynamics is the branch of physics that studies heat, work, temperature and energy\ntransfer. [S2]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: thermodynamics-notes.pdf p.2; thermodynamics-notes.pdf p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **enthalpy**? Answer from memory, then compare with thermodynamics-notes.pdf page 1. [S2]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Enthalpy is the total heat content of a thermodynamic system at constant pressure.\nA reversible process is an idealised process that can be reversed without changing the\nentropy of the universe.\nIsobaric means a thermodynamic process that takes place at constant pressure."
+        },
+        {
+          "id": "S2",
+          "text": "Thermodynamics is the branch of physics that studies heat, work, temperature and energy\ntransfer.\nThe first law of thermodynamics states that energy cannot be created or destroyed in an\nisolated system.\nThe second law of thermodynamics states that the entropy of an isolated system always\nincreases over time.\nEntropy is a measure of the number of microscopic configurations that correspond to the\nmacroscopic state of a system."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -723,12 +813,19 @@
         "thermodynamics-notes.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.09,
-      "answerMs": 0.87,
+      "retrievalMs": 0.14,
+      "answerMs": 1.71,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**Direct answer** Isobaric means a thermodynamic process that takes place at constant pressure. [S1] **From your material** - Isobaric means a thermodynamic process that takes place at constant pressure. [S1] - Enthalpy is the total heat content of a thermodynamic system at constant pressure. [S1] - A reversible proces",
+      "answer": "**Direct answer**\nIsobaric means a thermodynamic process that takes place at constant pressure. [S1]\n\n**From your material**\n- Isobaric means a thermodynamic process that takes place at constant pressure. [S1]\n- Enthalpy is the total heat content of a thermodynamic system at constant pressure. [S1]\n- A reversible process is an idealised process that can be reversed without changing the\nentropy of the universe. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: thermodynamics-notes.pdf p.2.)_\n\n**Check yourself**\nIn your own words, what does the material say about **isobaric**? Answer from memory, then compare with thermodynamics-notes.pdf page 2. [S1]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Enthalpy is the total heat content of a thermodynamic system at constant pressure.\nA reversible process is an idealised process that can be reversed without changing the\nentropy of the universe.\nIsobaric means a thermodynamic process that takes place at constant pressure."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -768,12 +865,19 @@
         "bangla-ml-notes.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.12,
-      "answerMs": 8.97,
+      "retrievalMs": 0.21,
+      "answerMs": 21.59,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**সরাসরি উত্তর** অতিরিক্ত ফিটিং হলো এমন অবস্থা যখন মডেল প্রশিক্ষণের তথ্য মুখস্থ করে ফেলে কিন্তু নতুন তথ্যে দুর্বল ফল দেয়। [S1] **আপনার উপকরণ থেকে** - অতিরিক্ত ফিটিং হলো এমন অবস্থা যখন মডেল প্রশিক্ষণের তথ্য মুখস্থ করে ফেলে কিন্তু নতুন তথ্যে দুর্বল ফল দেয়। [S1] - মেশিন লার্নিং হলো কম্পিউটারকে তথ্য থেকে শিখতে দেওয়ার পদ",
+      "answer": "**সরাসরি উত্তর**\nঅতিরিক্ত ফিটিং হলো এমন অবস্থা যখন মডেল প্রশিক্ষণের তথ্য মুখস্থ করে ফেলে কিন্তু নতুন তথ্যে দুর্বল ফল দেয়। [S1]\n\n**আপনার উপকরণ থেকে**\n- অতিরিক্ত ফিটিং হলো এমন অবস্থা যখন মডেল প্রশিক্ষণের তথ্য মুখস্থ করে ফেলে কিন্তু নতুন তথ্যে দুর্বল ফল দেয়। [S1]\n- মেশিন লার্নিং হলো কম্পিউটারকে তথ্য থেকে শিখতে দেওয়ার পদ্ধতি, যেখানে স্পষ্ট নিয়ম না লিখে মডেল উদাহরণ থেকে ধারণা তৈরি করে। [S1]\n- তত্ত্বাবধানে শিক্ষণ হলো সেই পদ্ধতি যেখানে প্রতিটি উদাহরণের সঙ্গে সঠিক উত্তর লেবেল আকারে দেওয়া থাকে। [S1]\n- শিখনের হার হলো গ্রেডিয়েন্ট ডিসেন্টে প্রতি ধাপে প্যারামিটার কতটা পরিবর্তিত হবে তা নিয়ন্ত্রণকারী সংখ্যা। [S1]\n\n**সাধারণ ব্যাখ্যা**\nআপনার উপকরণের বাইরে কিছু যোগ করার প্রয়োজন নেই। _(Sources: bangla-ml-notes.txt p.1.)_\n\n**নিজে যাচাই করুন**\nনিজের ভাষায় বলুন, আপনার উপকরণ **অতিরিক্ত** সম্পর্কে কী বলে? প্রথমে মনে থেকে উত্তর দিন, তারপর মিলিয়ে দেখুন bangla-ml-notes.txt পৃষ্ঠা 1. [S1]\n\n_স্থানীয় extractive উত্তর: আপনার উপকরণ থেকে সরাসরি নির্বাচিত ও উদ্ধৃত। কোনো AI মডেল ব্যবহার করা হয়নি।_",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "মেশিন লার্নিং হলো কম্পিউটারকে তথ্য থেকে শিখতে দেওয়ার পদ্ধতি, যেখানে স্পষ্ট নিয়ম না লিখে মডেল উদাহরণ থেকে ধারণা তৈরি করে।\nতত্ত্বাবধানে শিক্ষণ হলো সেই পদ্ধতি যেখানে প্রতিটি উদাহরণের সঙ্গে সঠিক উত্তর লেবেল আকারে দেওয়া থাকে।\nঅতিরিক্ত ফিটিং হলো এমন অবস্থা যখন মডেল প্রশিক্ষণের তথ্য মুখস্থ করে ফেলে কিন্তু নতুন তথ্যে দুর্বল ফল দেয়।\nশিখনের হার হলো গ্রেডিয়েন্ট ডিসেন্টে প্রতি ধাপে প্যারামিটার কতটা পরিবর্তিত হবে তা নিয়ন্ত্রণকারী সংখ্যা।"
+        }
+      ],
       "questionBangla": true,
       "answerBangla": true,
       "citationChecks": {
@@ -813,12 +917,19 @@
         "bangla-ml-notes.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.12,
-      "answerMs": 2.75,
+      "retrievalMs": 0.22,
+      "answerMs": 5.23,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**সরাসরি উত্তর** শিখনের হার হলো গ্রেডিয়েন্ট ডিসেন্টে প্রতি ধাপে প্যারামিটার কতটা পরিবর্তিত হবে তা নিয়ন্ত্রণকারী সংখ্যা। [S1] **আপনার উপকরণ থেকে** - শিখনের হার হলো গ্রেডিয়েন্ট ডিসেন্টে প্রতি ধাপে প্যারামিটার কতটা পরিবর্তিত হবে তা নিয়ন্ত্রণকারী সংখ্যা। [S1] - মেশিন লার্নিং হলো কম্পিউটারকে তথ্য থেকে শিখতে দেওয়ার পদ্ধ",
+      "answer": "**সরাসরি উত্তর**\nশিখনের হার হলো গ্রেডিয়েন্ট ডিসেন্টে প্রতি ধাপে প্যারামিটার কতটা পরিবর্তিত হবে তা নিয়ন্ত্রণকারী সংখ্যা। [S1]\n\n**আপনার উপকরণ থেকে**\n- শিখনের হার হলো গ্রেডিয়েন্ট ডিসেন্টে প্রতি ধাপে প্যারামিটার কতটা পরিবর্তিত হবে তা নিয়ন্ত্রণকারী সংখ্যা। [S1]\n- মেশিন লার্নিং হলো কম্পিউটারকে তথ্য থেকে শিখতে দেওয়ার পদ্ধতি, যেখানে স্পষ্ট নিয়ম না লিখে মডেল উদাহরণ থেকে ধারণা তৈরি করে। [S1]\n- তত্ত্বাবধানে শিক্ষণ হলো সেই পদ্ধতি যেখানে প্রতিটি উদাহরণের সঙ্গে সঠিক উত্তর লেবেল আকারে দেওয়া থাকে। [S1]\n- অতিরিক্ত ফিটিং হলো এমন অবস্থা যখন মডেল প্রশিক্ষণের তথ্য মুখস্থ করে ফেলে কিন্তু নতুন তথ্যে দুর্বল ফল দেয়। [S1]\n\n**সাধারণ ব্যাখ্যা**\nআপনার উপকরণের বাইরে কিছু যোগ করার প্রয়োজন নেই। _(Sources: bangla-ml-notes.txt p.1.)_\n\n**নিজে যাচাই করুন**\nনিজের ভাষায় বলুন, আপনার উপকরণ **শিখন** সম্পর্কে কী বলে? প্রথমে মনে থেকে উত্তর দিন, তারপর মিলিয়ে দেখুন bangla-ml-notes.txt পৃষ্ঠা 1. [S1]\n\n_স্থানীয় extractive উত্তর: আপনার উপকরণ থেকে সরাসরি নির্বাচিত ও উদ্ধৃত। কোনো AI মডেল ব্যবহার করা হয়নি।_",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "মেশিন লার্নিং হলো কম্পিউটারকে তথ্য থেকে শিখতে দেওয়ার পদ্ধতি, যেখানে স্পষ্ট নিয়ম না লিখে মডেল উদাহরণ থেকে ধারণা তৈরি করে।\nতত্ত্বাবধানে শিক্ষণ হলো সেই পদ্ধতি যেখানে প্রতিটি উদাহরণের সঙ্গে সঠিক উত্তর লেবেল আকারে দেওয়া থাকে।\nঅতিরিক্ত ফিটিং হলো এমন অবস্থা যখন মডেল প্রশিক্ষণের তথ্য মুখস্থ করে ফেলে কিন্তু নতুন তথ্যে দুর্বল ফল দেয়।\nশিখনের হার হলো গ্রেডিয়েন্ট ডিসেন্টে প্রতি ধাপে প্যারামিটার কতটা পরিবর্তিত হবে তা নিয়ন্ত্রণকারী সংখ্যা।"
+        }
+      ],
       "questionBangla": true,
       "answerBangla": true,
       "citationChecks": {
@@ -858,12 +969,23 @@
         "thermodynamics-notes.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.21,
-      "answerMs": 2.03,
+      "retrievalMs": 0.37,
+      "answerMs": 4.62,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 2,
       "answerPreview": "**Direct answer** The second law of thermodynamics states that the entropy of an isolated system always increases over time. [S1] **From your material** - The second law of thermodynamics states that the entropy of an isolated system always increases over time. [S1] - Enthalpy is the total heat content of a thermodynam",
+      "answer": "**Direct answer**\nThe second law of thermodynamics states that the entropy of an isolated system always\nincreases over time. [S1]\n\n**From your material**\n- The second law of thermodynamics states that the entropy of an isolated system always\nincreases over time. [S1]\n- Enthalpy is the total heat content of a thermodynamic system at constant pressure. [S2]\n- The first law of thermodynamics states that energy cannot be created or destroyed in an\nisolated system. [S1]\n- Thermodynamics is the branch of physics that studies heat, work, temperature and energy\ntransfer. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: thermodynamics-notes.pdf p.1; thermodynamics-notes.pdf p.2.)_\n\n**Check yourself**\nIn your own words, what does the material say about **second**? Answer from memory, then compare with thermodynamics-notes.pdf page 2. [S2]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Thermodynamics is the branch of physics that studies heat, work, temperature and energy\ntransfer.\nThe first law of thermodynamics states that energy cannot be created or destroyed in an\nisolated system.\nThe second law of thermodynamics states that the entropy of an isolated system always\nincreases over time.\nEntropy is a measure of the number of microscopic configurations that correspond to the\nmacroscopic state of a system."
+        },
+        {
+          "id": "S2",
+          "text": "Enthalpy is the total heat content of a thermodynamic system at constant pressure.\nA reversible process is an idealised process that can be reversed without changing the\nentropy of the universe.\nIsobaric means a thermodynamic process that takes place at constant pressure."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -923,12 +1045,27 @@
         "bangla-os-notes.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.12,
-      "answerMs": 2.4,
+      "retrievalMs": 0.18,
+      "answerMs": 4.43,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 3,
       "answerPreview": "**সরাসরি উত্তর** অধ্যায় ৩: ডেডলক ডেডলক তখন হয় যখন দুই বা তার বেশি প্রক্রিয়া একে অন্যের সম্পদের জন্য চিরকাল অপেক্ষা করে। [S1] **আপনার উপকরণ থেকে** - অধ্যায় ৩: ডেডলক ডেডলক তখন হয় যখন দুই বা তার বেশি প্রক্রিয়া একে অন্যের সম্পদের জন্য চিরকাল অপেক্ষা করে। [S1] - ডেডলক এড়াতে সম্পদ ক্রম অনুযায়ী চাওয়া উচিত। [S1] - অপা",
+      "answer": "**সরাসরি উত্তর**\nঅধ্যায় ৩: ডেডলক\nডেডলক তখন হয় যখন দুই বা তার বেশি প্রক্রিয়া একে অন্যের সম্পদের জন্য চিরকাল অপেক্ষা করে। [S1]\n\n**আপনার উপকরণ থেকে**\n- অধ্যায় ৩: ডেডলক\nডেডলক তখন হয় যখন দুই বা তার বেশি প্রক্রিয়া একে অন্যের সম্পদের জন্য চিরকাল অপেক্ষা করে। [S1]\n- ডেডলক এড়াতে সম্পদ ক্রম অনুযায়ী চাওয়া উচিত। [S1]\n- অপারেটিং সিস্টেম অধ্যায় ১: প্রক্রিয়া\nপ্রক্রিয়া হলো চলমান একটি প্রোগ্রাম, যার নিজস্ব মেমরি ও সম্পদ থাকে। [S2]\n- অধ্যায় ২: থ্রেড\nথ্রেড হলো একটি প্রক্রিয়ার ভেতরের হালকা চলমান একক। [S4]\n\n**সাধারণ ব্যাখ্যা**\nআপনার উপকরণের বাইরে কিছু যোগ করার প্রয়োজন নেই। _(Sources: bangla-os-notes.pdf p.3; bangla-os-notes.pdf p.1; bangla-os-notes.pdf p.2.)_\n\n**নিজে যাচাই করুন**\nনিজের ভাষায় বলুন, আপনার উপকরণ **ডেডলক** সম্পর্কে কী বলে? প্রথমে মনে থেকে উত্তর দিন, তারপর মিলিয়ে দেখুন bangla-os-notes.pdf পৃষ্ঠা 3. [S1]\n\n_স্থানীয় extractive উত্তর: আপনার উপকরণ থেকে সরাসরি নির্বাচিত ও উদ্ধৃত। কোনো AI মডেল ব্যবহার করা হয়নি।_",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "অধ্যায় ৩: ডেডলক\nডেডলক তখন হয় যখন দুই বা তার বেশি প্রক্রিয়া একে অন্যের সম্পদের জন্য চিরকাল অপেক্ষা করে।\nডেডলক এড়াতে সম্পদ ক্রম অনুযায়ী চাওয়া উচিত।"
+        },
+        {
+          "id": "S2",
+          "text": "অপারেটিং সিস্টেম অধ্যায় ১: প্রক্রিয়া\nপ্রক্রিয়া হলো চলমান একটি প্রোগ্রাম, যার নিজস্ব মেমরি ও সম্পদ থাকে।\nপ্রতিটি প্রক্রিয়ার একটি পৃথক ঠিকানা স্থান থাকে।"
+        },
+        {
+          "id": "S4",
+          "text": "অধ্যায় ২: থ্রেড\nথ্রেড হলো একটি প্রক্রিয়ার ভেতরের হালকা চলমান একক।\nএকই প্রক্রিয়ার থ্রেডগুলো একই মেমরি ভাগ করে নেয়, তাই এগুলো সস্তা।"
+        }
+      ],
       "questionBangla": true,
       "answerBangla": true,
       "citationChecks": {
@@ -988,12 +1125,23 @@
         "database-systems.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.12,
-      "answerMs": 1.6,
+      "retrievalMs": 0.37,
+      "answerMs": 5.03,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 2,
       "answerPreview": "**Direct answer** Table 1 on page 1 Concept | Meaning Primary key | A column whose value is unique for every row Foreign key | A column that references the primary key of another table Index | A structure that speeds up row lookup at the cost of storage Transaction | All-or-nothing unit of work [S1] **From your materia",
+      "answer": "**Direct answer**\nTable 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work [S1]\n\n**From your material**\n- Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work [S1]\n- A foreign key is a column that references the primary key of another table and enforces referential integrity between them. [S2]\n- A transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent. [S2]\n- A relational database is a collection of data organised as tables of rows and columns and related to one another by keys. [S2]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: database-concepts-table.pdf p.1; database-systems.txt p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **key**? Answer from memory, then compare with database-systems.txt page 1. [S2]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work"
+        },
+        {
+          "id": "S2",
+          "text": "A relational database is a collection of data organised as tables of rows and columns and related to one another by keys.\nNormalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency.\nAn index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes.\nA transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent.\nA foreign key is a column that references the primary key of another table and enforces referential integrity between them."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -1053,12 +1201,23 @@
         "database-concepts-table.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.13,
-      "answerMs": 2.67,
+      "retrievalMs": 0.34,
+      "answerMs": 5.85,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 2,
       "answerPreview": "**সরাসরি উত্তর** An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes. [S1] **আপনার উপকরণ থেকে** - An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes. [S1] - Normalisation is the process",
+      "answer": "**সরাসরি উত্তর**\nAn index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes. [S1]\n\n**আপনার উপকরণ থেকে**\n- An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes. [S1]\n- Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency. [S1]\n- Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work [S2]\n- A relational database is a collection of data organised as tables of rows and columns and related to one another by keys. [S1]\n\n**সাধারণ ব্যাখ্যা**\nআপনার উপকরণের বাইরে কিছু যোগ করার প্রয়োজন নেই। _(Sources: database-systems.txt p.1; database-concepts-table.pdf p.1.)_\n\n**নিজে যাচাই করুন**\nনিজের ভাষায় বলুন, আপনার উপকরণ **index** সম্পর্কে কী বলে? প্রথমে মনে থেকে উত্তর দিন, তারপর মিলিয়ে দেখুন database-systems.txt পৃষ্ঠা 1. [S1]\n\n_স্থানীয় extractive উত্তর: আপনার উপকরণ থেকে সরাসরি নির্বাচিত ও উদ্ধৃত। কোনো AI মডেল ব্যবহার করা হয়নি।_",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "A relational database is a collection of data organised as tables of rows and columns and related to one another by keys.\nNormalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency.\nAn index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes.\nA transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent.\nA foreign key is a column that references the primary key of another table and enforces referential integrity between them."
+        },
+        {
+          "id": "S2",
+          "text": "Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work"
+        }
+      ],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -1118,12 +1277,23 @@
         "thermodynamics-notes.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.12,
-      "answerMs": 1.55,
+      "retrievalMs": 0.29,
+      "answerMs": 3.44,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 2,
       "answerPreview": "**Direct answer** Cellular respiration releases energy from glucose and produces ATP, carbon dioxide and water inside the mitochondria. [S1] **From your material** - Cellular respiration releases energy from glucose and produces ATP, carbon dioxide and water inside the mitochondria. [S1] - Isobaric means a thermodynami",
+      "answer": "**Direct answer**\nCellular respiration releases energy from glucose and produces ATP, carbon dioxide and water inside the mitochondria. [S1]\n\n**From your material**\n- Cellular respiration releases energy from glucose and produces ATP, carbon dioxide and water inside the mitochondria. [S1]\n- Isobaric means a thermodynamic process that takes place at constant pressure. [S2]\n- The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH. [S1]\n- Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: biology-photosynthesis.txt p.1; thermodynamics-notes.pdf p.2.)_\n\n**Check yourself**\nIn your own words, what does the material say about **cellular**? Answer from memory, then compare with thermodynamics-notes.pdf page 2. [S2]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose.\nThe light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH.\nThe Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH.\nChlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum.\nCellular respiration releases energy from glucose and produces ATP, carbon dioxide and water inside the mitochondria."
+        },
+        {
+          "id": "S2",
+          "text": "Enthalpy is the total heat content of a thermodynamic system at constant pressure.\nA reversible process is an idealised process that can be reversed without changing the\nentropy of the universe.\nIsobaric means a thermodynamic process that takes place at constant pressure."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -1163,12 +1333,19 @@
         "thermodynamics-notes.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.11,
-      "answerMs": 1.29,
+      "retrievalMs": 0.15,
+      "answerMs": 1.9,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**Direct answer** The first law of thermodynamics states that energy cannot be created or destroyed in an isolated system. [S1] **From your material** - The first law of thermodynamics states that energy cannot be created or destroyed in an isolated system. [S1] - The second law of thermodynamics states that the entrop",
+      "answer": "**Direct answer**\nThe first law of thermodynamics states that energy cannot be created or destroyed in an\nisolated system. [S1]\n\n**From your material**\n- The first law of thermodynamics states that energy cannot be created or destroyed in an\nisolated system. [S1]\n- The second law of thermodynamics states that the entropy of an isolated system always\nincreases over time. [S1]\n- Thermodynamics is the branch of physics that studies heat, work, temperature and energy\ntransfer. [S1]\n- Entropy is a measure of the number of microscopic configurations that correspond to the\nmacroscopic state of a system. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: thermodynamics-notes.pdf p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **first**? Answer from memory, then compare with thermodynamics-notes.pdf page 1. [S1]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Thermodynamics is the branch of physics that studies heat, work, temperature and energy\ntransfer.\nThe first law of thermodynamics states that energy cannot be created or destroyed in an\nisolated system.\nThe second law of thermodynamics states that the entropy of an isolated system always\nincreases over time.\nEntropy is a measure of the number of microscopic configurations that correspond to the\nmacroscopic state of a system."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -1209,12 +1386,19 @@
         "biology-photosynthesis.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.12,
-      "answerMs": 2.2,
+      "retrievalMs": 0.39,
+      "answerMs": 4.38,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**Direct answer** The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH. [S1] **From your material** - The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH. [S1] - The Calvin cycle is the light-independe",
+      "answer": "**Direct answer**\nThe light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH. [S1]\n\n**From your material**\n- The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH. [S1]\n- The Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH. [S1]\n- Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose. [S1]\n- Chlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: biology-photosynthesis.txt p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **light**? Answer from memory, then compare with biology-photosynthesis.txt page 1. [S1]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose.\nThe light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH.\nThe Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH.\nChlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum.\nCellular respiration releases energy from glucose and produces ATP, carbon dioxide and water inside the mitochondria."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -1255,12 +1439,23 @@
         "database-concepts-table.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.21,
-      "answerMs": 2.75,
+      "retrievalMs": 0.38,
+      "answerMs": 4.31,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 2,
       "answerPreview": "**Direct answer** An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes. [S1] **From your material** - An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes. [S1] - Table 1 on page 1 Concept",
+      "answer": "**Direct answer**\nAn index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes. [S1]\n\n**From your material**\n- An index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes. [S1]\n- Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work [S2]\n- Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency. [S1]\n- A relational database is a collection of data organised as tables of rows and columns and related to one another by keys. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: database-systems.txt p.1; database-concepts-table.pdf p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **index**? Answer from memory, then compare with database-concepts-table.pdf page 1. [S2]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "A relational database is a collection of data organised as tables of rows and columns and related to one another by keys.\nNormalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency.\nAn index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes.\nA transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent.\nA foreign key is a column that references the primary key of another table and enforces referential integrity between them."
+        },
+        {
+          "id": "S2",
+          "text": "Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work"
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -1318,12 +1513,23 @@
         "database-systems.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.23,
-      "answerMs": 3.17,
+      "retrievalMs": 0.32,
+      "answerMs": 6.25,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 2,
       "answerPreview": "**Direct answer** A foreign key is a column that references the primary key of another table and enforces referential integrity between them. [S2] **From your material** - A foreign key is a column that references the primary key of another table and enforces referential integrity between them. [S2] - Table 1 on page 1",
+      "answer": "**Direct answer**\nA foreign key is a column that references the primary key of another table and enforces referential integrity between them. [S2]\n\n**From your material**\n- A foreign key is a column that references the primary key of another table and enforces referential integrity between them. [S2]\n- Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work [S1]\n- A relational database is a collection of data organised as tables of rows and columns and related to one another by keys. [S2]\n- Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency. [S2]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: database-systems.txt p.1; database-concepts-table.pdf p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **key**? Answer from memory, then compare with database-concepts-table.pdf page 1. [S1]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work"
+        },
+        {
+          "id": "S2",
+          "text": "A relational database is a collection of data organised as tables of rows and columns and related to one another by keys.\nNormalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency.\nAn index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes.\nA transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent.\nA foreign key is a column that references the primary key of another table and enforces referential integrity between them."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -1362,12 +1568,23 @@
         "database-systems.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.22,
-      "answerMs": 2.86,
+      "retrievalMs": 0.27,
+      "answerMs": 3.17,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 2,
       "answerPreview": "**Direct answer** A foreign key is a column that references the primary key of another table and enforces referential integrity between them. [S2] **From your material** - A foreign key is a column that references the primary key of another table and enforces referential integrity between them. [S2] - Table 1 on page 1",
+      "answer": "**Direct answer**\nA foreign key is a column that references the primary key of another table and enforces referential integrity between them. [S2]\n\n**From your material**\n- A foreign key is a column that references the primary key of another table and enforces referential integrity between them. [S2]\n- Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work [S1]\n- A relational database is a collection of data organised as tables of rows and columns and related to one another by keys. [S2]\n- Normalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency. [S2]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: database-systems.txt p.1; database-concepts-table.pdf p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **key**? Answer from memory, then compare with database-concepts-table.pdf page 1. [S1]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work"
+        },
+        {
+          "id": "S2",
+          "text": "A relational database is a collection of data organised as tables of rows and columns and related to one another by keys.\nNormalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency.\nAn index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes.\nA transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent.\nA foreign key is a column that references the primary key of another table and enforces referential integrity between them."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -1403,12 +1620,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": null,
-      "retrievalMs": 0.09,
-      "answerMs": 0.94,
+      "retrievalMs": 0.3,
+      "answerMs": 2.72,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
       "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nThe parts of your material I could find do not reliably support an answer to this question, so I will not guess.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -1444,12 +1663,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": null,
-      "retrievalMs": 0.07,
-      "answerMs": 0.61,
+      "retrievalMs": 0.1,
+      "answerMs": 0.92,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
       "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nThe parts of your material I could find do not reliably support an answer to this question, so I will not guess.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -1485,12 +1706,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": null,
-      "retrievalMs": 0.19,
-      "answerMs": 3.91,
+      "retrievalMs": 0.25,
+      "answerMs": 5.41,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
       "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nThe parts of your material I could find do not reliably support an answer to this question, so I will not guess.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -1526,12 +1749,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": null,
-      "retrievalMs": 0.17,
-      "answerMs": 1.9,
+      "retrievalMs": 0.24,
+      "answerMs": 2.36,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
       "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nThe parts of your material I could find do not reliably support an answer to this question, so I will not guess.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -1567,12 +1792,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": null,
-      "retrievalMs": 0.16,
-      "answerMs": 2.5,
+      "retrievalMs": 0.13,
+      "answerMs": 2.17,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
       "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nThe parts of your material I could find do not reliably support an answer to this question, so I will not guess.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -1608,12 +1835,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": null,
-      "retrievalMs": 0.07,
-      "answerMs": 1.47,
+      "retrievalMs": 0.24,
+      "answerMs": 4.04,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
       "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nThe parts of your material I could find do not reliably support an answer to this question, so I will not guess.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -1649,12 +1878,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": null,
-      "retrievalMs": 0.07,
-      "answerMs": 0.83,
+      "retrievalMs": 0.16,
+      "answerMs": 2.22,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
       "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nThe parts of your material I could find do not reliably support an answer to this question, so I will not guess.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -1690,12 +1921,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": null,
-      "retrievalMs": 0.13,
-      "answerMs": 0.56,
+      "retrievalMs": 0.15,
+      "answerMs": 1.04,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
       "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nThe parts of your material I could find do not reliably support an answer to this question, so I will not guess.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -1731,12 +1964,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": null,
-      "retrievalMs": 0.13,
-      "answerMs": 0.64,
+      "retrievalMs": 0.21,
+      "answerMs": 1.14,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
       "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nThe parts of your material I could find do not reliably support an answer to this question, so I will not guess.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -1772,12 +2007,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": false,
-      "retrievalMs": 0.09,
-      "answerMs": 1.01,
+      "retrievalMs": 0.11,
+      "answerMs": 1.21,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
       "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nThe parts of your material I could find do not reliably support an answer to this question, so I will not guess.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -1817,12 +2054,27 @@
         "database-systems.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.12,
-      "answerMs": 2.27,
+      "retrievalMs": 0.43,
+      "answerMs": 5.87,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 3,
       "answerPreview": "**Direct answer** The first law of thermodynamics states that energy cannot be created or destroyed in an isolated system. [S1] **From your material** - The first law of thermodynamics states that energy cannot be created or destroyed in an isolated system. [S1] - A transaction is a unit of work that is either committe",
+      "answer": "**Direct answer**\nThe first law of thermodynamics states that energy cannot be created or destroyed in an\nisolated system. [S1]\n\n**From your material**\n- The first law of thermodynamics states that energy cannot be created or destroyed in an\nisolated system. [S1]\n- A transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent. [S3]\n- Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work [S2]\n- Thermodynamics is the branch of physics that studies heat, work, temperature and energy\ntransfer. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: thermodynamics-notes.pdf p.1; database-systems.txt p.1; database-concepts-table.pdf p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **cannot**? Answer from memory, then compare with database-systems.txt page 1. [S3]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Thermodynamics is the branch of physics that studies heat, work, temperature and energy\ntransfer.\nThe first law of thermodynamics states that energy cannot be created or destroyed in an\nisolated system.\nThe second law of thermodynamics states that the entropy of an isolated system always\nincreases over time.\nEntropy is a measure of the number of microscopic configurations that correspond to the\nmacroscopic state of a system."
+        },
+        {
+          "id": "S2",
+          "text": "Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work"
+        },
+        {
+          "id": "S3",
+          "text": "A relational database is a collection of data organised as tables of rows and columns and related to one another by keys.\nNormalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency.\nAn index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes.\nA transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent.\nA foreign key is a column that references the primary key of another table and enforces referential integrity between them."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -1861,12 +2113,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": false,
-      "retrievalMs": 0.08,
-      "answerMs": 0.55,
+      "retrievalMs": 0.11,
+      "answerMs": 0.78,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
       "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nThe parts of your material I could find do not reliably support an answer to this question, so I will not guess.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -1904,12 +2158,19 @@
         "robotics-notes.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.15,
-      "answerMs": 1.8,
+      "retrievalMs": 0.32,
+      "answerMs": 3.35,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**সরাসরি উত্তর** A servo motor provides precise position control using feedback from the shaft. [S1] **আপনার উপকরণ থেকে** - A servo motor provides precise position control using feedback from the shaft. [S1] - An electric actuator converts electrical energy into torque through a motor and a gearbox. [S1] - An actuator ",
+      "answer": "**সরাসরি উত্তর**\nA servo motor provides precise position control using feedback from the shaft. [S1]\n\n**আপনার উপকরণ থেকে**\n- A servo motor provides precise position control using feedback from the shaft. [S1]\n- An electric actuator converts electrical energy into torque through a motor and a gearbox. [S1]\n- An actuator is a component of a machine that converts energy into physical motion. [S1]\n- A pneumatic actuator uses compressed air to move a piston, while a hydraulic actuator uses pressurised fluid. [S1]\n\n**সাধারণ ব্যাখ্যা**\nআপনার উপকরণের বাইরে কিছু যোগ করার প্রয়োজন নেই। _(Sources: robotics-notes.txt p.1.)_\n\n**নিজে যাচাই করুন**\nনিজের ভাষায় বলুন, আপনার উপকরণ **servo** সম্পর্কে কী বলে? প্রথমে মনে থেকে উত্তর দিন, তারপর মিলিয়ে দেখুন robotics-notes.txt পৃষ্ঠা 1. [S1]\n\n_স্থানীয় extractive উত্তর: আপনার উপকরণ থেকে সরাসরি নির্বাচিত ও উদ্ধৃত। কোনো AI মডেল ব্যবহার করা হয়নি।_",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "An actuator is a component of a machine that converts energy into physical motion.\nA pneumatic actuator uses compressed air to move a piston, while a hydraulic actuator uses pressurised fluid.\nAn electric actuator converts electrical energy into torque through a motor and a gearbox.\nA sensor measures a physical quantity and sends a signal to the controller.\nA microcontroller is a small computer on a single chip that runs the control program.\nA servo motor provides precise position control using feedback from the shaft."
+        }
+      ],
       "questionBangla": true,
       "answerBangla": true,
       "citationChecks": {
@@ -1949,12 +2210,19 @@
         "bangla-robotics-notes.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.13,
-      "answerMs": 1.86,
+      "retrievalMs": 0.2,
+      "answerMs": 5.15,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**Direct answer** লিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়। [S1] **From your material** - লিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়। [S1] - অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। [S1] - নিউমেটিক অ্য",
+      "answer": "**Direct answer**\nলিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়। [S1]\n\n**From your material**\n- লিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়। [S1]\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। [S1]\n- নিউমেটিক অ্যাকচুয়েটর সংকুচিত বাতাস ব্যবহার করে পিস্টনকে সরায়, আর হাইড্রোলিক অ্যাকচুয়েটর চাপযুক্ত তরল ব্যবহার করে। [S1]\n- সেন্সর একটি ভৌত রাশি মাপে এবং নিয়ন্ত্রককে সংকেত পাঠায়। [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: bangla-robotics-notes.txt p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **লিড**? Answer from memory, then compare with bangla-robotics-notes.txt page 1. [S1]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে।\nনিউমেটিক অ্যাকচুয়েটর সংকুচিত বাতাস ব্যবহার করে পিস্টনকে সরায়, আর হাইড্রোলিক অ্যাকচুয়েটর চাপযুক্ত তরল ব্যবহার করে।\nসেন্সর একটি ভৌত রাশি মাপে এবং নিয়ন্ত্রককে সংকেত পাঠায়।\nমাইক্রোকন্ট্রোলার একক চিপে থাকা ছোট কম্পিউটার যা নিয়ন্ত্রণ কর্মসূচি চালায়।\nলিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়।"
+        }
+      ],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -1994,12 +2262,19 @@
         "bangla-robotics-notes.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.12,
-      "answerMs": 2.09,
+      "retrievalMs": 0.22,
+      "answerMs": 4.01,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**সরাসরি উত্তর** লিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়। [S1] **আপনার উপকরণ থেকে** - লিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়। [S1] - অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। [S1] - নিউমেটিক অ্যাকচ",
+      "answer": "**সরাসরি উত্তর**\nলিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়। [S1]\n\n**আপনার উপকরণ থেকে**\n- লিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়। [S1]\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। [S1]\n- নিউমেটিক অ্যাকচুয়েটর সংকুচিত বাতাস ব্যবহার করে পিস্টনকে সরায়, আর হাইড্রোলিক অ্যাকচুয়েটর চাপযুক্ত তরল ব্যবহার করে। [S1]\n- সেন্সর একটি ভৌত রাশি মাপে এবং নিয়ন্ত্রককে সংকেত পাঠায়। [S1]\n\n**সাধারণ ব্যাখ্যা**\nআপনার উপকরণের বাইরে কিছু যোগ করার প্রয়োজন নেই। _(Sources: bangla-robotics-notes.txt p.1.)_\n\n**নিজে যাচাই করুন**\nনিজের ভাষায় বলুন, আপনার উপকরণ **লিড** সম্পর্কে কী বলে? প্রথমে মনে থেকে উত্তর দিন, তারপর মিলিয়ে দেখুন bangla-robotics-notes.txt পৃষ্ঠা 1. [S1]\n\n_স্থানীয় extractive উত্তর: আপনার উপকরণ থেকে সরাসরি নির্বাচিত ও উদ্ধৃত। কোনো AI মডেল ব্যবহার করা হয়নি।_",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে।\nনিউমেটিক অ্যাকচুয়েটর সংকুচিত বাতাস ব্যবহার করে পিস্টনকে সরায়, আর হাইড্রোলিক অ্যাকচুয়েটর চাপযুক্ত তরল ব্যবহার করে।\nসেন্সর একটি ভৌত রাশি মাপে এবং নিয়ন্ত্রককে সংকেত পাঠায়।\nমাইক্রোকন্ট্রোলার একক চিপে থাকা ছোট কম্পিউটার যা নিয়ন্ত্রণ কর্মসূচি চালায়।\nলিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়।"
+        }
+      ],
       "questionBangla": true,
       "answerBangla": true,
       "citationChecks": {
@@ -2039,12 +2314,19 @@
         "robotics-notes.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.17,
-      "answerMs": 1.24,
+      "retrievalMs": 0.22,
+      "answerMs": 2.62,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**Direct answer** A servo motor provides precise position control using feedback from the shaft. [S1] **From your material** - A servo motor provides precise position control using feedback from the shaft. [S1] - An electric actuator converts electrical energy into torque through a motor and a gearbox. [S1] - An actuat",
+      "answer": "**Direct answer**\nA servo motor provides precise position control using feedback from the shaft. [S1]\n\n**From your material**\n- A servo motor provides precise position control using feedback from the shaft. [S1]\n- An electric actuator converts electrical energy into torque through a motor and a gearbox. [S1]\n- An actuator is a component of a machine that converts energy into physical motion. [S1]\n- A pneumatic actuator uses compressed air to move a piston, while a hydraulic actuator uses pressurised fluid. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: robotics-notes.txt p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **servo**? Answer from memory, then compare with robotics-notes.txt page 1. [S1]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "An actuator is a component of a machine that converts energy into physical motion.\nA pneumatic actuator uses compressed air to move a piston, while a hydraulic actuator uses pressurised fluid.\nAn electric actuator converts electrical energy into torque through a motor and a gearbox.\nA sensor measures a physical quantity and sends a signal to the controller.\nA microcontroller is a small computer on a single chip that runs the control program.\nA servo motor provides precise position control using feedback from the shaft."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -2084,12 +2366,19 @@
         "robotics-notes.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.14,
-      "answerMs": 1.43,
+      "retrievalMs": 0.49,
+      "answerMs": 4.27,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**সরাসরি উত্তর** A servo motor provides precise position control using feedback from the shaft. [S1] **আপনার উপকরণ থেকে** - A servo motor provides precise position control using feedback from the shaft. [S1] - An electric actuator converts electrical energy into torque through a motor and a gearbox. [S1] - An actuator ",
+      "answer": "**সরাসরি উত্তর**\nA servo motor provides precise position control using feedback from the shaft. [S1]\n\n**আপনার উপকরণ থেকে**\n- A servo motor provides precise position control using feedback from the shaft. [S1]\n- An electric actuator converts electrical energy into torque through a motor and a gearbox. [S1]\n- An actuator is a component of a machine that converts energy into physical motion. [S1]\n- A pneumatic actuator uses compressed air to move a piston, while a hydraulic actuator uses pressurised fluid. [S1]\n\n**সাধারণ ব্যাখ্যা**\nআপনার উপকরণের বাইরে কিছু যোগ করার প্রয়োজন নেই। _(Sources: robotics-notes.txt p.1.)_\n\n**নিজে যাচাই করুন**\nনিজের ভাষায় বলুন, আপনার উপকরণ **servo** সম্পর্কে কী বলে? প্রথমে মনে থেকে উত্তর দিন, তারপর মিলিয়ে দেখুন robotics-notes.txt পৃষ্ঠা 1. [S1]\n\n_স্থানীয় extractive উত্তর: আপনার উপকরণ থেকে সরাসরি নির্বাচিত ও উদ্ধৃত। কোনো AI মডেল ব্যবহার করা হয়নি।_",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "An actuator is a component of a machine that converts energy into physical motion.\nA pneumatic actuator uses compressed air to move a piston, while a hydraulic actuator uses pressurised fluid.\nAn electric actuator converts electrical energy into torque through a motor and a gearbox.\nA sensor measures a physical quantity and sends a signal to the controller.\nA microcontroller is a small computer on a single chip that runs the control program.\nA servo motor provides precise position control using feedback from the shaft."
+        }
+      ],
       "questionBangla": true,
       "answerBangla": true,
       "citationChecks": {
@@ -2130,12 +2419,23 @@
         "bangla-robotics-notes.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.16,
-      "answerMs": 2.66,
+      "retrievalMs": 0.52,
+      "answerMs": 3.95,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 2,
       "answerPreview": "**সরাসরি উত্তর** অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। [S2] **আপনার উপকরণ থেকে** - অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। [S2] - An actuator is a component of a machine that converts energy into physical motion. [S1] - An electric actuator converts ",
+      "answer": "**সরাসরি উত্তর**\nঅ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। [S2]\n\n**আপনার উপকরণ থেকে**\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। [S2]\n- An actuator is a component of a machine that converts energy into physical motion. [S1]\n- An electric actuator converts electrical energy into torque through a motor and a gearbox. [S1]\n- A pneumatic actuator uses compressed air to move a piston, while a hydraulic actuator uses pressurised fluid. [S1]\n\n**সাধারণ ব্যাখ্যা**\nআপনার উপকরণের বাইরে কিছু যোগ করার প্রয়োজন নেই। _(Sources: bangla-robotics-notes.txt p.1; robotics-notes.txt p.1.)_\n\n**নিজে যাচাই করুন**\nনিজের ভাষায় বলুন, আপনার উপকরণ **অ্যাকচুয়েট** সম্পর্কে কী বলে? প্রথমে মনে থেকে উত্তর দিন, তারপর মিলিয়ে দেখুন robotics-notes.txt পৃষ্ঠা 1. [S1]\n\n_স্থানীয় extractive উত্তর: আপনার উপকরণ থেকে সরাসরি নির্বাচিত ও উদ্ধৃত। কোনো AI মডেল ব্যবহার করা হয়নি।_",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "An actuator is a component of a machine that converts energy into physical motion.\nA pneumatic actuator uses compressed air to move a piston, while a hydraulic actuator uses pressurised fluid.\nAn electric actuator converts electrical energy into torque through a motor and a gearbox.\nA sensor measures a physical quantity and sends a signal to the controller.\nA microcontroller is a small computer on a single chip that runs the control program.\nA servo motor provides precise position control using feedback from the shaft."
+        },
+        {
+          "id": "S2",
+          "text": "অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে।\nনিউমেটিক অ্যাকচুয়েটর সংকুচিত বাতাস ব্যবহার করে পিস্টনকে সরায়, আর হাইড্রোলিক অ্যাকচুয়েটর চাপযুক্ত তরল ব্যবহার করে।\nসেন্সর একটি ভৌত রাশি মাপে এবং নিয়ন্ত্রককে সংকেত পাঠায়।\nমাইক্রোকন্ট্রোলার একক চিপে থাকা ছোট কম্পিউটার যা নিয়ন্ত্রণ কর্মসূচি চালায়।\nলিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়।"
+        }
+      ],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -2175,12 +2475,19 @@
         "bangla-robotics-notes.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.13,
-      "answerMs": 2.44,
+      "retrievalMs": 0.29,
+      "answerMs": 5.07,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**সরাসরি উত্তর** লিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়। [S1] **আপনার উপকরণ থেকে** - লিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়। [S1] - অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। [S1] - নিউমেটিক অ্যাকচ",
+      "answer": "**সরাসরি উত্তর**\nলিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়। [S1]\n\n**আপনার উপকরণ থেকে**\n- লিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়। [S1]\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। [S1]\n- নিউমেটিক অ্যাকচুয়েটর সংকুচিত বাতাস ব্যবহার করে পিস্টনকে সরায়, আর হাইড্রোলিক অ্যাকচুয়েটর চাপযুক্ত তরল ব্যবহার করে। [S1]\n- সেন্সর একটি ভৌত রাশি মাপে এবং নিয়ন্ত্রককে সংকেত পাঠায়। [S1]\n\n**সাধারণ ব্যাখ্যা**\nআপনার উপকরণের বাইরে কিছু যোগ করার প্রয়োজন নেই। _(Sources: bangla-robotics-notes.txt p.1.)_\n\n**নিজে যাচাই করুন**\nনিজের ভাষায় বলুন, আপনার উপকরণ **লিড** সম্পর্কে কী বলে? প্রথমে মনে থেকে উত্তর দিন, তারপর মিলিয়ে দেখুন bangla-robotics-notes.txt পৃষ্ঠা 1. [S1]\n\n_স্থানীয় extractive উত্তর: আপনার উপকরণ থেকে সরাসরি নির্বাচিত ও উদ্ধৃত। কোনো AI মডেল ব্যবহার করা হয়নি।_",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে।\nনিউমেটিক অ্যাকচুয়েটর সংকুচিত বাতাস ব্যবহার করে পিস্টনকে সরায়, আর হাইড্রোলিক অ্যাকচুয়েটর চাপযুক্ত তরল ব্যবহার করে।\nসেন্সর একটি ভৌত রাশি মাপে এবং নিয়ন্ত্রককে সংকেত পাঠায়।\nমাইক্রোকন্ট্রোলার একক চিপে থাকা ছোট কম্পিউটার যা নিয়ন্ত্রণ কর্মসূচি চালায়।\nলিড স্ক্রু ঘূর্ণন গতিকে সরলরেখা গতিতে রূপান্তর করে, তাই এটি অনেক যন্ত্রে ব্যবহৃত হয়।"
+        }
+      ],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -2220,12 +2527,27 @@
         "bangla-os-notes.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.12,
-      "answerMs": 1.74,
+      "retrievalMs": 0.35,
+      "answerMs": 4.14,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 3,
       "answerPreview": "**সরাসরি উত্তর** অপারেটিং সিস্টেম অধ্যায় ১: প্রক্রিয়া প্রক্রিয়া হলো চলমান একটি প্রোগ্রাম, যার নিজস্ব মেমরি ও সম্পদ থাকে। [S1] **আপনার উপকরণ থেকে** - অপারেটিং সিস্টেম অধ্যায় ১: প্রক্রিয়া প্রক্রিয়া হলো চলমান একটি প্রোগ্রাম, যার নিজস্ব মেমরি ও সম্পদ থাকে। [S1] - অধ্যায় ২: থ্রেড থ্রেড হলো একটি প্রক্রিয়ার ভেতরের হাল",
+      "answer": "**সরাসরি উত্তর**\nঅপারেটিং সিস্টেম অধ্যায় ১: প্রক্রিয়া\nপ্রক্রিয়া হলো চলমান একটি প্রোগ্রাম, যার নিজস্ব মেমরি ও সম্পদ থাকে। [S1]\n\n**আপনার উপকরণ থেকে**\n- অপারেটিং সিস্টেম অধ্যায় ১: প্রক্রিয়া\nপ্রক্রিয়া হলো চলমান একটি প্রোগ্রাম, যার নিজস্ব মেমরি ও সম্পদ থাকে। [S1]\n- অধ্যায় ২: থ্রেড\nথ্রেড হলো একটি প্রক্রিয়ার ভেতরের হালকা চলমান একক। [S3]\n- প্রতিটি প্রক্রিয়ার একটি পৃথক ঠিকানা স্থান থাকে। [S1]\n- অধ্যায় ৪: শিডিউলিং\nশিডিউলার ঠিক করে কোন প্রক্রিয়া কখন চলবে। [S2]\n\n**সাধারণ ব্যাখ্যা**\nআপনার উপকরণের বাইরে কিছু যোগ করার প্রয়োজন নেই। _(Sources: bangla-os-notes.pdf p.1; bangla-os-notes.pdf p.2; bangla-os-notes.pdf p.4.)_\n\n**নিজে যাচাই করুন**\nনিজের ভাষায় বলুন, আপনার উপকরণ **প্রক্রিয়া** সম্পর্কে কী বলে? প্রথমে মনে থেকে উত্তর দিন, তারপর মিলিয়ে দেখুন bangla-os-notes.pdf পৃষ্ঠা 2. [S3]\n\n_স্থানীয় extractive উত্তর: আপনার উপকরণ থেকে সরাসরি নির্বাচিত ও উদ্ধৃত। কোনো AI মডেল ব্যবহার করা হয়নি।_",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "অপারেটিং সিস্টেম অধ্যায় ১: প্রক্রিয়া\nপ্রক্রিয়া হলো চলমান একটি প্রোগ্রাম, যার নিজস্ব মেমরি ও সম্পদ থাকে।\nপ্রতিটি প্রক্রিয়ার একটি পৃথক ঠিকানা স্থান থাকে।"
+        },
+        {
+          "id": "S2",
+          "text": "অধ্যায় ৪: শিডিউলিং\nশিডিউলার ঠিক করে কোন প্রক্রিয়া কখন চলবে।\nরাউন্ড রবিন শিডিউলিং প্রতিটি প্রক্রিয়াকে সমান সময় দেয়।"
+        },
+        {
+          "id": "S3",
+          "text": "অধ্যায় ২: থ্রেড\nথ্রেড হলো একটি প্রক্রিয়ার ভেতরের হালকা চলমান একক।\nএকই প্রক্রিয়ার থ্রেডগুলো একই মেমরি ভাগ করে নেয়, তাই এগুলো সস্তা।"
+        }
+      ],
       "questionBangla": true,
       "answerBangla": true,
       "citationChecks": {
@@ -2265,12 +2587,19 @@
         "bangla-os-notes.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.1,
-      "answerMs": 1.32,
+      "retrievalMs": 0.37,
+      "answerMs": 2.65,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**সরাসরি উত্তর** অধ্যায় ৩: ডেডলক ডেডলক তখন হয় যখন দুই বা তার বেশি প্রক্রিয়া একে অন্যের সম্পদের জন্য চিরকাল অপেক্ষা করে। [S1] **আপনার উপকরণ থেকে** - অধ্যায় ৩: ডেডলক ডেডলক তখন হয় যখন দুই বা তার বেশি প্রক্রিয়া একে অন্যের সম্পদের জন্য চিরকাল অপেক্ষা করে। [S1] - ডেডলক এড়াতে সম্পদ ক্রম অনুযায়ী চাওয়া উচিত। [S1] **সাধ",
+      "answer": "**সরাসরি উত্তর**\nঅধ্যায় ৩: ডেডলক\nডেডলক তখন হয় যখন দুই বা তার বেশি প্রক্রিয়া একে অন্যের সম্পদের জন্য চিরকাল অপেক্ষা করে। [S1]\n\n**আপনার উপকরণ থেকে**\n- অধ্যায় ৩: ডেডলক\nডেডলক তখন হয় যখন দুই বা তার বেশি প্রক্রিয়া একে অন্যের সম্পদের জন্য চিরকাল অপেক্ষা করে। [S1]\n- ডেডলক এড়াতে সম্পদ ক্রম অনুযায়ী চাওয়া উচিত। [S1]\n\n**সাধারণ ব্যাখ্যা**\nআপনার উপকরণের বাইরে কিছু যোগ করার প্রয়োজন নেই। _(Sources: bangla-os-notes.pdf p.3.)_\n\n**নিজে যাচাই করুন**\nনিজের ভাষায় বলুন, আপনার উপকরণ **ডেডলক** সম্পর্কে কী বলে? প্রথমে মনে থেকে উত্তর দিন, তারপর মিলিয়ে দেখুন bangla-os-notes.pdf পৃষ্ঠা 3. [S1]\n\n_স্থানীয় extractive উত্তর: আপনার উপকরণ থেকে সরাসরি নির্বাচিত ও উদ্ধৃত। কোনো AI মডেল ব্যবহার করা হয়নি।_",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "অধ্যায় ৩: ডেডলক\nডেডলক তখন হয় যখন দুই বা তার বেশি প্রক্রিয়া একে অন্যের সম্পদের জন্য চিরকাল অপেক্ষা করে।\nডেডলক এড়াতে সম্পদ ক্রম অনুযায়ী চাওয়া উচিত।"
+        }
+      ],
       "questionBangla": true,
       "answerBangla": true,
       "citationChecks": {
@@ -2310,12 +2639,19 @@
         "bangla-os-notes.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.21,
-      "answerMs": 1.62,
+      "retrievalMs": 0.42,
+      "answerMs": 3.74,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**সরাসরি উত্তর** রাউন্ড রবিন শিডিউলিং প্রতিটি প্রক্রিয়াকে সমান সময় দেয়। [S1] **আপনার উপকরণ থেকে** - রাউন্ড রবিন শিডিউলিং প্রতিটি প্রক্রিয়াকে সমান সময় দেয়। [S1] - অধ্যায় ৪: শিডিউলিং শিডিউলার ঠিক করে কোন প্রক্রিয়া কখন চলবে। [S1] **সাধারণ ব্যাখ্যা** আপনার উপকরণের বাইরে কিছু যোগ করার প্রয়োজন নেই। _(Sources: bangla",
+      "answer": "**সরাসরি উত্তর**\nরাউন্ড রবিন শিডিউলিং প্রতিটি প্রক্রিয়াকে সমান সময় দেয়। [S1]\n\n**আপনার উপকরণ থেকে**\n- রাউন্ড রবিন শিডিউলিং প্রতিটি প্রক্রিয়াকে সমান সময় দেয়। [S1]\n- অধ্যায় ৪: শিডিউলিং\nশিডিউলার ঠিক করে কোন প্রক্রিয়া কখন চলবে। [S1]\n\n**সাধারণ ব্যাখ্যা**\nআপনার উপকরণের বাইরে কিছু যোগ করার প্রয়োজন নেই। _(Sources: bangla-os-notes.pdf p.4.)_\n\n**নিজে যাচাই করুন**\nনিজের ভাষায় বলুন, আপনার উপকরণ **রাউন্ড** সম্পর্কে কী বলে? প্রথমে মনে থেকে উত্তর দিন, তারপর মিলিয়ে দেখুন bangla-os-notes.pdf পৃষ্ঠা 4. [S1]\n\n_স্থানীয় extractive উত্তর: আপনার উপকরণ থেকে সরাসরি নির্বাচিত ও উদ্ধৃত। কোনো AI মডেল ব্যবহার করা হয়নি।_",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "অধ্যায় ৪: শিডিউলিং\nশিডিউলার ঠিক করে কোন প্রক্রিয়া কখন চলবে।\nরাউন্ড রবিন শিডিউলিং প্রতিটি প্রক্রিয়াকে সমান সময় দেয়।"
+        }
+      ],
       "questionBangla": true,
       "answerBangla": true,
       "citationChecks": {
@@ -2353,12 +2689,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": null,
-      "retrievalMs": 0.12,
-      "answerMs": 1.47,
+      "retrievalMs": 0.37,
+      "answerMs": 3.77,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
       "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nThe parts of your material I could find do not reliably support an answer to this question, so I will not guess.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -2394,12 +2732,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": null,
-      "retrievalMs": 0.19,
-      "answerMs": 1.44,
+      "retrievalMs": 0.35,
+      "answerMs": 4.37,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
       "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nThe parts of your material I could find do not reliably support an answer to this question, so I will not guess.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -2437,12 +2777,19 @@
         "thermodynamics-notes.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.27,
-      "answerMs": 2.67,
+      "retrievalMs": 0.41,
+      "answerMs": 3.34,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**Direct answer** The second law of thermodynamics states that the entropy of an isolated system always increases over time. [S1] **From your material** - The second law of thermodynamics states that the entropy of an isolated system always increases over time. [S1] - Entropy is a measure of the number of microscopic c",
+      "answer": "**Direct answer**\nThe second law of thermodynamics states that the entropy of an isolated system always\nincreases over time. [S1]\n\n**From your material**\n- The second law of thermodynamics states that the entropy of an isolated system always\nincreases over time. [S1]\n- Entropy is a measure of the number of microscopic configurations that correspond to the\nmacroscopic state of a system. [S1]\n- The first law of thermodynamics states that energy cannot be created or destroyed in an\nisolated system. [S1]\n- Thermodynamics is the branch of physics that studies heat, work, temperature and energy\ntransfer. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: thermodynamics-notes.pdf p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **state**? Answer from memory, then compare with thermodynamics-notes.pdf page 1. [S1]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Thermodynamics is the branch of physics that studies heat, work, temperature and energy\ntransfer.\nThe first law of thermodynamics states that energy cannot be created or destroyed in an\nisolated system.\nThe second law of thermodynamics states that the entropy of an isolated system always\nincreases over time.\nEntropy is a measure of the number of microscopic configurations that correspond to the\nmacroscopic state of a system."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -2481,12 +2828,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": null,
-      "retrievalMs": 0.16,
-      "answerMs": 0.76,
+      "retrievalMs": 0.21,
+      "answerMs": 1.86,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
       "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nThe parts of your material I could find do not reliably support an answer to this question, so I will not guess.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -2522,12 +2871,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": null,
-      "retrievalMs": 0.09,
-      "answerMs": 0.62,
+      "retrievalMs": 0.24,
+      "answerMs": 1.59,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
       "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nThe parts of your material I could find do not reliably support an answer to this question, so I will not guess.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -2565,12 +2916,19 @@
         "biology-photosynthesis.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.12,
-      "answerMs": 2.22,
+      "retrievalMs": 0.4,
+      "answerMs": 4.81,
       "kind": "grounded",
       "generationMode": "demo",
       "citationCount": 1,
       "answerPreview": "**Direct answer** Chlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum. [S1] **From your material** - Chlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum. [S1] - Photosynthesis is the proce",
+      "answer": "**Direct answer**\nChlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum. [S1]\n\n**From your material**\n- Chlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum. [S1]\n- Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose. [S1]\n- The light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH. [S1]\n- The Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH. [S1]\n\n**General explanation**\nNothing beyond your material is needed here. _(Sources: biology-photosynthesis.txt p.1.)_\n\n**Check yourself**\nIn your own words, what does the material say about **chlorophyll**? Answer from memory, then compare with biology-photosynthesis.txt page 1. [S1]\n\n_Local extractive answer: selected and quoted directly from your own material. No AI model was used._",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose.\nThe light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH.\nThe Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH.\nChlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum.\nCellular respiration releases energy from glucose and produces ATP, carbon dioxide and water inside the mitochondria."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {

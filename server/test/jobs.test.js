@@ -7,6 +7,11 @@ import assert from 'node:assert/strict';
 import { createHarness } from './helpers/harness.js';
 import { createCore } from './helpers/harness.js';
 import { createJobQueue } from '../src/jobs/queue.js';
+import { createStore } from '../src/storage/store.js';
+import { JsonCollection } from '../src/storage/jsonCollection.js';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
 const TEXT = 'Photosynthesis converts light energy into chemical energy stored in glucose in green plants.';
 
@@ -81,6 +86,57 @@ test('a failed job is retried and ends failed after maxAttempts', async (t) => {
   assert.match(final.error, /boom-/);
   assert.equal(runs, 2);
   queue.stop();
+});
+
+test('claimNextJob uses the atomic Supabase RPC when available, with a collection fallback', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'learnsphere-jobs-rpc-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  let rpcCalls = 0;
+  let rpcMode = 'job';
+  let warnings = 0;
+  const rpcCallsSeen = [];
+  const adapters = {
+    client: {
+      async rpc(fn, args) {
+        rpcCalls += 1;
+        rpcCallsSeen.push({ fn, args });
+        if (rpcMode === 'throw') throw new Error('function not found');
+        if (rpcMode === 'empty') return null;
+        return {
+          id: '11111111-1111-4111-8111-111111111111',
+          learnerId: 'learner-rpc',
+          type: 'reprocess_material',
+          payload: { materialId: '22222222-2222-4222-8222-222222222222' },
+          status: 'running',
+          attempts: 1,
+          workerId: args.p_worker_id,
+        };
+      },
+    },
+    collections: (name) => new JsonCollection(path.join(dir, `${name}.json`), []),
+  };
+  const logger = { warn: () => { warnings += 1; }, debug: () => {}, info: () => {}, error: () => {} };
+  const store = await createStore({ dataDir: dir, logger, adapters });
+
+  const claimed = await store.claimNextJob('worker-A');
+  assert.equal(claimed.id, '11111111-1111-4111-8111-111111111111');
+  assert.equal(claimed.workerId, 'worker-A');
+  assert.equal(rpcCallsSeen[0].fn, 'claim_next_job');
+  assert.equal(rpcCallsSeen[0].args.p_worker_id, 'worker-A');
+  assert.ok(rpcCallsSeen[0].args.p_stale_ms >= 1000);
+
+  rpcMode = 'empty';
+  assert.equal(await store.claimNextJob('worker-B'), null, 'an empty queue is not a reason to fall back');
+  assert.equal(rpcCalls, 2);
+
+  // Missing migration: log once, then claim through the collection.
+  const queued = await store.createJob({ learnerId: 'learner-fallback', type: 'reprocess_material', payload: {} });
+  rpcMode = 'throw';
+  const fallback = await store.claimNextJob('worker-C');
+  assert.equal(fallback.id, queued.id);
+  assert.equal(fallback.status, 'running');
+  await store.claimNextJob('worker-D');
+  assert.equal(warnings, 1, 'fallback warning is logged once');
 });
 
 test('an unknown job type fails without crashing the worker', async (t) => {

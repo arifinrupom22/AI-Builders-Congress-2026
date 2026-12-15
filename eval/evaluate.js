@@ -220,6 +220,14 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
       generationMode: answer.generationMode,
       citationCount: answer.citations.length,
       answerPreview: String(answer.answer).replace(/\s+/g, ' ').slice(0, 320),
+      // Full answer and cited passage text are kept in the JSON result so the
+      // LLM-judge and human-review scripts can grade the same evidence without
+      // re-running retrieval. They are not printed in the markdown table.
+      answer: String(answer.answer),
+      citedPassages: claimPassages.map((passage) => ({
+        id: passage.id,
+        text: String(passage.text ?? '').slice(0, 1500),
+      })),
       questionBangla,
       answerBangla,
       citationChecks: {

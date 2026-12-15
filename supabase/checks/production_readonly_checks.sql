@@ -105,3 +105,53 @@ from pg_indexes
 where schemaname = 'public'
   and tablename = 'records'
 order by indexname;
+
+-- 10. Shared rate limiter (migration 0002).
+--    Expected: rate_limit_windows has RLS enabled, no policies, and no grants
+--    to anon/authenticated. (Any row here is a finding.)
+select c.relname as table_name, c.relrowsecurity as rls_enabled
+from pg_class c
+join pg_namespace n on n.oid = c.relnamespace
+where n.nspname = 'public' and c.relname = 'rate_limit_windows';
+
+select table_name, grantee, privilege_type
+from information_schema.role_table_grants
+where table_schema = 'public'
+  and table_name = 'rate_limit_windows'
+  and grantee in ('anon', 'authenticated')
+order by grantee, privilege_type;
+
+select policyname, roles, cmd
+from pg_policies
+where schemaname = 'public' and tablename = 'rate_limit_windows'
+order by policyname;
+
+-- 11. RPC functions for shared state (migrations 0002 and 0003).
+--    Expected: both functions exist, are SECURITY DEFINER with a fixed
+--    search_path of public, and only service_role can execute them.
+select p.proname,
+       p.prosecdef as security_definer,
+       p.proconfig as function_config,
+       pg_get_function_identity_arguments(p.oid) as arguments
+from pg_proc p
+join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public'
+  and p.proname in ('consume_rate_limit', 'claim_next_job')
+order by p.proname;
+
+select p.proname as function_name, r.rolname as grantee, has_function_privilege(r.oid, p.oid, 'execute') as can_execute
+from pg_proc p
+join pg_namespace n on n.oid = p.pronamespace
+cross join (select rolname, oid from pg_roles where rolname in ('anon', 'authenticated', 'service_role')) r
+where n.nspname = 'public'
+  and p.proname in ('consume_rate_limit', 'claim_next_job')
+order by p.proname, r.rolname;
+
+-- 12. Background job rows in the shared collection.
+--    Expected: a small number of recent rows; no secrets or document text.
+select count(*) as jobs_total,
+       count(*) filter (where data ->> 'status' = 'queued') as jobs_queued,
+       count(*) filter (where data ->> 'status' = 'running') as jobs_running,
+       count(*) filter (where data ->> 'status' = 'failed') as jobs_failed
+from public.records
+where collection = 'jobs';

@@ -39,6 +39,7 @@ import { accountRouter } from './routes/account.js';
 import { teachbackRouter } from './routes/teachback.js';
 import { illustrationsRouter } from './routes/illustrations.js';
 import { systemRouter } from './routes/system.js';
+import { feedbackRouter } from './routes/feedback.js';
 
 const SPA_CSP = [
   "default-src 'self'",
@@ -202,6 +203,7 @@ export function createApp({
     res.json(curriculumCatalogue());
   });
   app.use('/api/account', accountRouter({ store, authService, config }));
+  app.use('/api/feedback', feedbackRouter({ store }));
   app.use('/api/teachback', expensiveIpLimit, expensiveLimit, teachbackRouter({ teachbackService }));
   if (illustrationService) {
     // A picture costs an outbound download or a generation, so the creating

@@ -60,10 +60,17 @@ exists and no revenue has been tested.
 
 ## Planned monetization path (not built)
 
+A concrete future billing option is documented in `docs/BILLING-OPTION.md`:
+Paddle as merchant of record first (Bangladesh is on Paddle's supported-country
+list; Stripe is not directly available for Bangladesh-registered businesses;
+Lemon Squeezy is closing), plus local BDT gateways (SSLCOMMERZ / aamarPay /
+ShurjoPay) as a later second track. That document is design only — no provider
+is integrated, no keys are read and no prices are set.
+
 1. Validate willingness to pay with manual institution and coaching-centre
    pilots using admin-assigned plans.
 2. Add a real billing provider, webhook handling, and server-owned subscription
-   state; map provider products to plan ids.
+   state; map provider products to plan ids (see `docs/BILLING-OPTION.md`).
 3. Audit/report on the existing monthly usage ledger rows (they already survive
    conversation deletion and are exported/deleted with the account); move the
    ledger to a dedicated SQL table with row-level constraints when billing is

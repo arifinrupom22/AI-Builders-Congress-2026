@@ -55,10 +55,44 @@ For each of the 5 users record:
 Also check server logs for 5xx errors, `plan_quota_exceeded` (expected only at
 limit), and shared-limiter fallback warnings.
 
+## In-app feedback capture (implemented)
+
+Each user can open **Settings → Pilot feedback** and submit the same structured
+fields: role/device, upload, grounded answer, citation, Bangla/Banglish,
+refusal, quiz reload, mobile, time to first answer, would-use-again and top
+complaint. The server stores one row per response in the `feedback` collection,
+scoped to the learner/account, included in account export and removed on
+account deletion. The form starts blank and never invents answers. Tell users
+**not** to paste private document text or passwords in the complaint field.
+
+Export real responses after the session:
+
+```bash
+npm run pilot:feedback
+npm run pilot:feedback -- --out docs/PILOT-RESULTS-DRAFT.md
+```
+
+The export prints "No pilot feedback has been submitted yet" when there are no
+real rows; it never manufactures results.
+
+## Optional semantic and human evaluation during the pilot
+
+- Model-judge check (small live sample, consumes provider quota):
+  `node eval/semantic.mjs --sample 8 --delay 20000`. Results go to
+  `eval/results/semantic.{md,json}` and are labelled **LLM judge, not human
+  evaluation**. Run only with owner approval.
+- Human review worksheet:
+  `node eval/human-sheet.mjs` writes `eval/results/human-review-sheet.csv` with
+  blank label columns. A person who did **not** write the answers fills
+  `human_faithful`, `human_relevant`, `human_note`, `reviewer`, then runs
+  `node eval/score-human.mjs <filled.csv>`. Blank rows are reported as
+  incomplete, never as passes. See `docs/HUMAN-EVAL-GUIDE.md`.
+
 ## After the pilot
 
 Add a short `docs/PILOT-RESULTS-<date>.md` with the real counts and quotes,
-including failures. Do not average away a broken flow. Fix the highest-impact
-failure and rerun the affected tests before quoting a higher judge score.
-Real pilot evidence can support Business Potential marks; it does not replace
-production security checks, billing or semantic evaluation.
+including failures. Use `npm run pilot:feedback` for the real response counts
+and do not edit them into nicer numbers. Do not average away a broken flow.
+Fix the highest-impact failure and rerun the affected tests before quoting a
+higher judge score. Real pilot evidence can support Business Potential marks;
+it does not replace production security checks, billing or semantic evaluation.

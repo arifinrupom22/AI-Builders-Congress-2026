@@ -363,12 +363,88 @@ These were added after the V2 audit above and were not pushed.
   evaluation and billing are still missing or unverified. Pilot script:
   `docs/PILOT-GUIDE-5-USERS.md`.
 
+## Post-V2 gaps pass (same day, after 87/100)
+
+This pass targeted the five named gaps. It stayed local and did not push.
+
+- **Pilot feedback capture (IMPLEMENTED, verified tests; 0 real responses yet):**
+  Settings now has a blank **Pilot feedback** form (role/device, upload,
+  grounded answer, citation, Bangla/Banglish, refusal, quiz reload, mobile,
+  time to first answer, would-use-again, top complaint). `POST /api/feedback`
+  validates it, stores a `feedback` row scoped to the learner, and the row is
+  included in export and removed on account deletion (`server/test/feedback.test.js`).
+  `npm run pilot:feedback` exports real responses; it currently reports
+  "No pilot feedback has been submitted yet" (0 rows). **5-user real feedback
+  is still NOT COLLECTED** — only real users can supply it.
+- **Two-instance test (VERIFIED local integration):** added
+  `supabase/migrations/0003_shared_jobs.sql` with atomic `claim_next_job`
+  (`FOR UPDATE SKIP LOCKED`, service-role only, additive) and wired
+  `claimNextJob` to it with a one-warning fallback. `npm run verify:two-instance`
+  starts two real app processes against a local fake Supabase REST server and
+  passed 9/9 checks: shared rate limit enforced across instances
+  (10×200 then 429 with one shared count), upload on A visible on B, async
+  reprocess job claimed once (`claim_next_job`, attempts=1) and completed
+  `done`, readable from B, and no fallback warning in either log. This is local
+  fake-Supabase integration evidence, **not** production PostgreSQL/RLS proof.
+- **Production verification tooling (IMPLEMENTED, NOT RUN):** added read-only
+  `scripts/verify-production.mjs` (`npm run verify:production -- --url ...`) to
+  probe the 0002 table, both RPCs with invalid-argument no-write probes, and
+  deployed `/api/health` + `/api/config`; expanded
+  `supabase/checks/production_readonly_checks.sql` with RLS/grants/function
+  attributes for 0002/0003 and job-row counts. It was **not run** because the
+  local `.env` has no `SUPABASE_*` credentials and production access needs the
+  owner's approval. **Production migration/RLS remains NOT VERIFIED.**
+- **Semantic evaluation (IMPLEMENTED AND RUN as LLM judge, NOT human):**
+  `eval/semanticEval.js` + `eval/semantic.mjs` judge grounded supported/cross
+  answers against cited passage text. A small live run
+  (`node eval/semantic.mjs --sample 6 --delay 18000`, Groq
+  `openai/gpt-oss-120b`) produced 6 rows: 4 live grounded answers, 2
+  deterministic refusals by design, 0 provider fallbacks; **4/4 judge calls
+  valid, 0 failed; faithfulness yes 1/4 (25%), partial 3/4 (75%), no 0/4;
+  relevance yes 4/4 (100%)** (`eval/results/semantic.md`). Finding: answers that
+  passed the lexical proxy can still contain details the judge says are not in
+  the cited passage; the judge is model-based and may share model bias, so this
+  is not human accuracy. Full-answer and cited-passage text were added to
+  `eval/results/latest.json` rows for judge/human use.
+- **Human evaluation kit (IMPLEMENTED, sheet blank):** `eval/human-sheet.mjs`
+  wrote 12 blank review rows to `eval/results/human-review-sheet.csv`;
+  `eval/score-human.mjs` scores only labels a person wrote and counts blanks as
+  incomplete. Guide: `docs/HUMAN-EVAL-GUIDE.md`. **Human review is NOT DONE
+  (0 filled rows)** — a person must label independently.
+- **Billing option (DOCUMENTED ONLY, NOT IMPLEMENTED):** added
+  `docs/BILLING-OPTION.md` (Paddle as merchant of record first because
+  Bangladesh is on Paddle's supported-country list; Stripe not directly
+  available for a Bangladesh-registered seller; Lemon Squeezy closing; local
+  BDT gateways SSLCOMMERZ/aamarPay/ShurjoPay as a later second track). No
+  provider is integrated, no billing env var is read, no price is set, and
+  `billingEnabled`/`billingImplemented` remain `false`.
+- **Tests/rechecks:** server **693 pass / 0 fail**, web **72 pass / 0 fail**,
+  eval **18 pass / 0 fail**, production build passed, offline 51-question eval
+  exit 0, two-instance 9/9 PASS, semantic no-provider guard exits 2 and writes
+  nothing, feedback export with no rows exits 0 and writes nothing. New tests
+  cover feedback, atomic job claim (RPC + fallback), migration 0003 static
+  security, and semantic/human scoring. Existing tests were not weakened.
+- **Honest score after this pass: 88/100** (was 87). One mark for verified
+  local two-instance shared-state behaviour and semantic evidence/tooling,
+  held back because the LLM judge marked 3 of 4 live answers partial and the
+  remaining gaps are external.
+- **Why 93+ is still not claimed:** production migration/RLS verification was
+  not run (no credentials/approval); real 5-user pilot feedback has not been
+  collected (0 rows); independent human evaluation has not been done (blank
+  sheet); billing is intentionally documented only; normal large uploads still
+  run synchronously; real PostgreSQL row-locking under multi-instance load is
+  only simulated locally.
+
 ## R. Exact manual actions requiring owner approval
 
 1. **Push** V2 commits to GitHub (`git push`) — explicitly withheld by user.
 2. **Deploy/redeploy** on Render and verify health/readiness on the live URL.
-3. **Run read-only SQL** `supabase/checks/production_readonly_checks.sql` against
-   the production Supabase project and record results.
+3. **Apply** `supabase/migrations/0002_shared_rate_limit.sql` and
+   `supabase/migrations/0003_shared_jobs.sql` (additive, service-role-only) in
+   the production Supabase project, then run
+   `npm run verify:production -- --url https://your-app.example` and run the
+   read-only SQL `supabase/checks/production_readonly_checks.sql`; record the
+   output with date and project ref.
 4. **Change production bucket limit/grants/RLS** (e.g. align `materials` 20 MB
    with app 50 MB) if desired — destructive/grant changes require separate
    explicit authorization.

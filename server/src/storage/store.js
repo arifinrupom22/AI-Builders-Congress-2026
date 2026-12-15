@@ -141,6 +141,9 @@ export async function createStore({ dataDir, logger, adapters = null }) {
   const usage = collection('usage', []);
   /** Lightweight database-backed jobs for long reprocessing/OCR work. */
   const jobs = collection('jobs', []);
+  /** Real pilot feedback submitted from Settings; exported and deleted with the learner. */
+  const feedback = collection('feedback', []);
+  let claimRpcWarned = false;
   // One learning profile per learner: goals, subjects, exam date, study
   // preferences and topics the learner marked for revision. It never stores
   // derived progress; that is always read from attempts and ratings.
@@ -775,7 +778,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
      * row id. Password hashes are removed before a record ever leaves here.
      */
     async collectLearnerData(learnerId) {
-      const [mats, sess, quizRows, attemptRows, deckRows, reviewRows, visualRows, pathRows, planRows, profileRows, figureRows, usageRows, jobRows] =
+      const [mats, sess, quizRows, attemptRows, deckRows, reviewRows, visualRows, pathRows, planRows, profileRows, figureRows, usageRows, jobRows, feedbackRows] =
         await Promise.all([
           materials.read(),
           sessions.read(),
@@ -790,6 +793,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
           figures.read(),
           usage.read(),
           jobs.read(),
+          feedback.read(),
         ]);
       const mine = (rows) => rows.filter((row) => row.learnerId === learnerId);
       const ownedMaterials = mine(mats);
@@ -813,6 +817,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
         studyPlans: mine(planRows),
         usage: mine(usageRows),
         jobs: mine(jobRows),
+        feedback: mine(feedbackRows),
         savedSummaries: mine(await summaries.read()),
         learningProfile: mine(profileRows)[0] ?? null,
       };
@@ -853,6 +858,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
       await purge(profiles, 'profiles');
       await purge(usage, 'usage');
       await purge(jobs, 'jobs');
+      await purge(feedback, 'feedback');
       return removed;
     },
 
@@ -1241,12 +1247,57 @@ export async function createStore({ dataDir, logger, adapters = null }) {
         .map((entry) => ({ ...entry }));
     },
 
+    /** Store one pilot feedback response. */
+    async createFeedback({ learnerId, ...fields }) {
+      const row = {
+        id: crypto.randomUUID(),
+        learnerId,
+        ...fields,
+        createdAt: nowIso(),
+      };
+      await feedback.update((list) => {
+        list.push(row);
+      });
+      return { ...row };
+    },
+
+    /** All pilot feedback for the owner's export script (not an API route). */
+    async listFeedback({ limit = 500 } = {}) {
+      const all = await feedback.read();
+      return all
+        .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+        .slice(0, limit)
+        .map((entry) => ({ ...entry }));
+    },
+
     /**
      * Atomically move one queued job to running. A running job whose worker has
      * been silent longer than `staleMs` is returned to the queue first, so a
      * crashed instance does not strand work forever.
      */
     async claimNextJob(workerId, { staleMs = 10 * 60 * 1000 } = {}) {
+      // With Supabase, claim through an atomic SQL function (FOR UPDATE SKIP
+      // LOCKED) so two instances cannot take the same job. The migration is
+      // additive; if it is missing, fall back to the collection claim once.
+      if (adapters?.client?.rpc) {
+        try {
+          const result = await adapters.client.rpc('claim_next_job', {
+            p_worker_id: workerId,
+            p_stale_ms: Math.max(1000, Math.floor(staleMs)),
+          });
+          const job = Array.isArray(result) ? result[0] : result;
+          if (!job || typeof job !== 'object') return null;
+          return { ...job };
+        } catch (err) {
+          if (!claimRpcWarned) {
+            claimRpcWarned = true;
+            logger?.warn?.('Shared job claim RPC unavailable; using the collection claim', {
+              message: err?.message ?? null,
+              fix: 'Apply supabase/migrations/0003_shared_jobs.sql for atomic multi-instance job claims.',
+            });
+          }
+        }
+      }
       let claimed = null;
       await jobs.update((list) => {
         const now = Date.now();

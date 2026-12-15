@@ -71,6 +71,12 @@ export function createSupabaseClient({ url, serviceRoleKey, fetchImpl = globalTh
     }
   }
 
+  /** Call a PostgreSQL function exposed through PostgREST. */
+  async function rpc(fn, args = {}) {
+    if (!/^[a-z_][a-z0-9_]*$/i.test(String(fn ?? ''))) throw new Error('Invalid RPC name.');
+    return request(`/rest/v1/rpc/${fn}`, { method: 'POST', body: args });
+  }
+
   /** Read every row matching the filter, following `Range` pagination. */
   async function selectAll(table, { filters = {}, order = 'created_at.asc', columns = '*' } = {}) {
     const out = [];
@@ -184,6 +190,7 @@ export function createSupabaseClient({ url, serviceRoleKey, fetchImpl = globalTh
     configured,
     baseUrl,
     storageBucket,
+    rpc,
     selectAll,
     upsertRows,
     patchRows,

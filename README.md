@@ -66,10 +66,19 @@
   fallback; long OCR/re-index reprocessing can be queued via `POST /api/materials/:id/reprocess`
   with `{ "async": true }` and checked through `/api/jobs` (database-backed, learner-scoped,
   retries with max attempts).
-- **Verification (2026-12-15)** — 687 server tests, 72 web tests, 15 evaluation tests, production
-  build, a 51-question offline RAG evaluation and a 12-question paced live-provider evaluation
-  sample (see `docs/FINAL-AUDIT-V2-2026-12-15.md`, `docs/PILOT-GUIDE-5-USERS.md` and
-  `eval/results/latest.md`).
+- **Pilot feedback, two-instance check and semantic/human tooling (2026-12-15)** — Settings has a
+  blank Pilot feedback form stored per learner and exported with `npm run pilot:feedback`
+  (0 real responses so far); `supabase/migrations/0003_shared_jobs.sql` adds an atomic
+  `claim_next_job` RPC, and `npm run verify:two-instance` passes 9/9 checks across two real app
+  processes on a local fake Supabase (shared limit, shared upload, one-claim job); a small LLM-judge
+  sample judged 4 live answers (1 yes, 3 partial, 0 failed; **not human evaluation**) and a blank
+  12-row human-review sheet is ready in `eval/results/human-review-sheet.csv`; production
+  verification is prepared in `scripts/verify-production.mjs` but NOT run. Billing is still not
+  implemented; the future option is documented in `docs/BILLING-OPTION.md`.
+- **Verification (2026-12-15)** — 693 server tests, 72 web tests, 18 evaluation tests, production
+  build, a 51-question offline RAG evaluation, a 12-question paced live-provider sample and the
+  two-instance check (see `docs/FINAL-AUDIT-V2-2026-12-15.md`, `docs/PILOT-GUIDE-5-USERS.md`,
+  `docs/HUMAN-EVAL-GUIDE.md`, `eval/results/latest.md`, `eval/results/semantic.md`).
 
 > **Large files:** the upload ceiling is 50 MB, enforced by the server. 1 GB is not supported yet:
 > the 512 MB Render instance holds the upload in memory. Details are in
@@ -819,13 +828,19 @@ this in a normal window.
 ## Testing
 
 ```bash
-npm test           # 759 tests (687 server + 72 web)
+npm test           # 765 tests (693 server + 72 web)
 npm run test --workspace server  # server suite only, including real OCR
-npm run test:eval  # 15 evaluation assertions over 51 labelled questions
+npm run test:eval  # 18 evaluation assertions over 51 labelled questions
 npm run eval:calibration  # curated lexical claim-proxy calibration -> eval/results/grounding-calibration.md
 npm run build      # production bundle
 node eval/run.mjs  # offline RAG evaluation -> eval/results/latest.md
 node eval/run.mjs --live --sample 12 --delay 20000  # paced live-provider sample
+npm run verify:two-instance  # local two-process shared rate-limit/job test against fake Supabase
+npm run verify:production -- --url https://your-app.example  # read-only production probe (needs Supabase keys)
+npm run pilot:feedback  # export real in-app pilot feedback (never invents rows)
+node eval/semantic.mjs --sample 6 --delay 18000  # LLM-judge sample (not human; uses provider quota)
+node eval/human-sheet.mjs  # blank human-review CSV -> eval/results/human-review-sheet.csv
+node eval/score-human.mjs <filled.csv>  # score labels written by a person
 ```
 
 `npm test` boots the real Express app against a temporary data directory (no mocks) and covers
@@ -855,8 +870,12 @@ p95 5.77 ms (local deterministic mode; live provider wait time is additional).
 **Claim-level verification is a lexical proxy, not semantic entailment.** It checks citation
 ids, numbers and content-word overlap against the cited passage; cross-language claims are
 `cannot_judge`. Offline it measured 607 claims: 173 verified, 26 unsupported, 12 cannot_judge,
-396 uncited; verified-of-checkable 86.9% and cannot_judge share 2.0%. Semantic entailment has
-**not** been measured. A separate curated calibration (`npm run eval:calibration`,
+396 uncited; verified-of-checkable 86.9% and cannot_judge share 2.0%. Semantic entailment is
+**not** measured by that proxy. A small optional LLM-judge sample (not human evaluation) ran on
+6 live rows (4 grounded live answers, 0 judge failures) and labelled faithfulness yes 1/4,
+partial 3/4, no 0/4 and relevance yes 4/4 (`eval/results/semantic.md`); the judge is a model and
+can be wrong. Independent human review is still not done: the blank worksheet is
+`eval/results/human-review-sheet.csv` (see `docs/HUMAN-EVAL-GUIDE.md`). A separate curated calibration (`npm run eval:calibration`,
 `eval/results/grounding-calibration.md`) shows the proxy's known limits: 8/10 agreement with
 synthetic labels, 100% recall for supported claims but 66.7% precision on verified claims; it
 wrongly marked negation and subject/predicate-swap claims as verified, and marked cross-language
