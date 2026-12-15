@@ -240,3 +240,27 @@ test('account mode: public health does not read another account by header', asyn
   const own = await alice.call('/api/health');
   assert.equal(own.body.store.materials, 1);
 });
+
+test('unknown API paths answer 404 before authentication, real ones still answer 401 when signed out', async (t) => {
+  const h = await createHarness({ env: { auth: { mode: 'required' } } });
+  t.after(() => h.close());
+
+  const anon = client(h.api.baseUrl);
+  for (const pathname of ['/api/unknown-route', '/api/auth/unknown-route', '/api']) {
+    const res = await anon.call(pathname);
+    assert.equal(res.status, 404, `${pathname} must be 404 for a signed-out caller`);
+    assert.equal(res.body.error.code, 'not_found');
+  }
+  for (const pathname of ['/api/materials', '/api/feedback', '/api/entitlements']) {
+    const res = await anon.call(pathname);
+    assert.equal(res.status, 401, `${pathname} must still require authentication`);
+  }
+  const health = await anon.call('/api/health');
+  assert.equal(health.status, 200);
+
+  // Inside a real resource, a signed-in caller gets 404 for an unknown action.
+  const alice = client(h.api.baseUrl);
+  await alice.register('routing@example.com');
+  const deep = await alice.call('/api/materials/00000000-0000-4000-8000-000000000000/unknown');
+  assert.equal(deep.status, 404);
+});

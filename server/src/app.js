@@ -110,6 +110,37 @@ export function createApp({
   // Authentication is the one API group that must be reachable while signed out.
   app.use('/api/auth', authRouter({ config, authService }));
 
+  // Unknown API paths answer 404 before the auth gate, so signed-out callers
+  // cannot tell real endpoints apart from missing ones by a 401 vs 404 reply.
+  // Only sections that really have routes reach authentication and the routers.
+  const API_RESOURCES = new Set([
+    'chat',
+    'quiz',
+    'flashcards',
+    'summary',
+    'visuals',
+    'learning-path',
+    'jobs',
+    'materials',
+    'progress',
+    'dna',
+    'coach',
+    'plan',
+    'learning',
+    'curriculum',
+    'account',
+    'feedback',
+    'teachback',
+    'illustrations',
+  ]);
+  const API_SYSTEM_PATHS = new Set(['/health', '/ready', '/config', '/entitlements']);
+  app.use('/api', (req, res, next) => {
+    if (API_SYSTEM_PATHS.has(req.path)) return next();
+    const section = req.path.split('/')[1];
+    if (section && API_RESOURCES.has(section)) return next();
+    return notFoundHandler(req, res);
+  });
+
   // In account mode this rejects every other /api route without a session.
   app.use('/api', requireAuthentication({ config }));
   // Cookie-authenticated writes must echo the session-bound CSRF token.
