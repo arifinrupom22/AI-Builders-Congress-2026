@@ -11,7 +11,7 @@ section 4 are proposed operational triggers, not measured current values.
 - Retrieval: BM25 runs in-process over stored passages; optional semantic
   retrieval via a provider embedding helper.
 - Rate limiting: shared PostgreSQL fixed-window RPC when Supabase is configured
-  (`supabase/migrations/0002_shared_rate_limit.sql`, called from
+  (`supabase/migrations/0003_shared_rate_limit.sql`, called from
   `server/src/middleware/sharedRateLimit.js`), with the in-memory `Map` fallback
   in `server/src/middleware/context.js`. Missing/failed RPC logs one warning and
   falls back per instance, so apply the migration before running multiple

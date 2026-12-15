@@ -1293,7 +1293,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
             claimRpcWarned = true;
             logger?.warn?.('Shared job claim RPC unavailable; using the collection claim', {
               message: err?.message ?? null,
-              fix: 'Apply supabase/migrations/0003_shared_jobs.sql for atomic multi-instance job claims.',
+              fix: 'Apply supabase/migrations/0004_shared_jobs.sql for atomic multi-instance job claims.',
             });
           }
         }

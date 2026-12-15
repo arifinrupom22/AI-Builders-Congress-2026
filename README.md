@@ -62,13 +62,13 @@
   report shows the lexical claim proxy's known limits (8/10 agreement, negation/subject-swap
   false positives, never semantic entailment).
 - **Shared state and async jobs (2026-12-15)** — with Supabase configured, rate-limit windows
-  use an atomic PostgreSQL RPC (`supabase/migrations/0002_shared_rate_limit.sql`) with in-memory
+  use an atomic PostgreSQL RPC (`supabase/migrations/0003_shared_rate_limit.sql`) with in-memory
   fallback; long OCR/re-index reprocessing can be queued via `POST /api/materials/:id/reprocess`
   with `{ "async": true }` and checked through `/api/jobs` (database-backed, learner-scoped,
   retries with max attempts).
 - **Pilot feedback, two-instance check and semantic/human tooling (2026-12-15)** — Settings has a
   blank Pilot feedback form stored per learner and exported with `npm run pilot:feedback`
-  (0 real responses so far); `supabase/migrations/0003_shared_jobs.sql` adds an atomic
+  (0 real responses so far); `supabase/migrations/0004_shared_jobs.sql` adds an atomic
   `claim_next_job` RPC, and `npm run verify:two-instance` passes 9/9 checks across two real app
   processes on a local fake Supabase (shared limit, shared upload, one-claim job); a small LLM-judge
   sample judged 4 live answers (1 yes, 3 partial, 0 failed; **not human evaluation**) and a blank
@@ -1114,7 +1114,7 @@ Stated plainly so nobody plans around a feature that is not there:
   reprocessing can be queued with `{ "async": true }` and polled at `/api/jobs`;
   normal uploads and AI generation still run synchronously, bounded by
   timeouts. The shared PostgreSQL rate limiter needs
-  `supabase/migrations/0002_shared_rate_limit.sql` applied; without it the
+  `supabase/migrations/0003_shared_rate_limit.sql` applied; without it the
   server logs one warning and falls back to in-memory limits.
 - **No billing or paid plans yet.** Plan entitlements are defined and enforced server-side
   (`/api/entitlements`, monthly AI question quota, plan document limit), but payment,

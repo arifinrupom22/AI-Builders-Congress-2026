@@ -90,8 +90,8 @@ deploy until these pass and the owner approves.
 
 ## 4b. Supabase migrations for shared state
 
-Apply `supabase/migrations/0002_shared_rate_limit.sql` and
-`supabase/migrations/0003_shared_jobs.sql` before running more than one
+Apply `supabase/migrations/0003_shared_rate_limit.sql` and
+`supabase/migrations/0004_shared_jobs.sql` before running more than one
 instance. `0002` adds `rate_limit_windows` and the atomic `consume_rate_limit`
 RPC; `0003` adds the atomic `claim_next_job` RPC (`FOR UPDATE SKIP LOCKED`).
 Both are additive, service-role-only and do not change existing tables, grants,

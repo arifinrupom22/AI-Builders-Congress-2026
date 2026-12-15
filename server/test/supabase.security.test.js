@@ -61,7 +61,7 @@ test('supabase migrations: performance migration is additive only', async () => 
 });
 
 test('supabase migrations: shared job claim is additive and service-role-only', async () => {
-  const sql = (await read('supabase/migrations/0003_shared_jobs.sql')).toLowerCase();
+  const sql = (await read('supabase/migrations/0004_shared_jobs.sql')).toLowerCase();
   assert.match(sql, /create or replace function public\.claim_next_job/);
   assert.match(sql, /security definer/);
   assert.match(sql, /for update skip locked/);

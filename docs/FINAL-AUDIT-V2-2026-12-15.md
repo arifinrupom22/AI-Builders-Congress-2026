@@ -347,7 +347,7 @@ These were added after the V2 audit above and were not pushed.
   Responsible AI/Security/Evidence unchanged at 17 because production stays
   unverified and the calibration exposed lexical-proxy false positives.
 - **Shared rate limiter and async jobs (VERIFIED local tests, production
-  migration not applied):** `supabase/migrations/0002_shared_rate_limit.sql`
+  migration not applied):** `supabase/migrations/0003_shared_rate_limit.sql`
   adds an atomic PostgreSQL RPC with service-role-only grants and RLS; the
   middleware uses it when Supabase is configured and falls back to memory with
   one warning if it is missing (tests in
@@ -377,7 +377,7 @@ This pass targeted the five named gaps. It stayed local and did not push.
   "No pilot feedback has been submitted yet" (0 rows). **5-user real feedback
   is still NOT COLLECTED** — only real users can supply it.
 - **Two-instance test (VERIFIED local integration):** added
-  `supabase/migrations/0003_shared_jobs.sql` with atomic `claim_next_job`
+  `supabase/migrations/0004_shared_jobs.sql` with atomic `claim_next_job`
   (`FOR UPDATE SKIP LOCKED`, service-role only, additive) and wired
   `claimNextJob` to it with a one-warning fallback. `npm run verify:two-instance`
   starts two real app processes against a local fake Supabase REST server and
@@ -439,8 +439,8 @@ This pass targeted the five named gaps. It stayed local and did not push.
 
 1. **Push** V2 commits to GitHub (`git push`) — explicitly withheld by user.
 2. **Deploy/redeploy** on Render and verify health/readiness on the live URL.
-3. **Apply** `supabase/migrations/0002_shared_rate_limit.sql` and
-   `supabase/migrations/0003_shared_jobs.sql` (additive, service-role-only) in
+3. **Apply** `supabase/migrations/0003_shared_rate_limit.sql` and
+   `supabase/migrations/0004_shared_jobs.sql` (additive, service-role-only) in
    the production Supabase project, then run
    `npm run verify:production -- --url https://your-app.example` and run the
    read-only SQL `supabase/checks/production_readonly_checks.sql`; record the

@@ -8,7 +8,7 @@ write testimonials for them. Record only what actually happens.
 1. Deploy the current local build with owner approval (do not push from the
    audit session). Confirm `/api/health` returns 200 and shows `environment`.
 2. Apply `supabase/migrations/0001_init.sql` and
-   `supabase/migrations/0002_shared_rate_limit.sql` on the deployed Supabase
+   `supabase/migrations/0003_shared_rate_limit.sql` on the deployed Supabase
    project. Confirm the shared limiter does not log its fallback warning.
 3. Set production env vars in Render. Keep `AUTH_MODE=required`. Set AI
    provider keys if live answers should be tested; otherwise the app states it

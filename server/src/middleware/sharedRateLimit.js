@@ -1,7 +1,7 @@
 /**
  * Shared fixed-window rate limiter backed by a Supabase PostgreSQL function.
  *
- * Requires `supabase/migrations/0002_shared_rate_limit.sql`. When the function
+ * Requires `supabase/migrations/0003_shared_rate_limit.sql`. When the function
  * is missing or Supabase is unreachable, `consume` returns null and the caller
  * falls back to its in-memory limiter, so a single instance keeps working while
  * the failure is logged once. The RPC increments the window atomically in one
@@ -18,7 +18,7 @@ export function createSupabaseRateLimitStore({ url, serviceRoleKey, fetchImpl = 
     logger?.warn?.('Shared rate limiter unavailable; falling back to in-memory limits', {
       message,
       error: err?.message ?? null,
-      fix: 'Apply supabase/migrations/0002_shared_rate_limit.sql and check SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY.',
+      fix: 'Apply supabase/migrations/0003_shared_rate_limit.sql and check SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY.',
     });
   }
 

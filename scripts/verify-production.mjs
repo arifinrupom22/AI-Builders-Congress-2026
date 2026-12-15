@@ -79,7 +79,7 @@ await check('0002 migration: consume_rate_limit function exists', async () => {
     method: 'POST',
     body: JSON.stringify({ p_bucket: '', p_window_ms: 60000, p_max: 1 }),
   });
-  if (res.status === 404) throw new Error('function not found — apply 0002_shared_rate_limit.sql');
+  if (res.status === 404) throw new Error('function not found — apply 0003_shared_rate_limit.sql');
   if (res.status === 400 || res.status === 200) return `function exists (invalid-argument probe returned ${res.status}; no write)`;
   throw new Error(`unexpected status ${res.status}: ${res.text.slice(0, 160)}`);
 });
@@ -90,7 +90,7 @@ await check('0003 migration: claim_next_job function exists', async () => {
     method: 'POST',
     body: JSON.stringify({ p_worker_id: '', p_stale_ms: 600000 }),
   });
-  if (res.status === 404) throw new Error('function not found — apply 0003_shared_jobs.sql');
+  if (res.status === 404) throw new Error('function not found — apply 0004_shared_jobs.sql');
   if (res.status === 400 || res.status === 200) return `function exists (invalid-argument probe returned ${res.status}; no write)`;
   throw new Error(`unexpected status ${res.status}: ${res.text.slice(0, 160)}`);
 });

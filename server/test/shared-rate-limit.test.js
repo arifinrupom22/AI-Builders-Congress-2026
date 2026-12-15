@@ -97,7 +97,7 @@ test('missing or failing RPC falls back to the in-memory limiter', async () => {
 });
 
 test('shared rate-limit migration is additive and service-role-only', () => {
-  const sql = readFileSync(new URL('../../supabase/migrations/0002_shared_rate_limit.sql', import.meta.url), 'utf8');
+  const sql = readFileSync(new URL('../../supabase/migrations/0003_shared_rate_limit.sql', import.meta.url), 'utf8');
   assert.match(sql, /create table if not exists public\.rate_limit_windows/);
   assert.match(sql, /enable row level security/);
   assert.match(sql, /revoke all on table public\.rate_limit_windows from public, anon, authenticated/);
