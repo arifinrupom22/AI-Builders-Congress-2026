@@ -7,6 +7,8 @@
  * place that decides what is safe to send.
  */
 import express from 'express';
+import { presentProfile } from '../learning/service.js';
+import { defaultQuizDifficulty } from '../curriculum/catalogue.js';
 import { z } from 'zod';
 import AppError from '../errors.js';
 import { parseBody } from './validate.js';
@@ -52,6 +54,23 @@ export function quizRouter({ store, quizService, config }) {
       ? body.materialIds.map((id) => assertSafeId(id, 'material id'))
       : null;
 
+    // The student's class picks a starting difficulty (Class 1–8 foundation,
+    // Class 9–10 standard, HSC and University challenge). A choice made in the
+    // form always wins, and with no class saved the old adaptive "auto" stays.
+    const storedProfile =
+      typeof store.getLearningProfile === 'function'
+        ? await store.getLearningProfile(req.learnerId).catch(() => null)
+        : null;
+    const levelId = presentProfile(req.learnerId, storedProfile).education.levelId;
+    const levelDifficulty = defaultQuizDifficulty(levelId);
+    const requested = body.difficulty ?? null;
+    const difficulty =
+      requested && requested !== 'auto'
+        ? requested
+        : levelDifficulty
+          ? levelDifficulty
+          : requested ?? 'auto';
+
     const result = await quizService.generate({
       learnerId: req.learnerId,
       materialIds,
@@ -59,7 +78,7 @@ export function quizRouter({ store, quizService, config }) {
       questionCount: Math.min(body.questionCount, config.limits.maxQuizQuestions),
       language: body.language ?? null,
       style: body.style ?? 'mixed',
-      difficulty: body.difficulty ?? 'auto',
+      difficulty,
       timeLimitSeconds: body.timeLimitMinutes ? body.timeLimitMinutes * 60 : null,
     });
 

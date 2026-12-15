@@ -13,6 +13,7 @@ import { chunkPages } from './chunk.js';
 import { cleanDisplayName, decodeUploadFilename } from './filename.js';
 import { tablePassages } from './tables.js';
 import { sha256 } from '../storage/store.js';
+import { uploadLimitMb } from '../uploadCapacity.js';
 
 const KIND_BY_EXT = {
   '.pdf': 'pdf',
@@ -54,7 +55,7 @@ export { decodeUploadFilename };
  * duplicate crop keeps its record (so the page list is complete) but is stored
  * once: `reason: 'duplicate'` points at the figure it repeats.
  */
-async function persistFigures({ store, config, material, learnerId, extractedFigures, logger }) {
+async function persistFigures({ store, config, material, learnerId, extractedFigures, logger, vision = null }) {
   // `config` decides whether storing is allowed at all; the store knows which
   // adapter is actually behind it. A harness (or a test) can run the real store
   // on local disk while config still names object storage, so the record must
@@ -124,6 +125,53 @@ async function persistFigures({ store, config, material, learnerId, extractedFig
 
   if (records.length > 0) await store.saveFigureRecords(records);
 
+  // Describe the crops that were actually stored. This is deliberately bounded:
+  // a document can contain many figures and every description is a model call.
+  // A figure that fails stays listed with its page and its real error.
+  let described = 0;
+  if (vision?.enabled) {
+    const limit = Math.max(1, config.vision?.maxFigures ?? 6);
+    let calls = 0;
+    for (const record of records) {
+      if (calls >= limit) break;
+      if (!record.imageAvailable || record.status === 'skipped') continue;
+      const item = items.find(
+        (candidate) =>
+          candidate.pageNumber === record.pageNumber && candidate.figureNumber === record.figureNumber,
+      );
+      if (!item?.buffer) continue;
+      calls += 1;
+      const result = await vision.describeFigure({
+        buffer: item.buffer,
+        mimeType: record.mimeType,
+        pageNumber: record.pageNumber,
+        figureNumber: record.figureNumber,
+      });
+      if (result.ok) {
+        record.title = result.description.title;
+        record.description = result.description.description;
+        record.labels = result.description.labels;
+        record.relationships = result.description.relationships;
+        record.chart = result.description.chart;
+        record.uncertain = result.description.uncertain;
+        record.provider = result.provider;
+        record.model = result.model;
+        record.promptVersion = result.promptVersion;
+        record.status = 'described';
+        record.reason = null;
+        described += 1;
+      } else {
+        record.visionError = result.error ?? 'vision_failed';
+        logger?.warn?.('figure description unavailable', {
+          materialId: material.id,
+          figureId: record.id,
+          error: record.visionError,
+        });
+      }
+    }
+    if (described > 0) await store.saveFigureRecords(records);
+  }
+
   if (records.length > 0 && mode === 'none') {
     warnings.push({
       code: 'figures_no_storage',
@@ -144,13 +192,13 @@ async function persistFigures({ store, config, material, learnerId, extractedFig
     warnings,
     summary: {
       count: records.length,
-      // Nothing is described in Stage 0. These zeroes are the honest counts.
-      described: 0,
-      pending: stored,
+      described,
+      pending: stored - described,
       failed: records.filter((record) => record.status === 'failed').length,
       skipped: records.filter((record) => record.status === 'skipped').length,
       pages: [...new Set(records.map((record) => record.pageNumber))].sort((a, b) => a - b),
       storage: mode,
+      vision: Boolean(vision?.enabled),
     },
   };
 }
@@ -214,8 +262,8 @@ export function validateUpload({ filename, sizeBytes, ext, mimeType, config, buf
   if (sizeBytes > config.upload.maxBytes) {
     problems.push({
       code: 'payload_too_large',
-      message: `That file is ${(sizeBytes / 1024 / 1024).toFixed(1)} MB. The limit is ${Math.round(
-        config.upload.maxBytes / 1024 / 1024,
+      message: `That file is ${(sizeBytes / 1024 / 1024).toFixed(1)} MB. The limit is ${uploadLimitMb(
+        config.upload.maxBytes,
       )} MB.`,
     });
   }
@@ -226,11 +274,52 @@ export function validateUpload({ filename, sizeBytes, ext, mimeType, config, buf
 }
 
 /**
+ * Stop waiting for a read that will not finish.
+ *
+ * pdfjs and OCR are CPU-bound and cannot always be cancelled from outside, so
+ * a stuck file used to hold the request (and the "Processing" status) open
+ * until the browser gave up with no message. This race always produces a
+ * readable answer inside the server's request timeout.
+ */
+function withProcessingTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(
+          Object.assign(new Error('Reading this file took too long and was stopped.'), {
+            code: 'processing_timeout',
+          }),
+        ),
+      ms,
+    );
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** One percentage for the whole read-and-index job, by stage. */
+function progressPercent({ stage, page, pageCount }) {
+  const total = Math.max(1, Number(pageCount) || 1);
+  const done = Math.max(0, Number(page) || 0);
+  if (stage === 'reading') return Math.max(2, Math.min(70, Math.round((done / total) * 70)));
+  if (stage === 'ocr') return Math.max(72, Math.min(94, 70 + Math.round((done / total) * 24)));
+  if (stage === 'indexing') return 96;
+  return 0;
+}
+
+/**
  * @returns {Promise<{material:object, passages:object[], ok:boolean}>}
  */
-export async function ingestMaterial({ store, retrieval, config, logger, learnerId, buffer, filename, mimeType = '', embedder = null, ocr = null }) {
-  const displayName = safeDisplayName(filename);
-  const ext = path.extname(displayName).toLowerCase();
+export async function ingestMaterial({ store, retrieval, config, logger, learnerId, buffer, filename, mimeType = '', embedder = null, ocr = null, vision = null, existingMaterial = null }) {
+  const displayName = safeDisplayName(existingMaterial?.name ?? filename);
+  const ext = existingMaterial?.ext ?? path.extname(displayName).toLowerCase();
+  if (existingMaterial && !Buffer.isBuffer(buffer)) {
+    throw new AppError('The original file is not available for re-reading.', {
+      status: 404,
+      code: 'file_unavailable',
+      expose: true,
+    });
+  }
   const sizeBytes = buffer.length;
 
   const problems = validateUpload({ filename: displayName, sizeBytes, ext, mimeType, config, buffer });
@@ -245,16 +334,16 @@ export async function ingestMaterial({ store, retrieval, config, logger, learner
     throw error;
   }
 
-  const count = await store.countMaterials(learnerId);
-  if (count >= config.upload.maxDocuments) {
+  const count = existingMaterial ? 0 : await store.countMaterials(learnerId);
+  if (!existingMaterial && count >= config.upload.maxDocuments) {
     throw new AppError(
       `Material limit reached (${config.upload.maxDocuments} documents). Remove one before uploading another.`,
       { status: 409, code: 'material_limit_reached', expose: true },
     );
   }
 
-  const hash = sha256(buffer);
-  const duplicate = await store.findMaterialByHash(learnerId, hash);
+  const hash = existingMaterial?.sha256 ?? sha256(buffer);
+  const duplicate = existingMaterial ? null : await store.findMaterialByHash(learnerId, hash);
   if (duplicate) {
     throw new AppError(`"${duplicate.name}" already has identical contents, so it is already in your library.`, {
       status: 409,
@@ -264,7 +353,7 @@ export async function ingestMaterial({ store, retrieval, config, logger, learner
     });
   }
 
-  const material = await store.createMaterial({
+  const material = existingMaterial ?? await store.createMaterial({
     learnerId,
     name: displayName,
     sizeBytes,
@@ -274,33 +363,194 @@ export async function ingestMaterial({ store, retrieval, config, logger, learner
     hash,
   });
 
-  await store.saveRaw(material.id, ext, buffer);
+  // Two requests for the same file can both pass the check above before either
+  // record exists (a double drop, a retried request). The record made first
+  // wins; the later one removes itself, so the library never holds one file
+  // twice.
+  if (!existingMaterial) {
+    const twin = await store.findMaterialByHash(learnerId, hash);
+    if (twin && twin.id !== material.id) {
+      await store.deleteMaterial(material.id, learnerId).catch(() => {});
+      throw new AppError(`"${twin.name}" already has identical contents, so it is already in your library.`, {
+        status: 409,
+        code: 'duplicate_material',
+        details: { existingMaterialId: twin.id, existingName: twin.name },
+        expose: true,
+      });
+    }
+  }
+
+  if (!existingMaterial) try {
+    await store.saveRaw(material.id, ext, buffer);
+  } catch (err) {
+    // Nothing was indexed and the bytes are not stored, so the record would be
+    // a file the library cannot open. Remove it and answer with the real
+    // reason: a storage bucket with a lower size limit is not a server bug.
+    await store.deleteMaterial(material.id, learnerId).catch(() => {});
+    const tooLarge = err?.code === 'storage_payload_too_large';
+    throw new AppError(
+      tooLarge
+        ? `This server's storage refused a ${(sizeBytes / 1024 / 1024).toFixed(1)} MB file because its size limit is lower than the upload limit. Upload a smaller file.`
+        : 'The file could not be stored on this server. Try again, and tell the administrator if it keeps failing.',
+      {
+        status: tooLarge ? 413 : 503,
+        code: tooLarge ? 'storage_payload_too_large' : 'storage_error',
+        expose: true,
+      },
+    );
+  }
+
+  // Real progress for the upload panel. Writes are throttled to one store
+  // write per 400 ms: a 600-page file would otherwise write 600 times.
+  const processingTimeoutMs = Number.isFinite(config.upload?.processingTimeoutMs)
+    ? config.upload.processingTimeoutMs
+    : 10 * 60 * 1000;
+  let progressSettled = false;
+  let lastProgressAt = 0;
+  let lastStage = null;
+  const reportProgress = async (progress, force = false) => {
+    if (progressSettled && !force) return;
+    const now = Date.now();
+    // A new stage is always shown: the throttle must not hide the moment a
+    // scan moves from reading to OCR, which is the long part of a scan.
+    const stageChanged = progress.stage !== lastStage;
+    if (!force && !stageChanged && now - lastProgressAt < 250) return;
+    lastProgressAt = now;
+    lastStage = progress.stage;
+    try {
+      await store.updateMaterial(material.id, learnerId, {
+        progress: {
+          stage: progress.stage,
+          page: Number(progress.page) || 0,
+          pageCount: Number(progress.pageCount) || 0,
+          percent: progressPercent(progress),
+          updatedAt: new Date().toISOString(),
+        },
+      });
+    } catch {
+      // Progress is advisory; a failed progress write must never fail an upload.
+    }
+  };
+  await reportProgress({ stage: 'reading', page: 0, pageCount: 0 }, true);
 
   try {
-    const extracted = await extractText({ buffer, filename: displayName, mimeType, ocr, figures: config.figures });
-    // A text layer that is too damaged to read is not indexed at all. Indexing
-    // it anyway made garbled text searchable and answerable, which is exactly
-    // the silent failure this check exists to stop. The original file is kept,
-    // so nothing is lost and a future OCR run can pick it up.
-    const poorText = extracted.warnings.some((warning) => warning.code === 'poor_text_quality');
-    const textPassages = poorText
-      ? []
-      : chunkPages(extracted.pages, { materialId: material.id, documentName: displayName });
+    const extracted = await withProcessingTimeout(
+      extractText({
+        buffer,
+        filename: displayName,
+        mimeType: mimeType || material.mimeType,
+        ocr,
+        figures: existingMaterial ? { enabled: false } : config.figures,
+        onProgress: reportProgress,
+      }),
+      processingTimeoutMs,
+    );
+    // The text is read. Splitting, saving and indexing are the last step.
+    await reportProgress({ stage: 'indexing', page: 0, pageCount: 0 }, true);
+    const existingPassages = existingMaterial ? await store.readPassages(material.id) : [];
+    const correctedPages = new Set([
+      ...(existingPassages.filter((passage) => passage.source === 'corrected').map((passage) => Number(passage.pageNumber))),
+      ...(existingMaterial?.correctedPages ?? []).map(Number),
+    ]);
+    const preservedPassages = existingPassages.filter((passage) =>
+      passage.source === 'figure' || passage.source === 'corrected' || (correctedPages.has(Number(passage.pageNumber)) && passage.kind === 'table'),
+    );
+    const badPages = new Set();
+    for (const warning of extracted.warnings) {
+      if (!['poor_text_quality', 'legacy_bangla_text_layer'].includes(warning.code)) continue;
+      if (Array.isArray(warning.pages) && warning.pages.length > 0) {
+        warning.pages.forEach((pageNumber) => badPages.add(Number(pageNumber)));
+      } else {
+        extracted.pages.forEach((page) => badPages.add(Number(page.pageNumber)));
+      }
+    }
+    const textPages = extracted.pages
+      .filter((page) => !correctedPages.has(Number(page.pageNumber)))
+      .map((page) => badPages.has(Number(page.pageNumber)) ? { ...page, source: 'quarantined' } : page);
+    const textPassages = chunkPages(textPages, { materialId: material.id, documentName: displayName });
     // A detected table is its own citable passage, built from the same page and
     // the same cell text that was removed from the plain page text.
-    const tableRows = poorText
-      ? []
-      : tablePassages(extracted.tables, { materialId: material.id, documentName: displayName });
-    const passages = [...textPassages, ...tableRows];
+    const tableRows = tablePassages(
+      extracted.tables.filter((table) => !correctedPages.has(Number(table.pageNumber))),
+      { materialId: material.id, documentName: displayName },
+    ).map((passage) => badPages.has(Number(passage.pageNumber)) ? { ...passage, source: 'quarantined' } : passage);
+    const passages = [...textPassages, ...tableRows, ...preservedPassages];
+    const pagesAlreadyShown = new Set(passages.map((passage) => Number(passage.pageNumber)));
+    const reviewOnlyPages = new Set([
+      ...badPages,
+      ...(extracted.ocr?.failed ?? []).map(Number),
+      // A scan excluded by OCR_MAX_PAGES still needs an editor entry, even
+      // though the OCR engine never returned it in its failed-page list.
+      ...(extracted.images?.pages ?? []).map(Number),
+    ]);
+    for (const pageNumber of reviewOnlyPages) {
+      if (pagesAlreadyShown.has(pageNumber) || correctedPages.has(pageNumber)) continue;
+      passages.push({
+        id: `${material.id}-p${pageNumber}-review`,
+        materialId: material.id,
+        documentName: displayName,
+        pageNumber,
+        index: 0,
+        heading: null,
+        text: '',
+        charCount: 0,
+        source: 'quarantined',
+        quarantined: true,
+      });
+      pagesAlreadyShown.add(pageNumber);
+    }
+
+    // Figures are stored even when the text layer is too damaged to index: the
+    // picture is still part of the document the learner uploaded. Stored crops
+    // are described before the passages are saved, so a description can become
+    // one searchable, citable passage of its own.
+    const figureResult = existingMaterial
+      ? { records: [], warnings: [], summary: material.figures ?? { count: 0, pages: [], pending: 0, storage: 'none' } }
+      : await persistFigures({
+          store,
+          config,
+          material,
+          learnerId,
+          extractedFigures: extracted.figures,
+          logger,
+          vision,
+        });
+
+    for (const record of figureResult.records) {
+      if (record.status !== 'described' || !record.description) continue;
+      const text = [
+        record.title ? `Figure: ${record.title}` : `Figure ${record.figureNumber}`,
+        record.description,
+        record.labels.length ? `Visible labels: ${record.labels.join(', ')}.` : '',
+        record.relationships.length ? record.relationships.join(' ') : '',
+        record.uncertain.length ? `Unclear: ${record.uncertain.join('; ')}.` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+      passages.push({
+        id: `${material.id}-p${record.pageNumber}-fig${record.figureNumber}`,
+        materialId: material.id,
+        documentName: displayName,
+        pageNumber: record.pageNumber,
+        index: record.figureNumber,
+        heading: record.title ?? `Figure ${record.figureNumber}`,
+        text,
+        charCount: text.length,
+        source: 'figure',
+        figureId: record.id,
+      });
+    }
+
+    const indexedPassages = passages.filter((passage) => passage.source !== 'quarantined');
 
     // Optional vectors, stored with each passage. A provider failure is logged
     // and skipped: the passage text is already saved, and BM25 still finds it.
-    if (!poorText && passages.length > 0 && embedder?.enabled) {
+    if (indexedPassages.length > 0 && embedder?.enabled) {
       const vectors = await embedder
-        .embedDocuments(passages.map((p) => `${p.heading ?? ''} ${p.text}`.trim()))
+        .embedDocuments(indexedPassages.map((p) => `${p.heading ?? ''} ${p.text}`.trim()))
         .catch(() => null);
       if (vectors) {
-        passages.forEach((passage, index) => {
+        indexedPassages.forEach((passage, index) => {
           if (Array.isArray(vectors[index]) && vectors[index].length > 0) passage.embedding = vectors[index];
         });
       } else {
@@ -310,28 +560,20 @@ export async function ingestMaterial({ store, retrieval, config, logger, learner
       }
     }
 
-    if (!poorText) await store.savePassages(material.id, passages);
+    await store.savePassages(material.id, passages);
 
-    // Figures are stored even when the text layer is too damaged to index: the
-    // picture is still part of the document the learner uploaded.
-    const figureResult = await persistFigures({
-      store,
-      config,
-      material,
-      learnerId,
-      extractedFigures: extracted.figures,
-      logger,
-    });
-
-    const status = passages.length === 0 ? 'empty' : 'ready';
+    const status = indexedPassages.length === 0 ? 'empty' : 'ready';
+    const persistentFigureWarnings = existingMaterial
+      ? (material.warnings ?? []).filter((warning) => /^figure_/.test(String(warning?.code ?? '')))
+      : [];
+    const poorWarning = extracted.warnings.find((warning) => warning.code === 'legacy_bangla_text_layer')
+      ?? extracted.warnings.find((warning) => warning.code === 'poor_text_quality');
     const updated = await store.updateMaterial(material.id, learnerId, {
       status,
-      warnings: [...extracted.warnings, ...figureResult.warnings],
+      warnings: [...extracted.warnings, ...persistentFigureWarnings, ...figureResult.warnings],
       pageCount: extracted.pageCount,
-      passageCount: passages.length,
-      charCount:
-        extracted.charCount +
-        tableRows.reduce((sum, passage) => sum + passage.charCount, 0),
+      passageCount: indexedPassages.length,
+      charCount: indexedPassages.reduce((sum, passage) => sum + passage.charCount, 0),
       language: extracted.language,
       // Document-intelligence facts the library and the citation viewer show.
       // These are counts and page numbers only; no invented description of an
@@ -342,12 +584,13 @@ export async function ingestMaterial({ store, retrieval, config, logger, learner
         count: extracted.tables.length,
         pages: [...new Set(extracted.tables.map((table) => table.pageNumber))].sort((a, b) => a - b),
       },
-      figures: figureResult.summary,
+      figures: existingMaterial ? material.figures : figureResult.summary,
+      progress: null,
       error:
         status === 'ready'
           ? null
-          : poorText
-            ? 'The text layer of this file is too damaged to index reliably. Re-export the PDF, or run OCR on it, then upload it again. The file is kept in your library.'
+          : poorWarning
+            ? 'Some pages could not be read reliably. They were kept for review and excluded from AI answers. Re-read the PDF with OCR or correct the affected page text.'
             : extracted.ocr?.applied
               ? 'OCR ran, but it found no readable text in this document.'
               : extracted.warnings[0]?.message ?? 'No readable text found.',
@@ -361,7 +604,8 @@ export async function ingestMaterial({ store, retrieval, config, logger, learner
       status,
       language: extracted.language,
       pageCount: extracted.pageCount,
-      passages: passages.length,
+      passages: indexedPassages.length,
+      quarantinedPassages: passages.length - indexedPassages.length,
       tables: extracted.tables.length,
       images: extracted.images.count,
       figures: figureResult.summary.count,
@@ -376,7 +620,7 @@ export async function ingestMaterial({ store, retrieval, config, logger, learner
     // scanned PDF with no text layer.
     return {
       material: updated,
-      passages,
+      passages: indexedPassages,
       ok: status === 'ready',
       error:
         status === 'empty'
@@ -400,12 +644,16 @@ export async function ingestMaterial({ store, retrieval, config, logger, learner
       ole2_empty: 'This .doc file has no readable streams inside it.',
       rtf_invalid: 'This .rtf file is not a readable RTF document.',
       empty_file: 'That file is empty.',
+      processing_timeout:
+        'Reading this file took too long and was stopped. Try a smaller file, or read it again on a faster machine.',
     };
+    progressSettled = true;
     const message = messages[err.code] ?? (err.code === 'unsupported_type' ? err.message : 'The text could not be extracted from this file.');
 
     const failed = await store.updateMaterial(material.id, learnerId, {
       status: 'failed',
       error: message,
+      progress: null,
       warnings: [{ code: err.code ?? 'extraction_failed', message }],
     });
     logger.warn('material ingestion failed', { materialId: material.id, learnerId, code: err.code, reason: message });
@@ -413,6 +661,43 @@ export async function ingestMaterial({ store, retrieval, config, logger, learner
     // and why, and can remove it with one click.
     return { material: failed, passages: [], ok: false, error: { code: err.code ?? 'extraction_failed', message } };
   }
+}
+
+/** Re-read a stored original with the current extractor and OCR settings. */
+export async function reprocessStoredMaterial({ store, retrieval, config, logger, learnerId, materialId, embedder = null, ocr = null, vision = null }) {
+  const material = await store.getMaterial(materialId, learnerId);
+  if (!material) throw AppError.notFound('That material is not in your library.');
+  if (!material.ext) {
+    throw new AppError('The original file is not available for re-reading.', {
+      status: 404,
+      code: 'file_unavailable',
+      expose: true,
+    });
+  }
+  let buffer;
+  try {
+    buffer = await store.readRaw(material.id, material.ext);
+  } catch {
+    throw new AppError('The original file is not available for re-reading.', {
+      status: 404,
+      code: 'file_unavailable',
+      expose: true,
+    });
+  }
+  return ingestMaterial({
+    store,
+    retrieval,
+    config,
+    logger,
+    learnerId,
+    buffer,
+    filename: material.name,
+    mimeType: material.mimeType,
+    embedder,
+    ocr,
+    vision,
+    existingMaterial: material,
+  });
 }
 
 export default ingestMaterial;

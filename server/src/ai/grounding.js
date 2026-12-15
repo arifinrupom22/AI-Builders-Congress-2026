@@ -62,6 +62,8 @@ export function preparePassages(results, { contextChars = 6000 } = {}) {
       materialId: result.materialId,
       documentName: result.documentName,
       pageNumber: result.pageNumber,
+      source: result.source ?? 'text',
+      ...(Number.isFinite(result.ocrConfidence) ? { ocrConfidence: result.ocrConfidence } : {}),
       heading: result.heading,
       text,
       score: result.score,
@@ -83,6 +85,21 @@ export function preparePassages(results, { contextChars = 6000 } = {}) {
 }
 
 const CITATION_RE = /\[S(\d+)\]/g;
+
+/**
+ * Attach a citation that was written after the full stop to its sentence.
+ *
+ * "… stored in glucose. [S1]" is one cited sentence. Splitting on the full stop
+ * left the sentence uncited and the bare marker looking like a claim, so claim
+ * verification judged neither of them. Moving the marker before the stop is a
+ * change to the analysed copy only; the displayed text keeps its wording.
+ */
+export function attachTrailingCitations(answerText) {
+  return String(answerText ?? '').replace(
+    /([.!?\u0964])(\s*)((?:\[S\d+\]\s*)+)(?=\s|$)/g,
+    (match, stop, space, markers) => ` ${markers.trim()}${stop}`,
+  );
+}
 
 /**
  * One citation style, whatever the model typed.
@@ -137,6 +154,8 @@ export function validateCitations(answerText, passages) {
       materialId: p.materialId,
       documentName: p.documentName,
       pageNumber: p.pageNumber,
+      source: p.source ?? 'text',
+      ...(Number.isFinite(p.ocrConfidence) ? { ocrConfidence: p.ocrConfidence } : {}),
       heading: p.heading,
       snippet: p.text.length > 320 ? `${p.text.slice(0, 320).trimEnd()}...` : p.text,
       relevance: p.score,
@@ -247,7 +266,7 @@ export function supportCoverage(sentence, passageText) {
  */
 export function findUnsupportedClaims(answerText, passages) {
   const byId = new Map((passages ?? []).map((p) => [p.id, p]));
-  const source = normaliseCitationMarkers(answerText);
+  const source = attachTrailingCitations(normaliseCitationMarkers(answerText));
   const problems = [];
 
   for (const rawSentence of source.split(/(?<=[.!?।])\s+|\n+/)) {
@@ -287,7 +306,7 @@ export function findUnsupportedClaims(answerText, passages) {
  */
 export function findUncitedClaims(answerText, passages) {
   const byId = new Map((passages ?? []).map((p) => [p.id, p]));
-  const source = normaliseCitationMarkers(answerText);
+  const source = attachTrailingCitations(normaliseCitationMarkers(answerText));
   const problems = [];
 
   for (const rawLine of source.split(/\n+/)) {
@@ -326,7 +345,7 @@ export function findUncitedClaims(answerText, passages) {
  */
 export function verifyClaimSupport(answerText, passages) {
   const byId = new Map((passages ?? []).map((p) => [p.id, p]));
-  const source = normaliseCitationMarkers(answerText);
+  const source = attachTrailingCitations(normaliseCitationMarkers(answerText));
   const claims = [];
 
   for (const rawLine of source.split(/\n+/)) {

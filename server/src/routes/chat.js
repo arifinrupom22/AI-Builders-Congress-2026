@@ -17,6 +17,7 @@ import AppError from '../errors.js';
 import { parseBody } from './validate.js';
 import { assertSafeId } from '../storage/store.js';
 import { ANSWER_MODES, ANSWER_LENGTHS, DEFAULT_MODE, DEFAULT_LENGTH } from '../ai/prompts.js';
+import { presentProfile, describeEducation } from '../learning/service.js';
 
 const askSchema = z.object({
   question: z.string().trim().min(2, 'Type a question first.').max(2000),
@@ -113,6 +114,13 @@ export function chatRouter({ store, teacher, config }) {
   async function answerTurn(req, turn, { onDelta = null, signal = null } = {}) {
     const { body, materialIds, resolvedScope, session, previousQuestion, history } = turn;
     const startedAt = Date.now();
+    // The learner's saved education level adapts depth and examples. It is
+    // optional: an empty profile adds no line to the prompt.
+    const storedProfile =
+      typeof store.getLearningProfile === 'function'
+        ? await store.getLearningProfile(req.learnerId).catch(() => null)
+        : null;
+    const studentContext = describeEducation(presentProfile(req.learnerId, storedProfile));
     const result = await teacher.answer({
       learnerId: req.learnerId,
       question: body.question,
@@ -128,6 +136,7 @@ export function chatRouter({ store, teacher, config }) {
             : 'material',
       previousQuestion,
       history,
+      studentContext,
       onDelta,
       signal,
     });
@@ -279,6 +288,19 @@ export function chatRouter({ store, teacher, config }) {
         messages: session.messages,
       },
     });
+  });
+
+  router.patch('/sessions/:id', async (req, res) => {
+    const id = assertSafeId(String(req.params.id), 'session id');
+    const title = String(req.body?.title ?? '').replace(/\s+/g, ' ').trim();
+    if (title.length < 1 || title.length > 120) {
+      throw AppError.badRequest('A chat title must be between 1 and 120 characters.', {
+        code: 'invalid_title',
+      });
+    }
+    const updated = await store.updateSessionTitle(id, req.learnerId, title);
+    if (!updated) throw AppError.notFound('That study session was not found.');
+    res.json({ session: { id: updated.id, title: updated.title, updatedAt: updated.updatedAt } });
   });
 
   router.delete('/sessions/:id', async (req, res) => {

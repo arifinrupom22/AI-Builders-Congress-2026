@@ -11,7 +11,7 @@
   <a href="https://ai-builders-congress-2026.onrender.com/api/health"><img alt="API" src="https://img.shields.io/badge/API-health-46a2f1?style=flat-square" /></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A520.11-339933?style=flat-square&logo=node.js&logoColor=white" />
   <img alt="React" src="https://img.shields.io/badge/react-19-61dafb?style=flat-square&logo=react&logoColor=black" />
-  <img alt="Tests" src="https://img.shields.io/badge/tests-471_passing-2ea44f?style=flat-square" />
+  <img alt="Tests" src="https://img.shields.io/badge/tests-724_passing-2ea44f?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" />
 </p>
 
@@ -33,6 +33,27 @@
 > cross-origin proxy in the path. It runs on a free instance: the first request after a quiet
 > period can take up to ~30 seconds while it wakes, and a request that arrives before the
 > instance is awake fails with a retryable timeout.
+
+## Latest verified changes (2026-12-15)
+
+- **Build from chat** — ask the AI Teacher "flashcards banao", "summary dao" or
+  "visual map chai" and it creates that artefact for the selected material and links to the page.
+- **Student education level** — School (Class 1–12, board, curriculum, group, institution),
+  College (group and level), University (name, department, degree, year, semester) and Other.
+  Stored on the learning profile, editable later, and used to adapt answer depth and examples.
+- **Figure understanding** — stored figure crops are described by a configured Gemini vision
+  model. Only visible labels and relationships are kept; the description is searchable and cites
+  its page. Without a Gemini key the gallery says the figure is not described.
+- **Practice timer** — 1, 2, 3 or 4 minutes (plus untimed). Time-up submits once; a failed submit
+  can be retried.
+- **Conversations** — rename and search, and opening a thread restores its own material selection
+  and teaching mode.
+- **Verification** — 658 server tests, 66 web tests, a production build, and a live vision call
+  (see `docs/PRODUCTION-AUDIT-2026-12.md`).
+
+> **Large files:** the upload ceiling is 50 MB, enforced by the server. 1 GB is not supported yet:
+> the 512 MB Render instance holds the upload in memory. Details are in
+> `docs/PRODUCTION-AUDIT-2026-12.md`.
 
 ## The short version
 
@@ -62,6 +83,8 @@ instead of inventing a citation.
 - [Accounts and security](#accounts-and-security)
 - [Data and backups](#data-and-backups)
 - [API](#api)
+- [Personalised learning (Phase 4)](#personalised-learning-phase-4)
+- [Accessibility, voice and offline learning (Phase 5)](#accessibility-voice-and-offline-learning-phase-5)
 - [Testing](#testing)
 - [Deployment](#deployment)
 - [Privacy](#privacy)
@@ -75,7 +98,7 @@ instead of inventing a citation.
 
 | Area | What it does |
 | --- | --- |
-| **AI Teacher** | Cited answers from your material, multi-turn follow-ups, honest general-knowledge answers when your files do not cover it. |
+| **AI Teacher** | Cited answers from your material, multi-turn follow-ups, honest general-knowledge answers when your files do not cover it, and build-from-chat (flashcards, summary or visual map on request). |
 | **My Materials** | PDF, DOCX/DOC, RTF, ODT, Markdown, plain text, PNG and JPEG. Scanned pages are read with on-server OCR (English and Bangla), tables are extracted with rows, columns and page numbers, and images are detected by page. Bangla and other Unicode file names are kept exactly as typed. The extraction result (pages, warnings, character count, OCR/table/image status) is shown for every upload. |
 | **Study summary** | Revision notes built from your documents, with the same source citations. |
 | **Visual Study Studio** | Concept maps, flowcharts, tables and timelines generated from the material, each traceable to a passage. |
@@ -202,7 +225,7 @@ shows an error page for a provider outage.
 Requires **Node.js ≥ 20.11.0**.
 
 ```bash
-git clone <your-repo-url> learnsphere-ai
+git clone https://github.com/arifinrupom22/AI-Builders-Congress-2026.git learnsphere-ai
 cd learnsphere-ai
 npm install
 npm run dev
@@ -645,7 +668,7 @@ this in a normal window.
 ## Testing
 
 ```bash
-npm test           # 568 tests (526 server + 42 web)
+npm test           # 724 tests (658 server + 66 web)
 npm run test --workspace server  # server suite only, including real OCR
 npm run test:eval  # grounded-answer evaluation suite (41 labelled questions)
 npm run build      # production bundle

@@ -31,6 +31,7 @@ import {
   stem,
 } from './tokenize.js';
 import { cosineSimilarity } from '../ai/embeddings.js';
+import { legacyBanglaPagesFromPassages } from '../documents/extract.js';
 
 /** A rebuild may backfill vectors for this many passages at most. */
 const MAX_BACKFILL = 400;
@@ -126,7 +127,20 @@ export function createRetrievalService({ store, config, logger, embedder = null 
   }
 
   async function build(learnerId, expectedGeneration) {
-    const groups = await store.allPassagesForLearner(learnerId);
+    const groups = (await store.allPassagesForLearner(learnerId)).map(({ material, passages }) => {
+      // Detect legacy Bengali text in older stored materials too. They predate
+      // the upload-time quarantine, but must still stay out of every answer
+      // until OCR or a learner correction replaces their text.
+      const legacyPages = legacyBanglaPagesFromPassages(passages);
+      return {
+        material,
+        // Damaged text-layer pages stay stored for review, but must never enter
+        // BM25, vector backfill, summaries, quizzes or AI Teacher context.
+        passages: passages.filter(
+          (passage) => passage.source !== 'quarantined' && !legacyPages.has(Number(passage.pageNumber)),
+        ),
+      };
+    });
     await backfillVectors(learnerId, groups);
 
     const byId = new Map();
@@ -331,7 +345,10 @@ export function createRetrievalService({ store, config, logger, embedder = null 
           charCount: passage.charCount ?? passage.text.length,
           // Document-intelligence metadata for the citation viewer: was this
           // read by OCR, and is it a detected table?
-          source: passage.source === 'ocr' ? 'ocr' : 'text',
+          // 'ocr' text was read from an image, 'corrected' text was typed by
+          // the student over the extracted page, 'figure' is a description of
+          // a picture. Anything else is the document's own text layer.
+          source: ['ocr', 'corrected', 'figure'].includes(passage.source) ? passage.source : 'text',
           kind: passage.kind === 'table' ? 'table' : 'text',
           ...(Number.isFinite(passage.ocrConfidence) ? { ocrConfidence: passage.ocrConfidence } : {}),
           // `score` stays the BM25 coverage the gate uses, so existing callers

@@ -9,6 +9,17 @@
  */
 import crypto from 'node:crypto';
 import { effectiveSchedule } from '../flashcards/service.js';
+import {
+  isLevelId,
+  levelById,
+  levelIdFromLegacy,
+  classNumberForLevel,
+  isSubjectForLevel,
+  isSyllabusForLevel,
+  levelLabel,
+  subjectLabel,
+  syllabusLabel,
+} from '../curriculum/catalogue.js';
 
 export const PROFILE_LIMITS = {
   subjects: 12,
@@ -21,6 +32,30 @@ export const PROFILE_LIMITS = {
 
 export const LANGUAGE_VALUES = new Set(['auto', 'en', 'bn']);
 
+export const EDUCATION_LEVELS = new Set(['school', 'college', 'university', 'other']);
+export const SCHOOL_CLASSES = new Set(Array.from({ length: 12 }, (_, i) => String(i + 1)));
+
+export const EMPTY_EDUCATION = {
+  level: null,
+  // Stable curriculum ids: class-1 … class-12, hsc, university.
+  levelId: null,
+  subjectId: null,
+  syllabusId: null,
+  subjectCustom: '',
+  chapter: '',
+  classLevel: null,
+  board: '',
+  curriculum: '',
+  group: '',
+  institution: '',
+  universityName: '',
+  department: '',
+  degree: '',
+  academicYear: '',
+  semester: '',
+  custom: '',
+};
+
 export const EMPTY_PROFILE = {
   subjects: [],
   goals: '',
@@ -28,6 +63,7 @@ export const EMPTY_PROFILE = {
   minutesPerDay: 40,
   daysPerWeek: 5,
   language: 'auto',
+  education: EMPTY_EDUCATION,
   focusTopics: [],
 };
 
@@ -35,11 +71,166 @@ function cleanText(value, max) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+/**
+ * Keep only the fields that belong to the chosen level, so switching from
+ * University to School cannot leave a stale department in the profile.
+ * Unknown levels are rejected (null), never stored.
+ *
+ * The class comes from the curriculum level id when it is present. Education
+ * saved before Phase 4 has a stage and a class number only, so that older shape
+ * is turned into the same level id rather than kept as a second source of
+ * truth.
+ */
+export function normaliseEducation(raw) {
+  if (!raw || typeof raw !== 'object') return { ...EMPTY_EDUCATION };
+  const levelId = isLevelId(raw.levelId) ? String(raw.levelId) : levelIdFromLegacy(raw);
+  const level = levelId
+    ? levelById(levelId)?.kind ?? null
+    : EDUCATION_LEVELS.has(raw.level)
+      ? raw.level
+      : null;
+  const text = (key, max = 120) => cleanText(raw[key], max);
+  const base = { ...EMPTY_EDUCATION, level, levelId: levelId ?? null };
+  // Subject and syllabus must belong to the chosen level, so a stale choice
+  // from another level is dropped instead of silently kept.
+  const subjectId =
+    levelId && isSubjectForLevel(levelId, raw.subjectId) ? String(raw.subjectId) : null;
+  const syllabusId =
+    levelId && isSyllabusForLevel(levelId, raw.syllabusId) ? String(raw.syllabusId) : null;
+  const curriculumFields = {
+    subjectId,
+    syllabusId,
+    subjectCustom: subjectId === 'custom' ? text('subjectCustom', 80) : '',
+    chapter: text('chapter', 120),
+  };
+  if (level === 'school') {
+    return {
+      ...base,
+      ...curriculumFields,
+      classLevel: classNumberForLevel(levelId) ?? (SCHOOL_CLASSES.has(String(raw.classLevel ?? '')) ? String(raw.classLevel) : null),
+      board: text('board', 80),
+      curriculum: text('curriculum', 80),
+      group: text('group', 60),
+      institution: text('institution'),
+    };
+  }
+  if (level === 'college') {
+    return {
+      ...base,
+      ...curriculumFields,
+      classLevel: text('classLevel', 20),
+      board: text('board', 80),
+      curriculum: text('curriculum', 80),
+      group: text('group', 60),
+      institution: text('institution'),
+    };
+  }
+  if (level === 'university') {
+    return {
+      ...base,
+      ...curriculumFields,
+      universityName: text('universityName'),
+      department: text('department'),
+      degree: text('degree', 80),
+      academicYear: text('academicYear', 40),
+      semester: text('semester', 40),
+    };
+  }
+  if (level === 'other') return { ...base, ...curriculumFields, custom: text('custom', 240) };
+  return { ...EMPTY_EDUCATION };
+}
+
+/**
+ * Merge a partial education update with what is already saved.
+ *
+ * A field the request does not mention keeps its saved value. A field the
+ * request sends — including an empty string — replaces it, so the Settings
+ * form can still clear a value. Subject and syllabus are checked against the
+ * new class by normaliseEducation, so a stale subject from another class is
+ * dropped instead of kept. Clearing the class itself clears the record: an
+ * education without a level has no valid subject, board or group.
+ */
+function mergeEducation(existing, patch) {
+  const saved = existing && typeof existing === 'object' ? existing : {};
+  const supplied = Object.fromEntries(
+    Object.entries(patch ?? {}).filter(([, value]) => value !== undefined),
+  );
+  if (supplied.levelId !== undefined && !supplied.levelId && supplied.level === undefined) {
+    return { ...EMPTY_EDUCATION };
+  }
+  const merged = { ...saved, ...supplied };
+  // classLevel is derived from levelId for school classes. Keeping the old one
+  // would label an HSC profile with the class number of its previous level.
+  if (supplied.levelId !== undefined && supplied.levelId !== saved.levelId) {
+    delete merged.classLevel;
+  }
+  return normaliseEducation(merged);
+}
+
+/**
+ * The chosen class, subject and syllabus as short labels.
+ *
+ * Used by the pages that show the selection and by the summary route, so the
+ * class is named in one way everywhere. Empty strings mean "not selected".
+ */
+export function educationSummary(profile) {
+  const education = profile?.education ?? {};
+  const levelId = education.levelId ?? null;
+  return {
+    levelId,
+    levelLabel: levelLabel(levelId),
+    subjectLabel: levelId ? subjectLabel(levelId, education.subjectId, education.subjectCustom) : '',
+    syllabusLabel: levelId ? syllabusLabel(levelId, education.syllabusId) : '',
+    chapter: education.chapter ?? '',
+  };
+}
+
+/** One deterministic sentence for the teacher prompt; empty when nothing is set. */
+export function describeEducation(profile) {
+  const education = profile?.education;
+  if (!education?.level) return '';
+  const parts = [];
+  const chosen = educationSummary(profile);
+  if (chosen.levelLabel) parts.push(chosen.levelLabel);
+  if (chosen.subjectLabel) parts.push(`Subject: ${chosen.subjectLabel}`);
+  if (chosen.syllabusLabel) parts.push(`Syllabus: ${chosen.syllabusLabel}`);
+  if (chosen.chapter) parts.push(`Chapter or topic: ${chosen.chapter}`);
+  if (education.level === 'school') {
+    if (!chosen.levelLabel) parts.push(education.classLevel ? `Class ${education.classLevel}` : 'School');
+    if (education.group) parts.push(education.group);
+    if (education.curriculum) parts.push(`Curriculum: ${education.curriculum}`);
+    if (education.board) parts.push(`Board: ${education.board}`);
+    if (education.institution) parts.push(`Institution: ${education.institution}`);
+  } else if (education.level === 'college') {
+    if (!chosen.levelLabel) parts.push('College');
+    if (education.classLevel) parts.push(education.classLevel);
+    if (education.group) parts.push(education.group);
+    if (education.curriculum) parts.push(`Curriculum: ${education.curriculum}`);
+    if (education.institution) parts.push(`Institution: ${education.institution}`);
+  } else if (education.level === 'university') {
+    if (!chosen.levelLabel) parts.push(education.degree || 'University');
+    if (education.universityName) parts.push(education.universityName);
+    if (education.department) parts.push(`Department of ${education.department}`);
+    if (education.academicYear) parts.push(`Year ${education.academicYear}`);
+    if (education.semester) parts.push(`Semester ${education.semester}`);
+  } else if (education.custom) {
+    parts.push(education.custom);
+  }
+  return parts.length > 0 ? `The student studies at this level: ${parts.join(', ')}.` : '';
+}
+
 /** A stored profile, or the defaults, with the focus list always present. */
 export function presentProfile(learnerId, stored) {
   if (!stored) {
-    return { learnerId, ...EMPTY_PROFILE, hasProfile: false, updatedAt: null };
+    return {
+      learnerId,
+      ...EMPTY_PROFILE,
+      educationSummary: educationSummary(EMPTY_PROFILE),
+      hasProfile: false,
+      updatedAt: null,
+    };
   }
+  const education = normaliseEducation(stored.education);
   return {
     learnerId,
     subjects: Array.isArray(stored.subjects) ? stored.subjects : [],
@@ -48,6 +239,9 @@ export function presentProfile(learnerId, stored) {
     minutesPerDay: stored.minutesPerDay ?? EMPTY_PROFILE.minutesPerDay,
     daysPerWeek: stored.daysPerWeek ?? EMPTY_PROFILE.daysPerWeek,
     language: LANGUAGE_VALUES.has(stored.language) ? stored.language : 'auto',
+    education,
+    // Readable labels for the pages that show the choice, computed once here.
+    educationSummary: educationSummary({ education }),
     focusTopics: Array.isArray(stored.focusTopics) ? stored.focusTopics : [],
     hasProfile: true,
     updatedAt: stored.updatedAt ?? null,
@@ -85,17 +279,37 @@ export function createLearningService({ store, dnaService, flashcardService }) {
   async function saveProfile({ learnerId, input }) {
     const existing = (await store.getLearningProfile(learnerId)) ?? null;
     const now = new Date().toISOString();
-    const subjects = [...new Set((input.subjects ?? []).map((subject) => cleanText(subject, 40)).filter(Boolean))]
+    // A key that is absent keeps the saved value. An explicit value (including
+    // an empty list or string) replaces it, so the form can still clear a field.
+    const resolvedSubjects = input.subjects === undefined ? existing?.subjects ?? [] : input.subjects;
+    const subjects = [...new Set(resolvedSubjects.map((subject) => cleanText(subject, 40)).filter(Boolean))]
       .slice(0, PROFILE_LIMITS.subjects);
+    const resolvedLanguage =
+      input.language === undefined
+        ? LANGUAGE_VALUES.has(existing?.language)
+          ? existing.language
+          : 'auto'
+        : LANGUAGE_VALUES.has(input.language)
+          ? input.language
+          : 'auto';
     const saved = {
       id: existing?.id ?? crypto.randomUUID(),
       learnerId,
       subjects,
-      goals: cleanText(input.goals ?? '', PROFILE_LIMITS.goalsChars),
-      examDate: input.examDate ?? null,
-      minutesPerDay: input.minutesPerDay ?? EMPTY_PROFILE.minutesPerDay,
-      daysPerWeek: input.daysPerWeek ?? EMPTY_PROFILE.daysPerWeek,
-      language: LANGUAGE_VALUES.has(input.language) ? input.language : 'auto',
+      goals: cleanText(
+        input.goals === undefined ? existing?.goals ?? '' : input.goals,
+        PROFILE_LIMITS.goalsChars,
+      ),
+      examDate: input.examDate === undefined ? existing?.examDate ?? null : input.examDate,
+      minutesPerDay: input.minutesPerDay ?? existing?.minutesPerDay ?? EMPTY_PROFILE.minutesPerDay,
+      daysPerWeek: input.daysPerWeek ?? existing?.daysPerWeek ?? EMPTY_PROFILE.daysPerWeek,
+      language: resolvedLanguage,
+      // Only replace education when the request actually carries it, so a form
+      // that edits unrelated preferences cannot erase a saved level.
+      education:
+        input.education === undefined
+          ? normaliseEducation(existing?.education)
+          : mergeEducation(existing?.education, input.education),
       focusTopics: existing?.focusTopics ?? [],
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,

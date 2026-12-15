@@ -4,7 +4,8 @@
  * Startup is explicit and reports the truth about the AI configuration rather
  * than implying a model is connected when it is not.
  */
-import config from './config.js';
+import config, { noteStorageLimit } from './config.js';
+import { createSupabaseClient } from './storage/supabase.js';
 import { createLogger } from './logger.js';
 import { createDataStore } from './storage/index.js';
 import { createRetrievalService } from './retrieval/service.js';
@@ -13,6 +14,7 @@ import { createTeacher } from './ai/teacher.js';
 import { createLiveWeb } from './ai/live.js';
 import { createEmbedder } from './ai/embeddings.js';
 import { createOcr } from './documents/ocr.js';
+import { createVision } from './documents/vision.js';
 import { createQuizService } from './quiz/generator.js';
 import { createFlashcardService } from './flashcards/service.js';
 import { createSummaryService } from './summary/service.js';
@@ -29,9 +31,42 @@ import { createApp } from './app.js';
 
 const logger = createLogger({ level: process.env.LOG_LEVEL ?? (config.env === 'production' ? 'info' : 'debug') });
 
+// Supabase Storage has its own per-object limit, and it can be lower than the
+// app's 50 MB. Reading it once at startup makes the advertised limit the size
+// the storage will really accept, instead of a promise that fails at upload.
+if (config.supabase.configured) {
+  try {
+    const limit = await createSupabaseClient({
+      url: config.supabase.url,
+      serviceRoleKey: config.supabase.serviceRoleKey,
+      storageBucket: config.supabase.storageBucket,
+    }).bucketFileSizeLimit();
+    if (limit) {
+      noteStorageLimit(limit);
+      logger.info('storage bucket object limit read', { limitBytes: limit });
+    } else {
+      logger.warn(
+        'the storage bucket object limit could not be read; the upload limit stays at the app ceiling and a refused object is reported as an error',
+      );
+    }
+  } catch (err) {
+    logger.warn('the storage bucket object limit could not be read', { reason: err?.message });
+  }
+}
+
 const store = await createDataStore({ config, logger });
+// An upload that was interrupted by a restart must not stay "Processing" for
+// ever. Records older than the processing timeout are marked failed with a
+// retry message; a file being read right now is younger and is left alone.
+const recoveredUploads = await store
+  .failStaleProcessing({ olderThanMs: config.upload.processingTimeoutMs })
+  .catch(() => 0);
+if (recoveredUploads > 0) {
+  logger.warn('unfinished uploads were marked failed so they can be retried', { count: recoveredUploads });
+}
 const embedder = createEmbedder({ config, logger });
 const ocr = createOcr({ config, logger });
+const vision = createVision({ config, logger });
 const retrieval = createRetrievalService({ store, config, logger, embedder });
 const provider = createProvider(config.ai, logger);
 const liveWeb = createLiveWeb({ config, logger });
@@ -65,6 +100,19 @@ const teachbackService = createTeachbackService({ retrieval, config });
 const illustrationService = createIllustrationService({ config, logger, provider });
 const coachService = createCoachService({ store, dnaService, flashcardService, plannerService });
 
+// Say the served upload limit out loud, with the rule that set it. This is the
+// number multer, the validator, /api/config and the upload panel all use.
+logger.info('effective upload limit', {
+  maxUploadBytes: config.upload.maxBytes,
+  limitedBy: config.upload.storageLimited
+    ? 'storage bucket'
+    : config.upload.memoryLimited
+      ? 'memory'
+      : 'configured maximum',
+  configuredMaxUploadBytes: config.upload.configuredMaxBytes,
+  hardMaxUploadBytes: config.upload.hardMaxBytes,
+});
+
 const app = createApp({
   config,
   logger,
@@ -84,11 +132,16 @@ const app = createApp({
   teachbackService,
   embedder,
   ocr,
+  vision,
   illustrationService,
   startedAt: Date.now(),
 });
 
 const server = app.listen(config.port, () => {
+  // A large upload on a slow connection used to hit Node's 5-minute request
+  // timeout and fail with no useful message. Fifteen minutes covers a 50 MB
+  // file on a slow link and still bounds a stuck request.
+  server.requestTimeout = 15 * 60 * 1000;
   logger.info('LearnSphere AI server listening', {
     url: `http://localhost:${config.port}`,
     env: config.env,

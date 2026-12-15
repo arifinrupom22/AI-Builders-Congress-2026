@@ -26,6 +26,14 @@ import {
   StatTile,
 } from '../components/ui.jsx';
 import { formatPercent, formatRelative, pluralise, truncate } from '../lib/format.js';
+import {
+  PRACTICE_TIMER_MAX_MINUTES,
+  PRACTICE_TIMER_MINUTES,
+  formatClock,
+  remainingSeconds as practiceRemainingSeconds,
+  resolvePracticeDuration,
+  shouldAutoSubmit,
+} from '../lib/practiceTimer.js';
 import { bilingual } from '../lib/i18n.js';
 import { serverText } from '../lib/serverText.js';
 
@@ -52,7 +60,10 @@ function GeneratorForm({
   const [style, setStyle] = useState(initialStyle === 'recall' ? 'recall' : 'mixed');
   const [difficulty, setDifficulty] = useState('auto');
   const [language, setLanguage] = useState('auto');
-  const [timeLimit, setTimeLimit] = useState('0');
+  // The learner must choose a duration. Nothing is selected by default.
+  const [timerChoice, setTimerChoice] = useState('');
+  const [customMinutes, setCustomMinutes] = useState('');
+  const [timerError, setTimerError] = useState('');
   const [scope, setScope] = useState(() =>
     initialMaterials.filter((id) => materials.some((material) => material.id === id)),
   );
@@ -61,6 +72,12 @@ function GeneratorForm({
 
   const submit = async (event) => {
     event.preventDefault();
+    const duration = resolvePracticeDuration(timerChoice, customMinutes);
+    if (!duration.ok) {
+      setTimerError(duration.message);
+      return;
+    }
+    setTimerError('');
     setBusy(true);
     onError(null);
     try {
@@ -71,7 +88,7 @@ function GeneratorForm({
         language: language === 'auto' ? null : language,
         style,
         difficulty,
-        timeLimitMinutes: Number(timeLimit) > 0 ? Number(timeLimit) : null,
+        timeLimitMinutes: duration.minutes,
       });
       onGenerated(result);
     } catch (err) {
@@ -89,7 +106,9 @@ function GeneratorForm({
         'প্রশ্ন শুধু আপনার ইনডেক্স করা অংশ থেকে লেখা হয়।',
       )}
     >
-      <form className="quiz-form" onSubmit={submit}>
+      {/* noValidate: the custom duration is checked in JS so every bad value
+          gets the same readable message instead of a browser bubble. */}
+      <form className="quiz-form" onSubmit={submit} noValidate>
         <div className="quiz-form__row">
           <Field
             label={bilingual('Topic focus', 'বিষয়ের কেন্দ্র')}
@@ -150,8 +169,8 @@ function GeneratorForm({
               hint={
                 difficulty === 'auto'
                   ? bilingual(
-                      'Auto uses your recorded quiz answers for this topic. No evidence starts at foundation; a strong record across several quizzes unlocks challenge.',
-                      'অটো এই বিষয়ে আপনার আগের কুইজের উত্তর ব্যবহার করে। প্রমাণ না থাকলে ফাউন্ডেশন থেকে শুরু; কয়েকটি কুইজে ভালো ফল হলে চ্যালেঞ্জ খোলে।',
+                      'Auto follows the class saved in Settings (Class 1–8 foundation, Class 9–10 standard, Class 11–12, HSC and University challenge). With no class saved it uses your recorded quiz answers for this topic.',
+                      'অটো সেটিংসে সংরক্ষিত শ্রেণি অনুসরণ করে (১–৮ ফাউন্ডেশন, ৯–১০ সাধারণ, ১১–১২, HSC ও বিশ্ববিদ্যালয় চ্যালেঞ্জ)। শ্রেণি সংরক্ষিত না থাকলে এই বিষয়ে আপনার আগের কুইজের উত্তর ব্যবহার করে।',
                     )
                   : difficulty === 'challenge'
                     ? bilingual(
@@ -168,7 +187,7 @@ function GeneratorForm({
             >
               {({ id }) => (
                 <select id={id} className="ls-input" value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
-                  <option value="auto">{bilingual('Auto — adapt to my results', 'অটো — আমার ফল অনুযায়ী')}</option>
+                  <option value="auto">{bilingual('Auto — match my class', 'অটো — আমার শ্রেণি অনুযায়ী')}</option>
                   <option value="foundation">{bilingual('Foundation', 'ফাউন্ডেশন')}</option>
                   <option value="standard">{bilingual('Standard', 'সাধারণ')}</option>
                   <option value="challenge">{bilingual('Challenge — all question types', 'চ্যালেঞ্জ — সব ধরনের প্রশ্ন')}</option>
@@ -191,21 +210,88 @@ function GeneratorForm({
             )}
           </Field>
           <Field
-            label={bilingual('Study timer', 'পড়ার টাইমার')}
+            label={bilingual('Practice timer', 'অনুশীলনের টাইমার')}
             hint={bilingual(
-              'Optional. A timer in this tab, not invigilation: the answers stay hidden until you submit, and a late submission is still scored normally.',
-              'ঐচ্ছিক। শুধু এই ট্যাবে টাইমার, নজরদারি নয়: জমা না দেওয়া পর্যন্ত উত্তর লুকানো থাকে, দেরিতে জমা দিলেও স্বাভাবিকভাবে নম্বর হয়।',
+              'Choose a duration before you start. Nothing is selected for you. Unlimited has no countdown and never submits by itself. When a timed practice runs out, the answers you have chosen are submitted once. This is a study aid in this tab, not invigilation.',
+              'শুরু করার আগে একটি সময় বেছে নিন। আপনার জন্য কিছু আগে থেকে বাছা হয় না। সীমাহীন অপশনে কোনো কাউন্টডাউন নেই এবং নিজে থেকে জমা হয় না। সময় শেষ হলে আপনার দেওয়া উত্তর একবারই জমা হয়। এটি এই ট্যাবের পড়ার সহায়ক, নজরদারি নয়।',
             )}
           >
             {({ id }) => (
-              <select id={id} className="ls-input" value={timeLimit} onChange={(e) => setTimeLimit(e.target.value)}>
-                <option value="0">{bilingual('Untimed practice', 'সময়হীন অনুশীলন')}</option>
-                <option value="5">{bilingual('5 minutes', '৫ মিনিট')}</option>
-                <option value="10">{bilingual('10 minutes', '১০ মিনিট')}</option>
-                <option value="15">{bilingual('15 minutes', '১৫ মিনিট')}</option>
-                <option value="20">{bilingual('20 minutes', '২০ মিনিট')}</option>
-                <option value="30">{bilingual('30 minutes', '৩০ মিনিট')}</option>
-              </select>
+              <div className="quiz-timer-field">
+                <div className="quiz-timer-picks" role="group" aria-label={bilingual('Practice duration', 'অনুশীলনের সময়')}>
+                  {PRACTICE_TIMER_MINUTES.map((minutes) => (
+                    <button
+                      key={minutes}
+                      type="button"
+                      className={`quiz-timer-pick${timerChoice === String(minutes) ? ' is-selected' : ''}`}
+                      aria-pressed={timerChoice === String(minutes)}
+                      onClick={() => {
+                        setTimerChoice(String(minutes));
+                        setTimerError('');
+                      }}
+                    >
+                      {minutes} {bilingual('min', 'মিনিট')}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className={`quiz-timer-pick${timerChoice === 'custom' ? ' is-selected' : ''}`}
+                    aria-pressed={timerChoice === 'custom'}
+                    onClick={() => {
+                      setTimerChoice('custom');
+                      setTimerError('');
+                    }}
+                  >
+                    {bilingual('Custom Duration', 'কাস্টম সময়')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`quiz-timer-pick quiz-timer-pick--off${timerChoice === 'unlimited' ? ' is-selected' : ''}`}
+                    aria-pressed={timerChoice === 'unlimited'}
+                    onClick={() => {
+                      setTimerChoice('unlimited');
+                      setTimerError('');
+                    }}
+                  >
+                    {bilingual('Unlimited', 'সীমাহীন')}
+                  </button>
+                </div>
+                {timerChoice === 'custom' ? (
+                  <div className="quiz-timer-custom">
+                    <label className="quiz-timer-custom__label" htmlFor={`${id}-custom`}>
+                      {bilingual('Minutes', 'মিনিট')}
+                    </label>
+                    <input
+                      id={`${id}-custom`}
+                      className="ls-input"
+                      type="number"
+                      min="1"
+                      max={PRACTICE_TIMER_MAX_MINUTES}
+                      step="1"
+                      inputMode="numeric"
+                      value={customMinutes}
+                      placeholder={bilingual('e.g. 25', 'যেমন: ২৫')}
+                      onChange={(event) => {
+                        setCustomMinutes(event.target.value);
+                        setTimerError('');
+                      }}
+                      aria-invalid={Boolean(timerError)}
+                      aria-describedby={timerError ? `${id}-custom-error` : undefined}
+                    />
+                    <span className="muted-xs">
+                      {bilingual(
+                        `Whole numbers from 1 to ${PRACTICE_TIMER_MAX_MINUTES}.`,
+                        `১ থেকে ${PRACTICE_TIMER_MAX_MINUTES} পর্যন্ত পূর্ণ সংখ্যা।`,
+                      )}
+                    </span>
+                  </div>
+                ) : null}
+                {timerError ? (
+                  <p className="quiz-timer-error" id={`${id}-custom-error`} role="alert">
+                    {timerError}
+                  </p>
+                ) : null}
+              </div>
             )}
           </Field>
         </div>
@@ -215,6 +301,25 @@ function GeneratorForm({
         <div className="quiz-form__actions">
           <Button type="submit" icon="sparkles" loading={busy}>
             {bilingual('Generate quiz', 'কুইজ তৈরি করুন')}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            icon="refresh"
+            disabled={busy}
+            onClick={() => {
+              setTopic(initialTopic);
+              setCount(5);
+              setStyle(initialStyle === 'recall' ? 'recall' : 'mixed');
+              setDifficulty('auto');
+              setLanguage('auto');
+              setTimerChoice('');
+              setCustomMinutes('');
+              setTimerError('');
+              setScope(initialMaterials.filter((id) => materials.some((material) => material.id === id)));
+            }}
+          >
+            {bilingual('Reset choices', 'নির্বাচন রিসেট')}
           </Button>
           <span className="muted-xs">
             {bilingual(
@@ -297,18 +402,32 @@ function GenerationNotices({ meta, mode }) {
   );
 }
 
-const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+const clock = (seconds) => formatClock(seconds);
 
-function QuizRunner({ quiz, onSubmit, submitting }) {
+function QuizRunner({ quiz, onSubmit, submitting, submitted = false }) {
   const [answers, setAnswers] = useState(() => Array(quiz.questions.length).fill(null));
   const isAnswered = (value) => (typeof value === 'string' ? value.trim().length > 0 : value !== null);
   const answeredCount = answers.filter(isAnswered).length;
   const limit = quiz.timeLimitSeconds ?? null;
   const [elapsed, setElapsed] = useState(0);
+  // The countdown starts with the paper and can be paused, resumed or reset.
+  // Reset is refused once the paper was submitted, so one quiz never creates
+  // two recorded attempts by restarting its own clock.
+  const [running, setRunning] = useState(true);
   const [announcement, setAnnouncement] = useState('');
   const sent = useRef(false);
+  // Set once when time expires and never cleared, so a failed automatic
+  // submission is retried only by the learner, not by the clock.
+  const autoSent = useRef(false);
   const answersRef = useRef(answers);
   answersRef.current = answers;
+
+  // A failed submission must not lock the paper forever: once the request has
+  // finished and no result arrived, the student can press Submit again. While a
+  // result exists this does nothing, so a successful submission stays single.
+  useEffect(() => {
+    if (!submitting && !submitted) sent.current = false;
+  }, [submitting, submitted]);
 
   const select = (index, optionIndex) => {
     setAnswers((list) => list.map((value, i) => (i === index ? optionIndex : value)));
@@ -318,30 +437,52 @@ function QuizRunner({ quiz, onSubmit, submitting }) {
   };
 
   // A tab-local timer. It pauses when this tab is closed; that is stated in the
-  // UI rather than pretending it is an invigilated countdown.
+  // UI rather than pretending it is an invigilated countdown. The interval
+  // belongs to this quiz only: a new paper remounts the runner (see the key on
+  // QuizRunner), so an old timer can never tick into a new session.
   useEffect(() => {
-    if (!limit) return undefined;
+    if (!limit || !running) return undefined;
     const id = window.setInterval(() => setElapsed((value) => value + 1), 1000);
     return () => window.clearInterval(id);
-  }, [limit]);
+  }, [limit, running]);
 
-  const remaining = limit ? Math.max(0, limit - elapsed) : null;
+  const remaining = practiceRemainingSeconds(limit, elapsed);
 
   useEffect(() => {
     if (!limit) return;
     if (remaining === 60) setAnnouncement(bilingual('One minute left on your study timer.', 'পড়ার টাইমারে এক মিনিট বাকি।'));
     if (remaining === 10) setAnnouncement(bilingual('Ten seconds left on your study timer.', 'পড়ার টাইমারে দশ সেকেন্ড বাকি।'));
-    if (remaining === 0 && !sent.current) {
+    // shouldAutoSubmit is the single-submit rule: false once a submit is in
+    // flight or the paper was already sent, so time running out twice cannot
+    // send two submissions.
+    if (
+      shouldAutoSubmit({
+        limitSeconds: limit,
+        elapsedSeconds: elapsed,
+        alreadySent: sent.current || autoSent.current,
+        submitting,
+      })
+    ) {
+      autoSent.current = true;
       sent.current = true;
       setAnnouncement(bilingual('Time is up. Your answers were submitted.', 'সময় শেষ। আপনার উত্তর জমা হয়েছে।'));
       onSubmit(answersRef.current, elapsed, { auto: true });
     }
-  }, [remaining, limit, elapsed, onSubmit]);
+  }, [remaining, limit, elapsed, onSubmit, submitting]);
 
   const submitNow = () => {
     if (sent.current) return;
     sent.current = true;
     onSubmit(answers, elapsed, { auto: false });
+  };
+
+  const resetTimer = () => {
+    if (sent.current || autoSent.current || submitted || submitting) return;
+    setElapsed(0);
+    setRunning(true);
+    setAnnouncement(
+      bilingual('The study timer was reset to the full limit.', 'পড়ার টাইমার আবার পুরো সময়ে ফেরানো হয়েছে।'),
+    );
   };
 
   return (
@@ -376,12 +517,44 @@ function QuizRunner({ quiz, onSubmit, submitting }) {
           ) : null}
         </div>
         {limit ? (
-          <p className="muted-xs quiz-timer__note">
-            {bilingual(
-              'The timer runs in this tab only and is a study aid, not invigilation. Answers stay hidden until you submit; submitting after the timer still scores normally and is labelled as over time.',
-              'টাইমার শুধু এই ট্যাবে চলে এবং এটি পড়ার সহায়ক, নজরদারি নয়। জমা না দেওয়া পর্যন্ত উত্তর লুকানো থাকে; সময় শেষের পরে জমা দিলেও স্বাভাবিকভাবে নম্বর হয় এবং অতিরিক্ত সময় হিসেবে চিহ্নিত হয়।',
-            )}
-          </p>
+          <>
+            <div className="row-actions quiz-timer__controls">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={running ? 'pause' : 'play'}
+                onClick={() => {
+                  if (remaining === 0) return;
+                  setRunning((value) => !value);
+                  setAnnouncement(
+                    running
+                      ? bilingual('The study timer is paused.', 'পড়ার টাইমার থামানো হয়েছে।')
+                      : bilingual('The study timer is running again.', 'পড়ার টাইমার আবার চলছে।'),
+                  );
+                }}
+                disabled={remaining === 0 || submitted}
+              >
+                {running
+                  ? bilingual('Pause timer', 'টাইমার থামান')
+                  : bilingual('Resume timer', 'টাইমার চালু করুন')}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="refresh"
+                onClick={resetTimer}
+                disabled={sent.current || autoSent.current || submitted || submitting || elapsed === 0}
+              >
+                {bilingual('Reset timer', 'টাইমার রিসেট')}
+              </Button>
+            </div>
+            <p className="muted-xs quiz-timer__note">
+              {bilingual(
+                'The timer runs in this tab only and is a study aid, not invigilation. You can pause, resume or reset it before you submit. Answers stay hidden until you submit; submitting after the timer still scores normally and is labelled as over time.',
+                'টাইমার শুধু এই ট্যাবে চলে এবং এটি পড়ার সহায়ক, নজরদারি নয়। জমা দেওয়ার আগে থামাতে, আবার চালাতে বা রিসেট করতে পারেন। জমা না দেওয়া পর্যন্ত উত্তর লুকানো থাকে; সময় শেষের পরে জমা দিলেও স্বাভাবিকভাবে নম্বর হয় এবং অতিরিক্ত সময় হিসেবে চিহ্নিত হয়।',
+              )}
+            </p>
+          </>
         ) : null}
         <span className="sr-only" role="status" aria-live="polite">
           {announcement}
@@ -995,8 +1168,10 @@ export default function QuizPage({ route }) {
 
       {quiz && !result ? (
         <QuizRunner
+          key={quiz.id}
           quiz={quiz}
           submitting={submitting}
+          submitted={Boolean(result)}
           onSubmit={async (answers, elapsedSeconds, { auto = false } = {}) => {
             setSubmitting(true);
             try {

@@ -30,6 +30,7 @@ import { dnaRouter } from './routes/dna.js';
 import { coachRouter } from './routes/coach.js';
 import { plannerRouter } from './routes/planner.js';
 import { learningRouter } from './routes/learning.js';
+import { curriculumCatalogue } from './curriculum/catalogue.js';
 import { accountRouter } from './routes/account.js';
 import { teachbackRouter } from './routes/teachback.js';
 import { illustrationsRouter } from './routes/illustrations.js';
@@ -77,6 +78,7 @@ export function createApp({
   teachbackService,
   embedder = null,
   ocr = null,
+  vision = null,
   illustrationService = null,
   startedAt = Date.now(),
 }) {
@@ -132,22 +134,28 @@ export function createApp({
 
   app.use('/api', generalIpLimit, generalLimit);
   app.post('/api/materials', uploadIpLimit, uploadLimit);
+  app.post('/api/materials/:id/reprocess', expensiveIpLimit, expensiveLimit);
   app.use('/api/chat', expensiveIpLimit, expensiveLimit, chatRouter({ store, teacher, config }));
   app.use('/api/quiz/generate', expensiveIpLimit, expensiveLimit);
   app.use('/api/quiz', quizRouter({ store, quizService, config }));
   app.use('/api/flashcards/generate', expensiveIpLimit, expensiveLimit);
   app.use('/api/flashcards', flashcardsRouter({ store, flashcardService, config }));
-  app.use('/api/summary', expensiveIpLimit, expensiveLimit, summaryRouter({ summaryService }));
+  app.use('/api/summary', expensiveIpLimit, expensiveLimit, summaryRouter({ summaryService, store }));
   app.use('/api/visuals/generate', expensiveIpLimit, expensiveLimit);
   app.use('/api/visuals', visualsRouter({ store, visualsService }));
   app.use('/api/learning-path/generate', expensiveIpLimit, expensiveLimit);
   app.use('/api/learning-path', learningPathRouter({ store, learningPathService }));
-  app.use('/api/materials', materialsRouter({ store, retrieval, config, logger, uploadMiddleware, embedder, ocr }));
+  app.use('/api/materials', materialsRouter({ store, retrieval, config, logger, uploadMiddleware, embedder, ocr, vision }));
   app.use('/api/progress', progressRouter({ progressService }));
   app.use('/api/dna', dnaRouter({ dnaService }));
   app.use('/api/coach', coachRouter({ coachService }));
   app.use('/api/plan', plannerRouter({ plannerService }));
   app.use('/api/learning', learningRouter({ learningService }));
+  // The class, subject and syllabus names the profile form offers. Static, so
+  // it needs no service and never touches a learner's data.
+  app.get('/api/curriculum', (req, res) => {
+    res.json(curriculumCatalogue());
+  });
   app.use('/api/account', accountRouter({ store, authService, config }));
   app.use('/api/teachback', expensiveIpLimit, expensiveLimit, teachbackRouter({ teachbackService }));
   if (illustrationService) {

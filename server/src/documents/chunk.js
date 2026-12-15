@@ -139,8 +139,18 @@ export function chunkPages(pages, { materialId, documentName, options = {} }) {
         charCount: clean.length,
         // 'ocr' marks text that was read from an image, so the UI and the
         // citation can say the original page is the authority. 'text' is the
-        // PDF/Office text layer.
-        source: page.source === 'ocr' ? 'ocr' : 'text',
+        // PDF/Office text layer. 'corrected' is text a student typed over the
+        // extracted page, which must stay distinguishable from both.
+        source:
+          page.source === 'quarantined'
+            ? 'quarantined'
+            : page.source === 'corrected'
+              ? 'corrected'
+              : page.source === 'ocr'
+                ? 'ocr'
+                : 'text',
+        ...(page.source === 'corrected' ? { corrected: true } : {}),
+        ...(page.source === 'quarantined' ? { quarantined: true } : {}),
         ...(Number.isFinite(page.ocrConfidence) ? { ocrConfidence: page.ocrConfidence } : {}),
       });
     });

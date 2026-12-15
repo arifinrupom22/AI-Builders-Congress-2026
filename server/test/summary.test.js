@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createHarness, SAMPLE_TEXT } from './helpers/harness.js';
-import { selectSpread, buildLocalSummary, dedupeSummaryPages } from '../src/summary/service.js';
+import { createSummaryService, selectSpread, buildLocalSummary, dedupeSummaryPages } from '../src/summary/service.js';
 import { extractKeyTerms } from '../src/ai/keyterms.js';
 
 function fakePassages(count) {
@@ -244,6 +244,91 @@ test('summary: selected material with nothing indexed says so instead of failing
   const res = await h.api.post('/api/summary', {});
   assert.equal(res.status, 422);
   assert.ok(['no_passages', 'no_materials'].includes(res.body.error.code));
+});
+
+test('summary: each document section is prompted with only its own file name', async (t) => {
+  const h = await createHarness();
+  t.after(() => h.close());
+  await h.api.upload('biology.txt', Buffer.from(SAMPLE_TEXT, 'utf8'), { mimeType: 'text/plain' });
+  await h.api.upload(
+    'chemistry.txt',
+    Buffer.from('A catalyst lowers the activation energy of a reaction without being consumed.', 'utf8'),
+    { mimeType: 'text/plain' },
+  );
+
+  const calls = [];
+  const provider = {
+    id: 'fake',
+    label: 'Fake model',
+    model: 'fake-1',
+    async chat({ messages }) {
+      calls.push(messages);
+      const ids = [...messages[1].content.matchAll(/\[(S\d+)\]/g)].map((match) => match[1]);
+      return { content: `**Overview**\nThe document explains its subject [${ids[0]}].` };
+    },
+  };
+  const service = createSummaryService({
+    store: h.store,
+    retrieval: h.retrieval,
+    provider,
+    config: h.config,
+    logger: h.logger,
+  });
+
+  const result = await service.summarise({ learnerId: 'test-learner', length: 'brief' });
+  assert.equal(result.ok, true);
+  assert.equal(calls.length, 2, 'one model call per document');
+  for (const messages of calls) {
+    const materialLine = messages[1].content.split('\n')[1];
+    const names = ['biology.txt', 'chemistry.txt'].filter((name) => materialLine.includes(name));
+    assert.equal(names.length, 1, `a section names only its own document, got: ${materialLine}`);
+    const mentioned = ['biology.txt', 'chemistry.txt'].filter((name) => messages[1].content.includes(name));
+    assert.deepEqual(mentioned, names, 'no other selected file is mentioned anywhere in the prompt');
+  }
+  assert.deepEqual([...result.documents].sort(), ['biology.txt', 'chemistry.txt']);
+  assert.match(result.title, /Combined summary/);
+});
+
+test('summary: a mixed-language selection keeps each document in its own language', async (t) => {
+  const h = await createHarness();
+  t.after(() => h.close());
+  await h.api.upload('english.txt', Buffer.from(SAMPLE_TEXT, 'utf8'), { mimeType: 'text/plain' });
+  const bangla = [
+    'সালোকসংশ্লেষণ হলো সেই প্রক্রিয়া যাতে সবুজ উদ্ভিদ আলোক শক্তিকে রাসায়নিক শক্তিতে রূপান্তরিত করে।',
+    'এই প্রক্রিয়ায় ক্লোরোফিল নামক রঞ্জক সূর্যের আলো শোষণ করে।',
+    'ক্যালভিন চক্রে কার্বন ডাই-অক্সাইড থেকে গ্লুকোজ তৈরি হয়।',
+    'কোষশ্বাসনের ফলে গ্লুকোজ থেকে শক্তি মুক্ত হয় এবং ATP তৈরি হয়।',
+  ].join('\n\n');
+  await h.api.upload('bangla.txt', Buffer.from(bangla, 'utf8'), { mimeType: 'text/plain' });
+
+  const calls = [];
+  const provider = {
+    id: 'fake',
+    label: 'Fake model',
+    model: 'fake-1',
+    async chat({ messages }) {
+      const ids = [...messages[1].content.matchAll(/\[(S\d+)\]/g)].map((match) => match[1]);
+      calls.push(messages[1].content);
+      return { content: `**Overview**\nA section summary [${ids[0]}].` };
+    },
+  };
+  const service = createSummaryService({
+    store: h.store,
+    retrieval: h.retrieval,
+    provider,
+    config: h.config,
+    logger: h.logger,
+  });
+
+  const result = await service.summarise({ learnerId: 'test-learner', length: 'brief' });
+  const englishCall = calls.find((text) => text.includes('english.txt'));
+  const banglaCall = calls.find((text) => text.includes('bangla.txt'));
+  assert.match(englishCall, /Summary language: English/);
+  assert.match(banglaCall, /Summary language: Bangla/);
+  assert.ok(
+    result.warnings.some((warning) => warning.code === 'mixed_language_summary'),
+    'the UI is told that the sections follow different languages',
+  );
 });
 
 test('summary: option lengths are advertised for the UI', async (t) => {

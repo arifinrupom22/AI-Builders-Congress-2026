@@ -247,6 +247,29 @@ export function AppProvider({ children }) {
     return () => controller.abort();
   }, [identityKey, boot]);
 
+  /**
+   * The served upload limit can change when the server restarts, for example
+   * after the storage bucket's own limit was raised or lowered. An open tab must
+   * not keep showing the old number, so the public config is read again when the
+   * tab becomes visible or the network comes back. A failure is silent: the
+   * number already on screen is still the last one the server confirmed.
+   */
+  useEffect(() => {
+    let last = 0;
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - last < 60_000) return;
+      last = Date.now();
+      loadConfig().catch(() => {});
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
+    };
+  }, [loadConfig]);
+
   const applySession = useCallback(
     async (session) => {
       setAuth({

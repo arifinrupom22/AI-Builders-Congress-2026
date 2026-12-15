@@ -224,24 +224,29 @@ test('a short Bangla answer to an English question is retried, not shipped', () 
   assert.equal(needsEnglishRetry('bn', 'সালোক সংশ্লেষণ একটি প্রক্রিয়া।'), false);
 });
 
-test('the requested length decides how many sections the answer has', () => {
+test('requested answer length changes the explanation depth without forcing sections', () => {
   const brief = buildGeneralMessages({ question: 'What is X?', mode: 'simple', length: 'brief', language: 'en' });
   const briefText = brief[brief.length - 1].content;
-  assert.match(briefText, /Key points/);
-  assert.doesNotMatch(briefText, /How it works/);
+  assert.match(briefText, /80-120 words/);
+  assert.match(briefText, /direct answer/);
+  assert.match(briefText, /No preamble.*mandatory headings/);
 
   const standard = buildGeneralMessages({ question: 'What is X?', mode: 'simple', length: 'standard', language: 'en' });
   const standardText = standard[standard.length - 1].content;
-  assert.match(standardText, /How it works/);
+  assert.match(standardText, /200-300 words/);
+  assert.match(standardText, /define unfamiliar terms/);
+  assert.match(standardText, /concrete example/);
   assert.doesNotMatch(standardText, /Practice question/);
 
   const detailed = buildGeneralMessages({ question: 'What is X?', mode: 'simple', length: 'detailed', language: 'en' });
   const detailedText = detailed[detailed.length - 1].content;
-  assert.match(detailedText, /How it works/);
-  assert.match(detailedText, /Practice question/);
+  assert.match(detailedText, /400-600 words/);
+  assert.match(detailedText, /logical sequence/);
+  assert.match(detailedText, /one useful example or worked case/);
+  assert.match(detailedText, /do not add a practice question unless the student asked for one/);
 });
 
-test('a grounded answer keeps its citation rule and still offers the material boundary', () => {
+test('a grounded answer keeps clear claim-level citations without a forced boundary section', () => {
   const messages = buildAnswerMessages({
     question: 'What is an algorithm?',
     passages: [
@@ -258,8 +263,9 @@ test('a grounded answer keeps its citation rule and still offers the material bo
     language: 'en',
   });
   const text = messages[messages.length - 1].content;
-  assert.match(text, /Cite \[S#\]/);
-  assert.match(text, /Beyond your material/);
+  assert.match(text, /exact \[S#\] marker/);
+  assert.match(text, /Keep markers next to the claim/);
+  assert.doesNotMatch(text, /Beyond your material/);
 });
 
 test('the new section headings are translated in a Bangla answer', () => {

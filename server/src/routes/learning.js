@@ -15,13 +15,38 @@ const examDate = z
   .nullable()
   .optional();
 
+const educationBody = z.object({
+  level: z.enum(['school', 'college', 'university', 'other']).nullable().optional(),
+  // Stable curriculum ids; checked against the catalogue when the profile is
+  // normalised, so an unknown id is dropped instead of stored.
+  levelId: z.string().trim().max(20).nullable().optional(),
+  subjectId: z.string().trim().max(40).nullable().optional(),
+  syllabusId: z.string().trim().max(40).nullable().optional(),
+  subjectCustom: z.string().trim().max(80).optional(),
+  chapter: z.string().trim().max(120).optional(),
+  classLevel: z.string().trim().max(20).nullable().optional(),
+  board: z.string().trim().max(80).optional(),
+  curriculum: z.string().trim().max(80).optional(),
+  group: z.string().trim().max(60).optional(),
+  institution: z.string().trim().max(120).optional(),
+  universityName: z.string().trim().max(120).optional(),
+  department: z.string().trim().max(120).optional(),
+  degree: z.string().trim().max(80).optional(),
+  academicYear: z.string().trim().max(40).optional(),
+  semester: z.string().trim().max(40).optional(),
+  custom: z.string().trim().max(240).optional(),
+});
+
+// No defaults here: a missing key means "keep the saved value". A default would
+// let a request that only changes the class erase the other preferences.
 const profileBody = z.object({
-  subjects: z.array(z.string().trim().min(1).max(40)).max(12).optional().default([]),
-  goals: z.string().trim().max(600).optional().default(''),
+  subjects: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
+  goals: z.string().trim().max(600).optional(),
   examDate,
-  minutesPerDay: z.coerce.number().int().min(10).max(240).optional().default(40),
-  daysPerWeek: z.coerce.number().int().min(1).max(7).optional().default(5),
-  language: z.enum(['auto', 'en', 'bn']).optional().default('auto'),
+  minutesPerDay: z.coerce.number().int().min(10).max(240).optional(),
+  daysPerWeek: z.coerce.number().int().min(1).max(7).optional(),
+  language: z.enum(['auto', 'en', 'bn']).optional(),
+  education: educationBody.optional(),
 });
 
 const focusBody = z.object({

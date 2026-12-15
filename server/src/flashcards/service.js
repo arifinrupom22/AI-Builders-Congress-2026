@@ -205,17 +205,69 @@ export function answerIsSupported(answer, passageTexts) {
 }
 
 
-const CARD_QUESTION_TEMPLATES = {
-  en: [
-    (term, doc) => `What does ${term} mean?`,
-    (term, doc) => `Define ${term}.`,
-    (term, doc) => `In "${doc}", what is ${term}?`,
-  ],
-  bn: [
-    (term, doc) => `"${term}" বলতে কী বোঝায়?`,
-    (term, doc) => `${term} কী?`,
-    (term, doc) => `"${doc}" ফাইলে ${term} কী?`,
-  ],
+/**
+ * How hard a generated card is. The class saved on the profile chooses this
+ * (see `defaultQuizDifficulty`), and an explicit request can override it. The
+ * value is stored on the deck, so a later class change affects only new decks.
+ */
+export const FLASHCARD_DIFFICULTIES = ['foundation', 'standard', 'challenge'];
+
+/** Remove the term and its linker from a definition, so a reverse card asks. */
+function definitionWithoutTerm(definition, term) {
+  const value = String(definition ?? '').trim();
+  if (!value || !term) return '';
+  const escaped = String(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const stripped = value
+    .replace(
+      new RegExp(`^\\s*"?${escaped}"?\\s*(?:is|are|was|were|refers to|means|হলো|বলতে বোঝায়)\\s+`, 'i'),
+      '',
+    )
+    .replace(/[.।]\s*$/, '')
+    .trim();
+  return stripped.length >= 20 ? stripped : '';
+}
+
+/**
+ * Question builders per difficulty. Each returns the full card body, so a
+ * reverse card can answer with the term instead of the definition.
+ */
+const CARD_PROMPTS = {
+  foundation: {
+    en: [(c) => ({ question: `What does ${c.term} mean?`, answer: c.definition })],
+    bn: [(c) => ({ question: `"${c.term}" বলতে কী বোঝায়?`, answer: c.definition })],
+  },
+  standard: {
+    en: [
+      (c) => ({ question: `What does ${c.term} mean?`, answer: c.definition }),
+      (c) => ({ question: `Define ${c.term}.`, answer: c.definition }),
+      (c) => ({ question: `In "${c.documentName}", what is ${c.term}?`, answer: c.definition }),
+    ],
+    bn: [
+      (c) => ({ question: `"${c.term}" বলতে কী বোঝায়?`, answer: c.definition }),
+      (c) => ({ question: `${c.term} কী?`, answer: c.definition }),
+      (c) => ({ question: `"${c.documentName}" ফাইলে ${c.term} কী?`, answer: c.definition }),
+    ],
+  },
+  challenge: {
+    en: [
+      (c) => {
+        const rest = definitionWithoutTerm(c.definition, c.term);
+        return rest
+          ? { question: `Which term means: “${rest}”?`, answer: c.term }
+          : { question: `In "${c.documentName}", what is ${c.term}?`, answer: c.definition };
+      },
+      (c) => ({ question: `In "${c.documentName}", what is ${c.term}?`, answer: c.definition }),
+    ],
+    bn: [
+      (c) => {
+        const rest = definitionWithoutTerm(c.definition, c.term);
+        return rest
+          ? { question: `কোন পরিভাষাটি বোঝায়: “${rest}”?`, answer: c.term }
+          : { question: `"${c.documentName}" ফাইলে ${c.term} কী?`, answer: c.definition };
+      },
+      (c) => ({ question: `"${c.documentName}" ফাইলে ${c.term} কী?`, answer: c.definition }),
+    ],
+  },
 };
 
 function clip(text, max = 500) {
@@ -228,7 +280,8 @@ function clip(text, max = 500) {
  * in the student's own passages. No model, no invention.
  * @returns {{cards:object[], reason:string|null}}
  */
-export function buildLocalCards({ passages, cardCount, language }) {
+export function buildLocalCards({ passages, cardCount, language, difficulty = 'standard' }) {
+  const level = FLASHCARD_DIFFICULTIES.includes(difficulty) ? difficulty : 'standard';
   const definitions = extractDefinitions(passages).filter(
     (d) => !screenPassage(d.definition).suspicious,
   );
@@ -243,17 +296,20 @@ export function buildLocalCards({ passages, cardCount, language }) {
     unique.push(candidate);
   }
 
-  const templates = CARD_QUESTION_TEMPLATES[language] ?? CARD_QUESTION_TEMPLATES.en;
-  const cards = unique.slice(0, cardCount).map((candidate, index) => ({
-    question: templates[index % templates.length](candidate.term, candidate.documentName),
-    answer: clip(candidate.definition),
-    source: {
-      materialId: candidate.materialId ?? null,
-      documentName: candidate.documentName,
-      pageNumber: candidate.pageNumber,
-      passageId: candidate.passageId ?? null,
-    },
-  }));
+  const templates = CARD_PROMPTS[level][language] ?? CARD_PROMPTS[level].en;
+  const cards = unique.slice(0, cardCount).map((candidate, index) => {
+    const built = templates[index % templates.length](candidate);
+    return {
+      question: built.question,
+      answer: clip(built.answer),
+      source: {
+        materialId: candidate.materialId ?? null,
+        documentName: candidate.documentName,
+        pageNumber: candidate.pageNumber,
+        passageId: candidate.passageId ?? null,
+      },
+    };
+  });
 
   if (cards.length === 0) {
     return {
@@ -284,6 +340,7 @@ export function toDeckSummary(deck) {
     title: deck.title,
     topic: deck.topic,
     language: deck.language ?? null,
+    difficulty: deck.difficulty ?? null,
     generationMode: deck.generationMode,
     materialIds: deck.materialIds,
     cardCount: deck.cards.length,
@@ -336,8 +393,11 @@ export function createFlashcardService({ store, retrieval, provider, config, log
     return retrieval.allPassages(learnerId, materialIds);
   }
 
-  async function generate({ learnerId, materialIds = null, topic = '', cardCount, language = null }) {
+  async function generate({ learnerId, materialIds = null, topic = '', cardCount, language = null, difficulty = 'standard' }) {
     const count = Math.max(1, Math.min(cardCount ?? 10, config.limits.maxFlashcards));
+    // A stored deck keeps the difficulty it was generated with. Only a new deck
+    // reads the current class, so saved cards and review history never change.
+    const deckDifficulty = FLASHCARD_DIFFICULTIES.includes(difficulty) ? difficulty : 'standard';
     const passages = await selectPassages({ learnerId, materialIds, topic });
 
     if (passages.length === 0) {
@@ -373,7 +433,13 @@ export function createFlashcardService({ store, retrieval, provider, config, log
         const idToPassage = new Map(contextPassages.map((p) => [p.id, p]));
 
         const response = await provider.chat({
-          messages: buildFlashcardMessages({ passages: contextPassages, cardCount: count, language: lang, topic }),
+          messages: buildFlashcardMessages({
+            passages: contextPassages,
+            cardCount: count,
+            language: lang,
+            topic,
+            difficulty: deckDifficulty,
+          }),
           temperature: 0.4,
           maxTokens: 3000,
         });
@@ -444,7 +510,12 @@ export function createFlashcardService({ store, retrieval, provider, config, log
     // only by a real quoted sentence.
     let localAdded = 0;
     if (cards.length > 0 && cards.length < count) {
-      const extra = buildLocalCards({ passages, cardCount: count + cards.length, language: lang });
+      const extra = buildLocalCards({
+        passages,
+        cardCount: count + cards.length,
+        language: lang,
+        difficulty: deckDifficulty,
+      });
       const seenAnswers = new Set(cards.map((card) => card.answer.toLowerCase()));
       for (const candidate of extra.cards ?? []) {
         if (cards.length >= count) break;
@@ -462,7 +533,7 @@ export function createFlashcardService({ store, retrieval, provider, config, log
     }
 
     if (cards.length === 0) {
-      const local = buildLocalCards({ passages, cardCount: count, language: lang });
+      const local = buildLocalCards({ passages, cardCount: count, language: lang, difficulty: deckDifficulty });
       cards = local.cards;
       generationMode = 'demo';
       if (local.reason) warnings.push({ code: 'partial_deck', message: local.reason });
@@ -495,6 +566,7 @@ export function createFlashcardService({ store, retrieval, provider, config, log
       topic: topic || null,
       materialIds: materialIds ?? [...new Set(passages.map((p) => p.materialId))],
       language: lang,
+      difficulty: deckDifficulty,
       generationMode,
       provider: providerInfo,
       cards: cards.map((c, index) => ({ ...c, id: c.id ?? `c${index + 1}`, stats: c.stats ?? emptyStats() })),

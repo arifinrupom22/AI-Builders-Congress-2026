@@ -48,6 +48,7 @@ import {
 } from './grounding.js';
 import {
   buildAiBusyAnswer,
+  buildNoProviderAnswer,
   buildDemoAnswer,
   buildInsufficientAnswer,
   buildLiveDigest,
@@ -846,6 +847,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     scope = 'material',
     previousQuestion = null,
     history = [],
+    studentContext = '',
     onDelta = null,
     signal = null,
   }) {
@@ -1126,6 +1128,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         today: new Date().toISOString().slice(0, 10),
         live,
         spelling,
+        studentContext,
       });
 
       let response;
@@ -1297,22 +1300,29 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     // A provider that is configured but unreachable must not be reported as an
     // empty library: the student asked a topic question, not a material one.
     function unavailableAnswer() {
+      // Two different truths: a configured provider that failed, and a server
+      // with no AI key at all. "Busy or rate limited" is wrong for the second.
+      const noProvider = !provider;
       return {
-        answer: buildAiBusyAnswer({ language }),
-        kind: 'ai_unavailable',
+        answer: noProvider ? buildNoProviderAnswer({ language }) : buildAiBusyAnswer({ language }),
+        kind: noProvider ? 'no_provider' : 'ai_unavailable',
         generationMode: 'demo',
         provider: providerInfo,
         fallback: null,
         citations: [],
         warnings: [
           {
-            code: 'ai_unavailable',
-            message: 'The AI service did not answer this request, so nothing was generated from it.',
+            code: noProvider ? 'no_provider' : 'ai_unavailable',
+            message: noProvider
+              ? 'No AI provider is configured on this server, so a general-knowledge answer could not be generated. Nothing was invented to fill the gap.'
+              : 'The AI service did not answer this request, so nothing was generated from it.',
           },
         ],
         unsupportedQuotes: [],
         retrieval: baseRetrieval,
-        provenance: 'The AI provider returned an error, so no model answer was produced.',
+        provenance: noProvider
+          ? 'No AI provider is configured, so no model was called and no general answer was written.'
+          : 'The AI provider returned an error, so no model answer was produced.',
       };
     }
 
@@ -1537,6 +1547,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
           banglish,
           history,
           spelling,
+          studentContext,
         });
 
         const response = await chatWithLanguage({

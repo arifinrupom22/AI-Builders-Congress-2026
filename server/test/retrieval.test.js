@@ -215,6 +215,48 @@ test('retrieval: deleting a material removes it from the index immediately', asy
   assert.equal(after.hasMaterials, false);
 });
 
+test('retrieval: quarantined text stays stored for review but never enters search', async (t) => {
+  const core = await createCore();
+  t.after(() => core.close());
+
+  const material = await seed(core, 'student-a', 'biology-notes.txt', PHOTOSYNTHESIS);
+  const passages = await core.store.readPassages(material.material.id);
+  passages.push({
+    id: `${material.material.id}-p2-0`,
+    materialId: material.material.id,
+    documentName: 'biology-notes.txt',
+    pageNumber: 2,
+    index: 0,
+    heading: null,
+    text: ('\u09c7\u09a6\u09b9 \u0995C\u09be\u09b2\u09bf\u09b8\u09bf\u09af\u09bc\u09be\u09ae ').repeat(10) + 'made-upwordzylophone marker.',
+    charCount: 180,
+    source: 'text', // old records predate the persisted quarantine label
+  });
+  passages.push({
+    id: `${material.material.id}-p3-0`,
+    materialId: material.material.id,
+    documentName: 'biology-notes.txt',
+    pageNumber: 3,
+    index: 0,
+    heading: null,
+    text: 'quarantinedlegacytext contains the othermadeupword marker.',
+    charCount: 60,
+    source: 'quarantined',
+    quarantined: true,
+  });
+  await core.store.savePassages(material.material.id, passages);
+  await core.retrieval.invalidate('student-a');
+
+  const indexed = await core.retrieval.allPassages('student-a');
+  assert.ok(indexed.every((passage) => ![2, 3].includes(passage.pageNumber)));
+  for (const query of ['made-upwordzylophone', 'othermadeupword']) {
+    const search = await core.retrieval.search({ learnerId: 'student-a', query });
+    assert.equal(search.supported, false, query);
+    assert.equal(search.results.length, 0, query);
+    assert.equal(search.hasMaterials, true);
+  }
+});
+
 test('buildSnippet centres the excerpt on the matched terms', () => {
   const text = `${'padding '.repeat(60)} the calvin cycle fixes carbon dioxide ${'padding '.repeat(60)}`;
   const snippet = buildSnippet(text, ['calvin', 'carbon']);

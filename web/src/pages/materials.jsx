@@ -59,7 +59,33 @@ export function poorTextQuality(material) {
   const codes = (material.warnings ?? []).map((warning) =>
     typeof warning === 'string' ? '' : warning.code ?? '',
   );
-  return codes.includes('poor_text_quality');
+  return codes.includes('poor_text_quality') || codes.includes('legacy_bangla_text_layer');
+}
+
+/**
+ * What the server is doing with a file right now.
+ *
+ * A long read used to show the single word "Indexing…" for minutes, which
+ * looks identical to a stuck job. The page number comes from the server's own
+ * progress record, so nothing is estimated.
+ */
+function processingStageLabel(progress) {
+  if (!progress) return bilingual('Reading this file…', 'ফাইলটি পড়া হচ্ছে…');
+  const pageText =
+    progress.page > 0 && progress.pageCount > 0 ? ` ${progress.page}/${progress.pageCount}` : '';
+  if (progress.stage === 'ocr')
+    return bilingual(`Reading the scan with OCR${pageText}`, `OCR দিয়ে স্ক্যান পড়া হচ্ছে${pageText}`);
+  if (progress.stage === 'indexing')
+    return bilingual('Building the search index', 'সার্চ ইনডেক্স তৈরি হচ্ছে');
+  return bilingual(`Reading the text${pageText}`, `লেখা পড়া হচ্ছে${pageText}`);
+}
+
+/** The stored error is a plain message; an older record may nest it. */
+function materialErrorMessage(material) {
+  const error = material.error;
+  if (typeof error === 'string' && error.trim()) return error;
+  if (error && typeof error.message === 'string' && error.message.trim()) return error.message;
+  return null;
 }
 
 /** A one-line explanation of what a status means for the learner. */
@@ -79,16 +105,20 @@ function statusExplains(material, bn) {
           ? 'এই ফাইলে লেখার স্তর নেই, তাই এটি স্ক্যান করা ছবি। OCR (ছবি থেকে লেখা পড়া) যোগ না করা পর্যন্ত এর কিছুই খোঁজা যাবে না। ফাইলটি আপনার লাইব্রেরিতেই আছে।'
           : 'This file has no text layer, so it is a scanned image. Nothing in it can be searched until OCR (text recognition from images) is added. The file stays in your library.'
         : poorTextQuality(material)
-          ? bn
-            ? 'লেখার স্তরটি খুব ক্ষতিগ্রস্ত, তাই এটি নিরাপদে খোঁজার উপযোগী নয়। ফাইলটি আপনার লাইব্রেরিতেই আছে। ভালো মানের PDF আবার তৈরি করুন, অথবা OCR চালিয়ে আবার আপলোড করুন।'
-            : 'The text layer is too damaged to search safely. The file stays in your library. Re-export it as a clean PDF, or run OCR, then upload it again.'
+          ? warningCodes(material).includes('legacy_bangla_text_layer')
+            ? bn
+              ? 'এই PDF-এর কিছু বাংলা পৃষ্ঠা পুরোনো font encoding-এ আছে। OCR বা পৃষ্ঠার লেখা ঠিক না করা পর্যন্ত সেগুলো AI উত্তরে ব্যবহার হবে না।'
+              : 'Some Bengali pages use a legacy font encoding. They stay out of AI answers until OCR or page correction makes the text reliable.'
+            : bn
+              ? 'লেখার স্তরটি খুব ক্ষতিগ্রস্ত, তাই এটি নিরাপদে খোঁজার উপযোগী নয়। ফাইলটি আপনার লাইব্রেরিতেই আছে। ভালো মানের PDF আবার তৈরি করুন, অথবা OCR চালান।'
+              : 'The text layer is too damaged to search safely. The file stays in your library. Re-read it with OCR or correct the affected page text.'
           : bn
             ? 'কোনো নির্বাচনযোগ্য লেখা পাওয়া যায়নি, তাই এখন এই ফাইল থেকে পড়ার মতো কিছু নেই।'
             : 'No selectable text was found, so there is nothing to study from this file yet.';
     case 'failed':
       return bn
-        ? material.error?.message ?? 'টেক্সট বের করা যায়নি। কারণ দেখার জন্য ফাইলটি রাখা হয়েছে।'
-        : material.error?.message ?? 'Text could not be extracted. The file is kept so you can see why.';
+        ? materialErrorMessage(material) ?? 'টেক্সট বের করা যায়নি। কারণ দেখার জন্য ফাইলটি রাখা হয়েছে।'
+        : materialErrorMessage(material) ?? 'Text could not be extracted. The file is kept so you can see why.';
     default:
       return null;
   }
@@ -158,6 +188,14 @@ function MaterialRow({ material, onInspect, onDelete, onTogglePin, busy }) {
   const explain = statusExplains(material, bn);
   const ocr = needsOcr(material);
   const poor = poorTextQuality(material);
+  // The failure reason is already shown as the status line, and the same text
+  // is also stored as the first warning. Showing it twice reads like two
+  // different problems.
+  const errorText = materialErrorMessage(material);
+  const rowWarnings = (material.warnings ?? []).filter((warning) => {
+    const message = typeof warning === 'string' ? warning : warning.message;
+    return Boolean(message) && message !== errorText;
+  });
   const statusLabel = ocr
     ? bn
       ? 'OCR প্রয়োজন'
@@ -219,6 +257,12 @@ function MaterialRow({ material, onInspect, onDelete, onTogglePin, busy }) {
           <span>
             {formatNumber(material.charCount)} {bn ? 'অক্ষর' : 'characters'}
           </span>
+          {material.status === 'processing' ? (
+            <span>
+              {processingStageLabel(material.progress)}
+              {material.progress?.percent ? ` · ${material.progress.percent}%` : ''}
+            </span>
+          ) : null}
           {material.ocr?.applied ? (
             <span title={material.ocr.confidence != null ? bilingual(`${material.ocr.confidence}% OCR confidence`, `${material.ocr.confidence}% OCR নিশ্চয়তা`) : undefined}>
               OCR p{(material.ocr.pages ?? []).join(', ')}
@@ -243,6 +287,7 @@ function MaterialRow({ material, onInspect, onDelete, onTogglePin, busy }) {
           ) : (
             <span>{bilingual('Unsorted', 'অসাজানো')}</span>
           )}
+          {material.levelId ? <span className="chip chip--tiny">{levelName(material.levelId)}</span> : null}
         </div>
         {material.tags?.length ? (
           <ul className="material-row__tags">
@@ -256,9 +301,9 @@ function MaterialRow({ material, onInspect, onDelete, onTogglePin, busy }) {
         {explain ? (
           <p className={`material-row__status material-row__status--${tone}`}>{explain}</p>
         ) : null}
-        {material.warnings?.length ? (
+        {rowWarnings.length ? (
           <ul className="material-row__warnings">
-            {material.warnings.map((warning, i) => (
+            {rowWarnings.map((warning, i) => (
               <li key={i}>{typeof warning === 'string' ? warning : warning.message}</li>
             ))}
           </ul>
@@ -315,6 +360,13 @@ function UploadPanel({ config, onUploaded }) {
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progressNote, setProgressNote] = useState('');
+  // Byte progress and the server-side phase are shown separately: a large PDF
+  // can finish uploading and then spend a long time being read and indexed.
+  const [transfer, setTransfer] = useState(null);
+  // Live read-and-index progress from the server. The upload response only
+  // arrives when processing has finished, so the panel watches the library
+  // record that was created before the read started.
+  const [processingProgress, setProcessingProgress] = useState(null);
   // One entry per file, so a batch of ten uploads reports ten outcomes instead
   // of a single "done" that hides half of them.
   const [outcomes, setOutcomes] = useState([]);
@@ -323,12 +375,45 @@ function UploadPanel({ config, onUploaded }) {
 
   const limits = config?.limits;
   const allowed = limits?.allowedExtensions ?? ['.pdf', '.txt', '.md', '.markdown', '.docx', '.doc', '.rtf', '.odt'];
-  const maxBytes = limits?.maxUploadBytes ?? 20 * 1024 * 1024;
+  // No guessed default. The server's number is the only number the panel may
+  // show: a hard-coded fallback once advertised 20 MB on a server that could
+  // take 50 MB, and could just as easily advertise more than the server allows.
+  const maxBytes = Number(limits?.maxUploadBytes) > 0 ? limits.maxUploadBytes : null;
   const maxDocuments = limits?.maxDocuments ?? 50;
   const maxFiles = limits?.maxFilesPerUpload ?? 10;
 
+  // Poll the library while an upload is in progress. Progress is advisory: a
+  // failed poll never affects the upload itself.
+  useEffect(() => {
+    if (!busy) {
+      setProcessingProgress(null);
+      return undefined;
+    }
+    let alive = true;
+    let timer = null;
+    const poll = async () => {
+      let latest = null;
+      try {
+        const data = await api.listMaterials();
+        const rows = Array.isArray(data?.materials) ? data.materials : [];
+        const running = rows.filter((row) => row.status === 'processing' && row.progress);
+        latest = running.length > 0 ? running[running.length - 1].progress : null;
+      } catch {
+        latest = null;
+      }
+      if (!alive) return;
+      setProcessingProgress(latest);
+      timer = window.setTimeout(poll, 800);
+    };
+    poll();
+    return () => {
+      alive = false;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [busy]);
+
   const uploadAll = useCallback(
-    async (fileList) => {
+    async (fileList, { existing = null } = {}) => {
       const files = Array.from(fileList ?? []);
       if (inputRef.current) inputRef.current.value = '';
       if (files.length === 0) return;
@@ -357,7 +442,7 @@ function UploadPanel({ config, onUploaded }) {
             ),
             body: bilingual(`Allowed: ${allowed.join(', ')}.`, `চলে: ${allowed.join(', ')}।`),
           });
-        } else if (file.size > maxBytes) {
+        } else if (maxBytes && file.size > maxBytes) {
           rejected.push({
             tone: 'danger',
             title: bilingual(`“${file.name}” is too large`, `“${file.name}” খুব বড়`),
@@ -371,28 +456,39 @@ function UploadPanel({ config, onUploaded }) {
         }
       }
 
-      setOutcomes(rejected);
+      // A retry keeps the other results on screen; a fresh drop replaces them.
+      const collected = [...(existing ?? []), ...rejected];
+      setOutcomes(collected);
       if (accepted.length === 0) return;
 
       setBusy(true);
-      const collected = [...rejected];
       let failures = 0;
 
       for (let index = 0; index < accepted.length; index += 1) {
         const file = accepted[index];
-        setProgressNote(
-          accepted.length > 1
-            ? bilingual(
-                `Extracting and indexing “${file.name}” (${index + 1} of ${accepted.length})…`,
-                `“${file.name}” থেকে লেখা বের করে ইনডেক্স করা হচ্ছে (${index + 1}/${accepted.length})…`,
-              )
-            : bilingual(
-                `Extracting and indexing “${file.name}”…`,
-                `“${file.name}” থেকে লেখা বের করে ইনডেক্স করা হচ্ছে…`,
-              ),
-        );
+        const position =
+          accepted.length > 1 ? bilingual(` (${index + 1} of ${accepted.length})`, ` (${index + 1}/${accepted.length})`) : '';
+        const describe = (phase, percent) => {
+          if (phase === 'uploading') {
+            return bilingual(
+              `Uploading “${file.name}” — ${percent}%${position}`,
+              `“${file.name}” আপলোড হচ্ছে — ${percent}%${position}`,
+            );
+          }
+          return bilingual(
+            `Upload done. Reading and indexing “${file.name}”${position}…`,
+            `আপলোড শেষ। “${file.name}” থেকে লেখা বের করে ইনডেক্স করা হচ্ছে${position}…`,
+          );
+        };
+        setTransfer({ phase: 'uploading', percent: 0 });
+        setProgressNote(describe('uploading', 0));
         try {
-          const result = await api.uploadMaterial(file);
+          const result = await api.uploadMaterial(file, {
+            onProgress: ({ phase, percent }) => {
+              setTransfer({ phase, percent });
+              setProgressNote(describe(phase, percent));
+            },
+          });
           if (result?.__status === 422) {
             // Stored but not indexed: the record exists so the student can see
             // it and remove it, which is exactly what the server told us.
@@ -406,6 +502,10 @@ function UploadPanel({ config, onUploaded }) {
                 result.error?.message ??
                 bilingual('No text could be extracted from this file.', 'এই ফাইল থেকে কোনো লেখা বের করা যায়নি।'),
               provenance: result.provenance,
+              // The record was stored, so the read can be retried in place once
+              // OCR is enabled or the file is replaced. No second upload needed.
+              retryMaterial: result.material?.id ?? null,
+              name: result.material?.name ?? file.name,
             });
           } else {
             const passages = result.material.passageCount ?? 0;
@@ -430,6 +530,9 @@ function UploadPanel({ config, onUploaded }) {
             body: err.message,
             requestId: err.requestId,
             fields: err.fields,
+            // Transport failures are worth retrying. The same file is kept so
+            // the student does not have to find it on disk again.
+            file,
           });
         }
         setOutcomes([...collected]);
@@ -437,6 +540,7 @@ function UploadPanel({ config, onUploaded }) {
 
       setBusy(false);
       setProgressNote('');
+      setTransfer(null);
       if (failures > 0) {
         notify(
           bilingual(
@@ -452,7 +556,33 @@ function UploadPanel({ config, onUploaded }) {
       }
       onUploaded?.();
     },
-    [allowed, maxBytes, maxFiles, notify, onUploaded],
+    [allowed, maxBytes, maxFiles, notify, onUploaded, bilingual],
+  );
+
+  // Re-read a stored file that produced no text. This is the retry path for a
+  // stored-but-not-indexed upload, so the student does not upload it again.
+  const retryStored = useCallback(
+    async (outcome) => {
+      if (!outcome?.retryMaterial) return;
+      setBusy(true);
+      try {
+        const result = await api.reprocessMaterial(outcome.retryMaterial);
+        notify(
+          result.ok
+            ? bilingual(`“${outcome.name}” is indexed now`, `“${outcome.name}” এখন ইনডেক্স হয়েছে`)
+            : result.material?.error ??
+                bilingual('The file still has no readable text.', 'ফাইলটিতে এখনও পড়ার মতো লেখা নেই।'),
+          result.ok ? 'success' : 'warning',
+        );
+        if (result.ok) setOutcomes((list) => list.filter((item) => item !== outcome));
+        onUploaded?.();
+      } catch (err) {
+        notify(err.message, 'error');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [notify, onUploaded],
   );
 
   const onDrop = useCallback(
@@ -468,10 +598,30 @@ function UploadPanel({ config, onUploaded }) {
     <Card
       title={bilingual('Add material', 'উপকরণ যোগ করুন')}
       subtitle={bilingual(
-        `${allowed.join(' · ')} — up to ${formatBytes(maxBytes)} each, ${maxFiles} files at a time, ${maxDocuments} documents per profile.`,
-        `${allowed.join(' · ')} — প্রতিটি সর্বোচ্চ ${formatBytes(maxBytes)}, একবারে ${maxFiles}টি ফাইল, প্রতি প্রোফাইলে ${maxDocuments}টি নথি।`,
+        maxBytes
+          ? `${allowed.join(' · ')} — up to ${formatBytes(maxBytes)} each, ${maxFiles} files at a time, ${maxDocuments} documents per profile.`
+          : `${allowed.join(' · ')} — ${maxFiles} files at a time, ${maxDocuments} documents per profile. The server checks the file size limit when you upload.`,
+        maxBytes
+          ? `${allowed.join(' · ')} — প্রতিটি সর্বোচ্চ ${formatBytes(maxBytes)}, একবারে ${maxFiles}টি ফাইল, প্রতি প্রোফাইলে ${maxDocuments}টি নথি।`
+          : `${allowed.join(' · ')} — একবারে ${maxFiles}টি ফাইল, প্রতি প্রোফাইলে ${maxDocuments}টি নথি। ফাইলের আকারের সীমা সার্ভার আপলোডের সময় যাচাই করে।`,
       )}
     >
+      {limits?.uploadLimitedByStorage ? (
+        <p className="muted-xs">
+          {bilingual(
+            'The limit is lower than the configured maximum because this server’s file storage refuses a larger file. The same limit is enforced on upload.',
+            'সার্ভারের ফাইল স্টোরেজ বড় ফাইল নেয় না, তাই সীমা কনফিগার করা সর্বোচ্চের চেয়ে কম। আপলোডের সময়ও একই সীমা প্রযোজ্য।',
+          )}
+        </p>
+      ) : null}
+      {limits?.uploadLimitedByMemory ? (
+        <p className="muted-xs">
+          {bilingual(
+            'The limit is lower than the configured maximum because this server must hold the file in memory while it reads it. A larger file would risk a failed upload.',
+            'সার্ভারে ফাইলটি মেমোরিতে রেখে পড়তে হয়, তাই সীমা কনফিগার করা সর্বোচ্চের চেয়ে কম। বড় ফাইল দিলে আপলোড ব্যর্থ হতে পারে।',
+          )}
+        </p>
+      ) : null}
       <div
         className={`dropzone${dragging ? ' is-dragging' : ''}${busy ? ' is-busy' : ''}`}
         onDragOver={(e) => {
@@ -502,7 +652,28 @@ function UploadPanel({ config, onUploaded }) {
             {bilingual('or drop them here — several at once is fine', 'অথবা এখানে ছেড়ে দিন — একসাথে কয়েকটিও চলবে')}
           </span>
         </div>
-        {progressNote ? <p className="dropzone__note">{progressNote}</p> : null}
+        {progressNote ? (
+          <div className="dropzone__note">
+            <p>{progressNote}</p>
+            {transfer?.phase === 'uploading' ? (
+              <progress className="dropzone__progress" max="100" value={transfer.percent}>
+                {transfer.percent}%
+              </progress>
+            ) : null}
+            {transfer?.phase === 'processing' ? (
+              <>
+                <progress
+                  className="dropzone__progress"
+                  max="100"
+                  value={processingProgress?.percent ?? 0}
+                >
+                  {processingProgress?.percent ?? 0}%
+                </progress>
+                <p className="muted-xs">{processingStageLabel(processingProgress)}</p>
+              </>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {outcomes.length > 0 ? (
@@ -516,6 +687,23 @@ function UploadPanel({ config, onUploaded }) {
                   {bilingual('Request id', 'রিকোয়েস্ট আইডি')}: {outcome.requestId}
                 </p>
               ) : null}
+              {outcome.file ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    uploadAll([outcome.file], { existing: outcomes.filter((item) => item !== outcome) })
+                  }
+                >
+                  {bilingual(`Retry “${outcome.file.name}”`, `“${outcome.file.name}” আবার চেষ্টা করুন`)}
+                </Button>
+              ) : null}
+              {outcome.retryMaterial ? (
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => retryStored(outcome)}>
+                  {bilingual('Read this file again', 'এই ফাইল আবার পড়ুন')}
+                </Button>
+              ) : null}
             </Alert>
           ))}
         </div>
@@ -527,9 +715,9 @@ function UploadPanel({ config, onUploaded }) {
 /**
  * Figures cut out of one document (Phase 6, Stage 0).
  *
- * Shows each figure's page, its extraction status, and the crop itself. It does
- * NOT describe a figure: this server runs no vision model yet, so the caption
- * says so instead of inventing a summary.
+ * Shows each figure's page, its extraction status, the crop itself, and the
+ * stored vision description when the server produced one. A figure without a
+ * description says so; nothing is invented in the browser.
  */
 const FIGURE_STATUS = {
   pending: { en: 'Not described yet', bn: 'এখনও বর্ণনা করা হয়নি', tone: 'warning' },
@@ -653,20 +841,47 @@ function FigureGallery({ material }) {
           <img className="figure-viewer__image" src={imageUrl} alt={bilingual(`Figure ${active.figureNumber} on page ${active.pageNumber}`, `পৃষ্ঠা ${active.pageNumber}-এর ${active.figureNumber} নম্বর ছবি`)} />
           <figcaption className="figure-viewer__caption">
             <span>
+              {active.title ? `${active.title} · ` : ''}
               {bilingual(
                 `Figure ${active.figureNumber} · ${material.name} · page ${active.pageNumber}`,
                 `ছবি ${active.figureNumber} · ${material.name} · পৃষ্ঠা ${active.pageNumber}`,
               )}
             </span>
+            {active.description ? <p className="figure-viewer__description">{active.description}</p> : null}
+            {active.labels?.length ? (
+              <p className="muted-xs">
+                {bilingual('Visible labels: ', 'দৃশ্যমান লেবেল: ')}
+                {active.labels.join(', ')}
+              </p>
+            ) : null}
+            {active.relationships?.length ? (
+              <ul className="ls-list ls-list--compact muted-xs">
+                {active.relationships.map((line, index) => (
+                  <li key={index}>{line}</li>
+                ))}
+              </ul>
+            ) : null}
+            {active.uncertain?.length ? (
+              <p className="muted-xs">
+                {bilingual('Unclear in the image: ', 'ছবিতে অস্পষ্ট: ')}
+                {active.uncertain.join('; ')}
+              </p>
+            ) : null}
             <span className="muted-xs">
-              {bilingual(
-                active.source === 'page'
-                  ? 'Whole page image: this page is drawn, not photographed. This server does not describe figures yet.'
-                  : 'Cut from the document image. This server does not describe figures yet.',
-                active.source === 'page'
-                  ? 'পুরো পৃষ্ঠার ছবি: এই পৃষ্ঠাটি আঁকা, ছবি তোলা নয়। এই সার্ভার এখনও ছবি বর্ণনা করে না।'
-                  : 'নথির ছবি থেকে কাটা। এই সার্ভার এখনও ছবি বর্ণনা করে না।',
-              )}
+              {active.description
+                ? bilingual(
+                    `Described by ${active.provider ?? 'a vision model'}. This description is also searchable by the AI Teacher and cites page ${active.pageNumber}.`,
+                    `${active.provider ?? 'একটি vision model'} বর্ণনা করেছে। এই বর্ণনাটি AI শিক্ষকও খুঁজে পায় এবং পৃষ্ঠা ${active.pageNumber} উদ্ধৃত করে।`,
+                  )
+                : active.visionError
+                  ? bilingual(
+                      'This figure could not be described. The original image and its page are still shown; nothing was guessed.',
+                      'এই ছবিটি বর্ণনা করা যায়নি। মূল ছবি ও পৃষ্ঠা দেখানো হচ্ছে; কিছু অনুমান করা হয়নি।',
+                    )
+                  : bilingual(
+                      'This figure has not been described on this server. The original image and its page are still shown.',
+                      'এই সার্ভারে ছবিটি বর্ণনা করা হয়নি। মূল ছবি ও পৃষ্ঠা দেখানো হচ্ছে।',
+                    )}
             </span>
           </figcaption>
         </figure>
@@ -677,17 +892,97 @@ function FigureGallery({ material }) {
   );
 }
 
-function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects, busy }) {
+/**
+ * One page of extracted text, editable.
+ *
+ * A scan's text can read well and still be wrong, so the student can compare it
+ * with the original page and type the correct words. Saving re-indexes that
+ * page only; the original extracted text stays available under "Show original".
+ */
+function PageTextEditor({ entry, materialId, onSaved }) {
+  const { notify, language } = useApp();
+  const bn = language === 'bn';
+  const [text, setText] = useState(entry.text ?? '');
+  const [saving, setSaving] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const dirty = text !== (entry.text ?? '');
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const result = await api.savePageText(materialId, entry.pageNumber, text);
+      notify(
+        bilingual(
+          `Page ${entry.pageNumber} was saved and indexed again. New summaries and answers use this text.`,
+          `পৃষ্ঠা ${entry.pageNumber} সংরক্ষণ করে আবার ইনডেক্স করা হয়েছে। নতুন সারসংক্ষেপ ও উত্তর এই লেখা ব্যবহার করবে।`,
+        ),
+        'success',
+      );
+      onSaved?.(result);
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <details className={`page-review${entry.lowConfidence ? ' page-review--low' : ''}`}>
+      <summary>
+        {bilingual('Page', 'পৃষ্ঠা')} {entry.pageNumber}
+        {entry.sources?.includes('ocr') ? ` · OCR${entry.confidence !== null ? ` ${entry.confidence}%` : ''}` : ''}
+        {entry.sources?.includes('quarantined') ? bilingual(' · needs correction', ' · লেখা ঠিক করতে হবে') : ''}
+        {entry.corrected ? bilingual(' · corrected by you', ' · আপনি ঠিক করেছেন') : ''}
+        {entry.lowConfidence ? bilingual(' · check this page', ' · এই পৃষ্ঠা দেখুন') : ''}
+      </summary>
+      <label className="sr-only" htmlFor={`page-text-${entry.pageNumber}`}>
+        {bilingual(`Text of page ${entry.pageNumber}`, `পৃষ্ঠা ${entry.pageNumber}-এর লেখা`)}
+      </label>
+      <textarea
+        id={`page-text-${entry.pageNumber}`}
+        className="ls-input page-review__edit"
+        rows={8}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        disabled={saving}
+      />
+      <div className="row-actions">
+        <Button size="sm" variant="primary" onClick={save} loading={saving} disabled={!dirty}>
+          {bilingual('Save and index again', 'সংরক্ষণ ও আবার ইনডেক্স')}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setText(entry.text ?? '')} disabled={!dirty || saving}>
+          {bilingual('Undo edits', 'পরিবর্তন বাতিল')}
+        </Button>
+        {entry.originalText ? (
+          <Button size="sm" variant="ghost" icon="search" onClick={() => setShowOriginal((open) => !open)}>
+            {showOriginal
+              ? bilingual('Hide original text', 'আসল লেখা লুকান')
+              : bilingual('Show original text', 'আসল লেখা দেখুন')}
+          </Button>
+        ) : null}
+      </div>
+      {showOriginal && entry.originalText ? (
+        <pre className="page-review__original">{entry.originalText}</pre>
+      ) : null}
+    </details>
+  );
+}
+
+function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects, levels, busy }) {
   const [detail, setDetail] = useState(null);
   const [passages, setPassages] = useState(null);
+  const [review, setReview] = useState(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewError, setReviewError] = useState(null);
   const [page, setPage] = useState(1);
   const [state, setState] = useState('loading');
   const [error, setError] = useState(null);
   const [subjectDraft, setSubjectDraft] = useState(material.subject ?? '');
   const [tagDraft, setTagDraft] = useState('');
   const [saving, setSaving] = useState(false);
+  const [reprocessing, setReprocessing] = useState(false);
   const limit = 5;
-  const { notify, language } = useApp();
+  const { notify, language, refreshMaterials } = useApp();
   const bn = language === 'bn';
 
   const loadPassages = useCallback(
@@ -728,6 +1023,63 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
     loadPassages(page, controller.signal);
     return () => controller.abort();
   }, [page, loadPassages]);
+
+  // The review panel loads only when opened: a long PDF has many pages and the
+  // text is only needed when the student wants to check it.
+  useEffect(() => {
+    if (!reviewOpen || review) return undefined;
+    const controller = new AbortController();
+    setReviewError(null);
+    api
+      .getMaterialPages(material.id)
+      .then((data) => {
+        if (!controller.signal.aborted) setReview(data);
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) setReviewError(err);
+      });
+    return () => controller.abort();
+  }, [reviewOpen, review, material.id]);
+
+  // A saved page changed the index, so the page list and the material counts
+  // are read again instead of being patched by hand.
+  const refreshAfterCorrection = useCallback(async () => {
+    try {
+      const [pages, detail] = await Promise.all([
+        api.getMaterialPages(material.id),
+        api.getMaterial(material.id),
+      ]);
+      setReview(pages);
+      setDetail(detail);
+      loadPassages(page);
+    } catch (err) {
+      notify(err.message, 'error');
+    }
+  }, [material.id, page, loadPassages, notify]);
+
+  const reprocess = useCallback(async () => {
+    setReprocessing(true);
+    try {
+      const result = await api.reprocessMaterial(material.id);
+      const [freshDetail, freshReview, freshPassages] = await Promise.all([
+        api.getMaterial(material.id),
+        api.getMaterialPages(material.id),
+        api.getPassages(material.id, { page: 1, limit }),
+      ]);
+      setDetail(freshDetail);
+      setReview(freshReview);
+      setReviewError(null);
+      setReviewOpen(true);
+      setPage(1);
+      setPassages(freshPassages);
+      await refreshMaterials?.();
+      notify(result.provenance, result.ok ? 'success' : 'warning');
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setReprocessing(false);
+    }
+  }, [material.id, notify, refreshMaterials, limit]);
 
   const save = useCallback(
     async (patch) => {
@@ -843,10 +1195,15 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
           </dl>
           {detail.material.images?.count ? (
             <p className="muted-xs">
-              {bilingual(
-                'Images are detected and cited by page only. LearnSphere does not classify or describe them, so open the cited page to see the picture.',
-                'ছবি শুধু শনাক্ত করা হয় ও পৃষ্ঠা ধরে উদ্ধৃত হয়। LearnSphere ছবি শ্রেণিবদ্ধ বা বর্ণনা করে না, তাই ছবি দেখতে উদ্ধৃত পৃষ্ঠাটি খুলুন।',
-              )}
+              {detail.material.figures?.described
+                ? bilingual(
+                    `${detail.material.figures.described} figure(s) were described from the visible image. Each description is searchable and cites its page; unreadable labels are left out.`,
+                    `${detail.material.figures.described}টি ছবি দৃশ্যমান অংশ থেকে বর্ণনা করা হয়েছে। প্রতিটি বর্ণনা খোঁজা যায় এবং পৃষ্ঠা উদ্ধৃত করে; পড়া যায়নি এমন লেবেল বাদ দেওয়া হয়েছে।`,
+                  )
+                : bilingual(
+                    'Images are detected and cited by page. On this server no figure description was produced, so open the cited page to see the picture.',
+                    'ছবি শনাক্ত করা হয় ও পৃষ্ঠা ধরে উদ্ধৃত হয়। এই সার্ভারে ছবির বর্ণনা তৈরি হয়নি, তাই ছবি দেখতে উদ্ধৃত পৃষ্ঠাটি খুলুন।',
+                  )}
             </p>
           ) : null}
 
@@ -887,6 +1244,31 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
           {/* Organisation: subject, tags, pin. All learner-set. */}
           <h3 className="subhead">{bilingual('Organisation', 'সাজানো')}</h3>
           <div className="organise">
+            <Field
+              label={bilingual('Class tag (optional)', 'শ্রেণি ট্যাগ (ঐচ্ছিক)')}
+              hint={bilingual(
+                'A tag only. The document stays usable at any class, and untagged documents stay visible.',
+                'এটি শুধু একটি ট্যাগ। যেকোনো শ্রেণিতেই নথিটি ব্যবহারযোগ্য থাকবে, আর ট্যাগ ছাড়া নথিও দেখা যাবে।',
+              )}
+            >
+              {({ id, ...aria }) => (
+                <select
+                  id={id}
+                  className="ls-input"
+                  value={material.levelId ?? ''}
+                  onChange={(e) => save({ levelId: e.target.value || null })}
+                  disabled={saving || busy}
+                  {...aria}
+                >
+                  <option value="">{bilingual('No class tag', 'শ্রেণি ট্যাগ নেই')}</option>
+                  {levels.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
             <Field
               label={bilingual('Subject', 'বিষয়')}
               hint={bilingual(
@@ -1012,6 +1394,67 @@ function MaterialInspector({ material, onClose, onDeleted, onOrganised, subjects
               {bilingual('No passages were indexed from this file.', 'এই ফাইল থেকে কোনো অংশ ইনডেক্স হয়নি।')}
             </p>
           )}
+
+          <h3 className="subhead">{bilingual('Extracted text review', 'বের করা লেখা যাচাই')}</h3>
+          <p className="muted-xs">
+            {bilingual(
+              'Check the text the app will use for answers and summaries. A scan can produce text that looks correct and is still wrong.',
+              'অ্যাপ উত্তর ও সারসংক্ষেপে যে লেখা ব্যবহার করবে তা যাচাই করুন। স্ক্যান করা পৃষ্ঠার লেখা দেখতে ঠিক মনে হলেও ভুল হতে পারে।',
+            )}
+          </p>
+          <Button variant="secondary" size="sm" icon="search" onClick={() => setReviewOpen((open) => !open)}>
+            {reviewOpen
+              ? bilingual('Hide extracted text', 'বের করা লেখা লুকান')
+              : bilingual('Review extracted text', 'বের করা লেখা দেখুন')}
+          </Button>
+          {material.ext === '.pdf' ? (
+            <div className="stack-xs">
+              <p className="muted-xs">
+                {bilingual(
+                  'If Bengali text looks garbled, re-read the stored PDF. The app will OCR legacy font pages and keep any page it cannot read reliably out of AI answers.',
+                  'বাংলা লেখা ভুল দেখালে সংরক্ষিত PDF আবার পড়ুন। পুরোনো font-এর পৃষ্ঠায় OCR চলবে; নির্ভরযোগ্যভাবে পড়া না গেলে সেই পৃষ্ঠা AI উত্তর থেকে বাদ থাকবে।',
+                )}
+              </p>
+              <Button variant="secondary" size="sm" icon="refresh" loading={reprocessing} disabled={reprocessing || busy} onClick={reprocess}>
+                {material.status !== 'ready'
+                  ? bilingual('Read this file again', 'এই ফাইল আবার পড়ুন')
+                  : bilingual('Re-read PDF with OCR', 'OCR দিয়ে PDF আবার পড়ুন')}
+              </Button>
+            </div>
+          ) : null}
+          {reviewOpen ? (
+            reviewError ? (
+              <ErrorPanel error={reviewError} title={bilingual('Could not read the extracted pages', 'বের করা পৃষ্ঠা পড়া যায়নি')} />
+            ) : !review ? (
+              <p className="muted-xs">{bilingual('Reading the pages…', 'পৃষ্ঠাগুলো পড়া হচ্ছে…')}</p>
+            ) : (
+              <div className="stack-sm">
+                {review.reviewRecommended ? (
+                  <Alert tone="warning" title={bilingual('Review these pages first', 'আগে এই পৃষ্ঠাগুলো দেখুন')}>
+                    <p>
+                      {review.quarantinedPages?.length
+                        ? bilingual(
+                            `Page(s) ${review.quarantinedPages.join(', ')} have unreliable text and are excluded from AI answers. Compare the editable text below with the original PDF, then save corrected pages to index them.`,
+                            `পৃষ্ঠা ${review.quarantinedPages.join(', ')}-এর লেখা নির্ভরযোগ্য নয়, তাই AI উত্তর এগুলো ব্যবহার করছে না। নিচের লেখা মূল PDF-এর সঙ্গে মিলিয়ে ঠিক করে সংরক্ষণ করলে আবার ইনডেক্স হবে।`,
+                          )
+                        : bilingual(
+                            `OCR confidence is low on page(s) ${review.lowConfidencePages.join(', ')}. Compare the text below with the original page before trusting a summary or answer built from it.`,
+                            `পৃষ্ঠা ${review.lowConfidencePages.join(', ')}-এ OCR-এর নির্ভরযোগ্যতা কম। সারসংক্ষেপ বা উত্তর বিশ্বাস করার আগে নিচের লেখা মূল পৃষ্ঠার সঙ্গে মিলিয়ে দেখুন।`,
+                          )}
+                    </p>
+                  </Alert>
+                ) : null}
+                {review.pages.map((entry) => (
+                  <PageTextEditor
+                    key={`${entry.pageNumber}-${entry.correctedAt ?? 'original'}`}
+                    entry={entry}
+                    materialId={material.id}
+                    onSaved={refreshAfterCorrection}
+                  />
+                ))}
+              </div>
+            )
+          ) : null}
 
           <h3 className="subhead">
             {bilingual('Passages', 'অংশ')}{' '}
@@ -1200,6 +1643,15 @@ const SORTS = [
   { id: 'largest', label: 'Largest first', bnLabel: 'বড় আগে' },
 ];
 
+const LEVEL_NAMES = { hsc: 'HSC', university: 'University' };
+
+/** A readable class name from a stable catalogue id. */
+function levelName(id) {
+  if (!id) return '';
+  const match = /^class-(\d{1,2})$/.exec(id);
+  return match ? `Class ${match[1]}` : LEVEL_NAMES[id] ?? id;
+}
+
 const STATUS_FILTERS = [
   { id: 'all', label: 'Any status', bnLabel: 'যেকোনো অবস্থা' },
   { id: 'ready', label: 'Ready to study', bnLabel: 'পড়ার জন্য প্রস্তুত' },
@@ -1227,6 +1679,9 @@ function LibraryToolbar({
   materials,
   subjects,
   tags,
+  levels,
+  level,
+  setLevel,
   query,
   setQuery,
   subject,
@@ -1245,7 +1700,7 @@ function LibraryToolbar({
     return [...set].sort();
   }, [materials]);
 
-  const dirty = query || subject !== 'all' || tag !== 'all' || type !== 'all' || status !== 'all';
+  const dirty = query || subject !== 'all' || tag !== 'all' || level !== 'all' || type !== 'all' || status !== 'all';
 
   return (
     <div className="lib-toolbar">
@@ -1273,6 +1728,23 @@ function LibraryToolbar({
               </option>
             ))}
             <option value="__unsorted__">{bilingual('Unsorted', 'অসাজানো')}</option>
+          </select>
+        )}
+      </Field>
+
+      <Field
+        label={bilingual('Class', 'শ্রেণি')}
+        hint={bilingual('Untagged documents are under “No class tag”.', 'ট্যাগ ছাড়া নথি “শ্রেণি ট্যাগ নেই”-এর নিচে।')}
+      >
+        {({ id }) => (
+          <select id={id} className="ls-input" value={level} onChange={(e) => setLevel(e.target.value)}>
+            <option value="all">{bilingual('All classes', 'সব শ্রেণি')}</option>
+            {levels.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.label}
+              </option>
+            ))}
+            <option value="__untagged__">{bilingual('No class tag', 'শ্রেণি ট্যাগ নেই')}</option>
           </select>
         )}
       </Field>
@@ -1336,6 +1808,7 @@ function LibraryToolbar({
             setQuery('');
             setSubject('all');
             setTag('all');
+            setLevel('all');
             setType('all');
             setStatus('all');
           }}
@@ -1416,6 +1889,21 @@ export default function MaterialsPage() {
   const [tag, setTag] = useState('all');
   const [type, setType] = useState('all');
   const [status, setStatus] = useState('all');
+  const [level, setLevel] = useState('all');
+  // Class names for the tag filter, from the same catalogue the profile uses.
+  const [levels, setLevels] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    api
+      .curriculum()
+      .then((data) => {
+        if (alive) setLevels(data.levels ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [sort, setSort] = useState('newest');
 
   const onUploaded = useCallback(async () => {
@@ -1520,6 +2008,10 @@ export default function MaterialsPage() {
         if (subject === '__unsorted__' ? m.subject : m.subject !== subject) return false;
       }
       if (tag !== 'all' && !(m.tags ?? []).includes(tag)) return false;
+      // Untagged documents are never removed by the class tag itself; they are
+      // one explicit filter choice, not a hidden bucket.
+      if (level === '__untagged__' && m.levelId) return false;
+      if (level !== 'all' && level !== '__untagged__' && m.levelId !== level) return false;
       if (type !== 'all' && (m.ext ?? '').replace('.', '') !== type) return false;
       if (status !== 'all' && m.status !== status) return false;
       if (needle) {
@@ -1529,7 +2021,7 @@ export default function MaterialsPage() {
       return true;
     });
     return sortMaterials(list, sort);
-  }, [materials, query, subject, tag, type, status, sort]);
+  }, [materials, query, subject, tag, level, type, status, sort]);
 
   return (
     <div className="page">
@@ -1539,6 +2031,7 @@ export default function MaterialsPage() {
         <MaterialInspector
           material={selected}
           subjects={subjects}
+          levels={levels}
           busy={busy}
           onOrganised={onOrganised}
           onClose={() => setSelectedId(null)}
@@ -1621,6 +2114,9 @@ export default function MaterialsPage() {
             materials={materials}
             subjects={subjects}
             tags={tags}
+            levels={levels}
+            level={level}
+            setLevel={setLevel}
             query={query}
             setQuery={setQuery}
             subject={subject}

@@ -1,8 +1,18 @@
 import { normaliseText, pdfOverviewText } from '../documents/extract.js';
 import { docxToText, odtToText, legacyDocToText, rtfToText } from '../documents/office.js';
 import { contentTokens, sentences } from '../retrieval/tokenize.js';
-import { preparePassages, validateCitations, stripInvalidCitations, findUnsupportedQuotes, clampAnswer, screenPassage } from '../ai/grounding.js';
-import { buildSummaryMessages, SUMMARY_LENGTHS, DEFAULT_SUMMARY_LENGTH } from '../ai/prompts.js';
+import {
+  preparePassages,
+  validateCitations,
+  stripInvalidCitations,
+  findUnsupportedQuotes,
+  verifyClaimSupport,
+  clampAnswer,
+  screenPassage,
+} from '../ai/grounding.js';
+import { buildSummaryMessages, SUMMARY_LENGTHS, SUMMARY_STYLES } from '../ai/prompts.js';
+import { presentProfile, describeEducation, educationSummary } from '../learning/service.js';
+import { defaultSummaryLength } from '../curriculum/catalogue.js';
 import { extractKeyTerms } from '../ai/keyterms.js';
 import { restoreMaterialSpelling } from '../ai/spelling.js';
 
@@ -37,6 +47,9 @@ const DEFINITION_HINTS = [
   /(হল|বলে|বোঝায়|হয়|করা হয়)/,
 ];
 
+/** Formulas and worked examples are revision-critical, so they rank higher. */
+const FORMULA_HINTS = /[=≈→∑∫√±]|\b(for example|for instance|e\.g\.|such as|উদাহরণ)\b/i;
+
 /**
  * Split a document into sequential chunks that each fit one summary call.
  *
@@ -67,6 +80,116 @@ export function planSummaryChunks(passages, chunkChars) {
   return chunks.length > 0 ? chunks : [[]];
 }
 
+function rangeLabel(pageNumbers) {
+  const list = [...new Set(pageNumbers)].sort((a, b) => a - b);
+  if (list.length === 0) return '';
+  if (list.length === 1) return `Page ${list[0]}`;
+  return `Pages ${list[0]}\u2013${list.at(-1)}`;
+}
+
+/**
+ * Name a set of page numbers. A label like "Pages 2–5" is only honest when the
+ * pages really are consecutive: with a gap it claims pages that were never
+ * read, so a non-consecutive set is listed instead.
+ */
+export function pageRangeText(pageNumbers) {
+  const list = [...new Set((pageNumbers ?? []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort(
+    (a, b) => a - b,
+  );
+  if (list.length === 0) return '';
+  if (list.length === 1) return `page ${list[0]}`;
+  const consecutive = list.every((page, index) => index === 0 || page === list[index - 1] + 1);
+  return consecutive ? `pages ${list[0]}\u2013${list.at(-1)}` : `pages ${list.join(', ')}`;
+}
+
+/** "Page 3", "Pages 2, 5, 7" - a label for a list of missing pages. */
+function pageListLabel(pageNumbers) {
+  const list = [...new Set(pageNumbers)].sort((a, b) => a - b);
+  if (list.length === 0) return 'Page';
+  const shown = list.slice(0, 12);
+  const extra = list.length - shown.length;
+  const label = list.length === 1 ? 'Page' : 'Pages';
+  return `${label} ${shown.join(', ')}${extra > 0 ? ` and ${extra} more` : ''}`;
+}
+
+/**
+ * Page-wise sections: consecutive pages are packed into one call until the
+ * budget is reached, so a 5-page note is one call, not five, and a 300-page
+ * book does not make 300 calls. A page is never split across two sections.
+ *
+ * @returns {{passages:object[], sectionTitle:string}[]}
+ */
+export function planPageChunks(passages, chunkChars) {
+  const limit = Math.max(600, Math.round(chunkChars));
+  // Group by page first. A page is the smallest unit here, so it is never cut
+  // between two sections (the page citation would become a half-truth).
+  const pageGroups = [];
+  for (const passage of passages) {
+    const pageNumber = Number(passage.pageNumber) || 1;
+    if (pageGroups.length === 0 || pageGroups.at(-1).pageNumber !== pageNumber) {
+      pageGroups.push({ pageNumber, passages: [] });
+    }
+    pageGroups.at(-1).passages.push(passage);
+  }
+
+  const sections = [];
+  let current = [];
+  let pages = [];
+  let used = 0;
+  const flush = () => {
+    if (current.length > 0) {
+      sections.push({ passages: current, sectionTitle: rangeLabel(pages) });
+      current = [];
+      pages = [];
+      used = 0;
+    }
+  };
+
+  for (const group of pageGroups) {
+    const cost = group.passages.reduce((sum, passage) => sum + String(passage.text ?? '').length + 80, 0);
+    if (current.length > 0 && used + cost > limit) flush();
+    current.push(...group.passages);
+    pages.push(group.pageNumber);
+    used += cost;
+  }
+  flush();
+  return sections.length > 0 ? sections : [{ passages: [], sectionTitle: '' }];
+}
+
+/**
+ * Chapter/topic sections: consecutive passages with the same heading form one
+ * section. A heading that runs past the budget is split, so one long chapter
+ * still cannot overflow a model call.
+ *
+ * @returns {{passages:object[], sectionTitle:string}[]}
+ */
+export function planHeadingChunks(passages, chunkChars) {
+  const groups = [];
+  let current = [];
+  let heading = null;
+  for (const passage of passages) {
+    const nextHeading = passage.heading ?? null;
+    if (current.length > 0 && nextHeading !== heading) {
+      groups.push({ heading, passages: current });
+      current = [];
+    }
+    heading = nextHeading;
+    current.push(passage);
+  }
+  if (current.length > 0) groups.push({ heading, passages: current });
+
+  const sections = [];
+  for (const group of groups) {
+    const parts = planSummaryChunks(group.passages, chunkChars);
+    const fallbackTitle = rangeLabel(group.passages.map((p) => p.pageNumber));
+    parts.forEach((part) => {
+      const title = group.heading || fallbackTitle;
+      sections.push({ passages: part, sectionTitle: title });
+    });
+  }
+  return sections.length > 0 ? sections : [{ passages: [], sectionTitle: '' }];
+}
+
 /**
  * Remove content repeated between summary pages.
  *
@@ -75,8 +198,14 @@ export function planSummaryChunks(passages, chunkChars) {
  * content line is dropped from the later page.
  */
 export function dedupeSummaryPages(pages) {
-  const seen = new Set();
+  // A repeated line is a duplicate only inside the same document. Two different
+  // documents can legitimately contain the same sentence, and dropping it from
+  // the second one made that section look emptier than its source was.
+  const seenByDocument = new Map();
   return pages.map((page) => {
+    const documentKey = String(page.documentId ?? page.document ?? '');
+    const seen = seenByDocument.get(documentKey) ?? new Set();
+    seenByDocument.set(documentKey, seen);
     const kept = [];
     for (const line of String(page.summary ?? '').split('\n')) {
       const trimmed = line.trim();
@@ -153,8 +282,13 @@ function stripLeadingHeading(text, passage) {
 function rankSentences(passages) {
   const total = Math.max(1, passages.length);
   const documentFrequency = new Map();
+  // A PDF line break inside one sentence is layout, not punctuation. It used
+  // to survive into the summary, where it split the sentence in two and made
+  // claim verification compare two fragments instead of the real claim.
   const perPassage = passages.map((passage) =>
-    sentences(passage.text).map((sentence) => stripLeadingHeading(sentence, passage)).filter((s) => s.length >= 40),
+    sentences(passage.text)
+      .map((sentence) => stripLeadingHeading(sentence, passage).replace(/\s+/g, ' ').trim())
+      .filter((s) => s.length >= 40),
   );
 
   perPassage.forEach((list) => {
@@ -175,7 +309,11 @@ function rankSentences(passages) {
       const tokens = contentTokens(sentence);
       if (tokens.length < 4) return;
       const weight = tokens.reduce((sum, token) => sum + rarity(token), 0) / Math.sqrt(tokens.length);
-      const bonus = DEFINITION_HINTS.some((re) => re.test(sentence)) ? 1.25 : 1;
+      // A definition, a formula or a worked example is what a revision summary
+      // must not lose, so those sentences get a small nudge up the ranking.
+      const definitionBonus = DEFINITION_HINTS.some((re) => re.test(sentence)) ? 1.25 : 1;
+      const formulaBonus = FORMULA_HINTS.test(sentence) ? 1.15 : 1;
+      const bonus = definitionBonus * formulaBonus;
       const positionBonus = 1 + Math.max(0, 0.2 - sentenceIndex * 0.03);
       scored.push({
         text: sentence.trim(),
@@ -240,7 +378,10 @@ export function buildLocalSummary({ passages, length, language, keyTerms = [], d
   // The first picked sentence usually states the subject; lead with it, and
   // never repeat that same sentence as a bullet underneath itself.
   const overviewSource = picked[0] ?? null;
-  const pointSources = picked.length > 1 ? picked.slice(1) : picked;
+  // The overview already states the first picked sentence. Listing it again as
+  // a bullet made a short document repeat itself. With one picked sentence the
+  // key-point list is empty, which is honest: there is only one fact.
+  const pointSources = picked.length > 1 ? picked.slice(1) : [];
   const points = pointSources.map(
     (item) => `- ${item.text} [${item.passage.idHint ?? item.passage.id ?? 'S1'}]`,
   );
@@ -289,7 +430,7 @@ export function buildLocalSummary({ passages, length, language, keyTerms = [], d
     `**${L.order}**`,
     order || '- Read the material from the start.',
     '',
-    `    _${L.local}_`,
+    `_${L.local}_`,
   ].join('\n');
 
   return { markdown, picked };
@@ -325,12 +466,75 @@ export function createSummaryService({ store, retrieval, provider, config, logge
   /**
    * @param {{learnerId:string, materialIds?:string[]|null, length?:string, language?:'en'|'bn'|null, focus?:string}} params
    */
-  async function summarise({ learnerId, materialIds = null, length = DEFAULT_SUMMARY_LENGTH, language = null, focus = '' }) {
-    const safeLength = SUMMARY_LENGTHS.some((l) => l.id === length) ? length : DEFAULT_SUMMARY_LENGTH;
+  async function summarise({
+    learnerId,
+    materialIds = null,
+    length = null,
+    language = null,
+    focus = '',
+    style = 'overview',
+    studentContext = '',
+  }) {
+    const storedProfile =
+      typeof store.getLearningProfile === 'function'
+        ? await store.getLearningProfile(learnerId).catch(() => null)
+        : null;
+    const learningProfile = presentProfile(learnerId, storedProfile);
+    const chosenLevel = educationSummary(learningProfile);
+    // The student's class picks the detail when the request does not. An
+    // explicit choice in the form still wins.
+    const requestedLength = SUMMARY_LENGTHS.some((l) => l.id === length) ? length : null;
+    const safeLength = requestedLength ?? defaultSummaryLength(chosenLevel.levelId);
+    const safeStyle = SUMMARY_STYLES.some((entry) => entry.id === style) ? style : 'overview';
+    const resolvedStudentContext = studentContext || describeEducation(learningProfile);
 
     const all = await retrieval.allPassages(learnerId, materialIds);
+
+    // Validate the requested document ids before anything is read from them.
+    // A stale id (a deleted upload, or a document that failed to index) used to
+    // be dropped in silence, so the summary described fewer documents than the
+    // screen said were selected.
+    const selectionWarnings = [];
+    const requestedIds = Array.isArray(materialIds) && materialIds.length > 0 ? materialIds : null;
+    let allRequestedMissing = false;
+    if (requestedIds) {
+      const missing = [];
+      const notReady = [];
+      for (const id of requestedIds) {
+        let material = null;
+        try {
+          material = await store.getMaterial(id, learnerId);
+        } catch {
+          material = null;
+        }
+        if (!material) missing.push(id);
+        else if (material.status !== 'ready') notReady.push(material.name ?? id);
+      }
+      if (missing.length > 0) {
+        selectionWarnings.push({
+          code: 'material_not_found',
+          message: `${missing.length} selected document${missing.length > 1 ? 's are' : ' is'} no longer in your library, so ${missing.length > 1 ? 'they were' : 'it was'} left out of this summary. Reload the material list and choose again.`,
+        });
+      }
+      if (notReady.length > 0) {
+        selectionWarnings.push({
+          code: 'material_not_ready',
+          message: `These selected documents have no readable text yet, so they were left out: ${notReady.join(', ')}. Check My Materials for what happened during upload.`,
+        });
+      }
+      allRequestedMissing = missing.length === requestedIds.length;
+    }
+
     if (all.length === 0) {
       const materials = await store.listMaterials(learnerId);
+      if (allRequestedMissing) {
+        return {
+          ok: false,
+          code: 'material_not_found',
+          message:
+            'The selected documents are no longer in your library. Reload the material list and choose a document again.',
+        };
+      }
       return {
         ok: false,
         code: materials.length === 0 ? 'no_materials' : 'no_passages',
@@ -354,19 +558,30 @@ export function createSummaryService({ store, retrieval, provider, config, logge
         (a.index ?? 0) - (b.index ?? 0),
     );
 
-    const documents = [...new Set(ordered.map((p) => p.documentName))];
-    const detected = ordered.find((p) => p.material?.language)?.material?.language ?? null;
-
-    // Lead-sentence candidate for the Overview: a short, real excerpt we can
-    // quote without asking the model to invent one.
-    let overviewSource = null;
-    if (documents.length === 1) {
-      const firstPassage = ordered[0];
-      const rawText = firstPassage.text.slice(0, 1400);
-      if (rawText.trim().length >= 40) {
-        overviewSource = { text: rawText, passage: { id: firstPassage.id, idHint: firstPassage.id, documentName: firstPassage.documentName, pageNumber: firstPassage.pageNumber } };
+    // Group by document identity, not by display name. Two separate uploads can
+    // share a file name ("notes.pdf" saved twice), and grouping by name merged
+    // their passages into one section: facts from one PDF were then summarised
+    // under the other PDF's heading.
+    const byDocument = new Map();
+    for (const passage of ordered) {
+      const key = String(passage.materialId ?? passage.material?.id ?? passage.documentName ?? 'Document');
+      if (!byDocument.has(key)) {
+        byDocument.set(key, {
+          key,
+          materialId: passage.materialId ?? passage.material?.id ?? null,
+          material: passage.material ?? null,
+          documentName: passage.documentName ?? 'Document',
+          passages: [],
+        });
       }
+      byDocument.get(key).passages.push(passage);
     }
+    const documentGroups = [...byDocument.values()];
+    // One entry per document. A duplicated name stays listed twice, because it
+    // really is two separate documents.
+    const documents = documentGroups.map((group) => group.documentName);
+    const detected = ordered.find((p) => p.material?.language)?.material?.language ?? null;
+    const warnings = [...selectionWarnings];
 
     const resolvedLanguage = language ?? detected ?? 'en';
 
@@ -379,55 +594,83 @@ export function createSummaryService({ store, retrieval, provider, config, logge
     // leave the others out, while the header still claimed every document had
     // been covered. Each document now gets its own summary section.
     const chunks = [];
-    const byDocument = new Map();
-    for (const passage of ordered) {
-      const key = String(passage.documentName ?? 'Document');
-      if (!byDocument.has(key)) byDocument.set(key, []);
-      byDocument.get(key).push(passage);
-    }
-    for (const [documentName, documentPassages] of byDocument) {
-      const parts = planSummaryChunks(documentPassages, Math.round(budget));
+    // Each document is summarised in its own language when the student asked
+    // for "follow the material". A Bangla chapter next to an English chapter
+    // used to be forced into the first document's language.
+    const documentLanguages = new Map();
+    for (const group of documentGroups) {
+      const firstLanguage = group.passages.find((p) => p.material?.language)?.material?.language ?? null;
+      documentLanguages.set(group.key, firstLanguage);
+      const documentLanguage = language ?? firstLanguage ?? 'en';
+      const parts =
+        safeStyle === 'page'
+          ? planPageChunks(group.passages, Math.round(budget))
+          : safeStyle === 'chapter' || safeStyle === 'topic'
+            ? planHeadingChunks(group.passages, Math.round(budget))
+            : planSummaryChunks(group.passages, Math.round(budget)).map((part) => ({
+                passages: part,
+                sectionTitle: '',
+              }));
       parts.forEach((part, index) => {
         chunks.push({
-          documentName,
+          materialId: group.materialId,
+          documentName: group.documentName,
           documentPart: index + 1,
           documentParts: parts.length,
-          passages: part,
+          language: documentLanguage,
+          sectionTitle: part.sectionTitle ?? '',
+          passages: part.passages,
         });
       });
     }
-
-    if (!overviewSource && documents.length === 1 && ordered.length > 0) {
-      const candidate = ordered.find((p) => p.text.trim().length >= 40) ?? ordered[0];
-      overviewSource = { text: candidate.text.slice(0, 1400), passage: { id: candidate.id, idHint: candidate.id, documentName: candidate.documentName, pageNumber: candidate.pageNumber } };
+    const languageSet = new Set(
+      [...documentLanguages.entries()]
+        .filter(([, value]) => value === 'en' || value === 'bn')
+        .map(([, value]) => value),
+    );
+    if (!language && languageSet.size > 1) {
+      warnings.push({
+        code: 'mixed_language_summary',
+        message:
+          'The selected documents are written in different languages, so each section follows the language of its own document.',
+      });
     }
 
     const keyTerms = extractKeyTerms(ordered, { limit: safeLength === 'detailed' ? 16 : 10 });
 
-    const warnings = [];
     const notes = [];
     const unsupportedQuotes = [];
+    const unsupportedClaims = [];
     const pages = [];
     let globalCitationOffset = 0;
     let usedChars = 0;
     let passagesUsed = 0;
     let chunksFailed = 0;
+    let contextTruncated = false;
     let liveChunks = 0;
     let lastError = null;
 
     for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
       const chunk = chunks[chunkIndex].passages;
       const documentName = chunks[chunkIndex].documentName;
+      const documentId = chunks[chunkIndex].materialId ?? null;
       const documentPart = chunks[chunkIndex].documentPart;
       const documentParts = chunks[chunkIndex].documentParts;
+      const chunkLanguage = chunks[chunkIndex].language ?? resolvedLanguage;
+      const sectionTitle = chunks[chunkIndex].sectionTitle ?? '';
       if (chunk.length === 0) continue;
 
       const prepared = preparePassages(chunk.map((p) => ({ ...p, score: undefined })), {
-        contextChars: Math.round(budget),
+        // The chunk planner already fits this budget. The small allowance stops
+        // preparePassages' 200-character tail guard from dropping a short final
+        // passage that really fits: content must not vanish between planning
+        // and the model call.
+        contextChars: Math.round(budget) + 240,
       });
       notes.push(...prepared.notes);
       usedChars += prepared.usedChars;
       passagesUsed += prepared.passages.length;
+      if (prepared.truncated) contextTruncated = true;
 
       // [S#] ids are global across the document, so a citation on summary page
       // three opens the passage it names rather than one from page one.
@@ -446,9 +689,14 @@ export function createSummaryService({ store, retrieval, provider, config, logge
             messages: buildSummaryMessages({
               passages,
               length: safeLength,
-              language: resolvedLanguage,
+              language: chunkLanguage,
               focus,
-              documents,
+              // Only the document whose passages are in this call. Passing every
+              // selected name let the model mention a file it was never given.
+              documents: [documentName],
+              style: safeStyle,
+              sectionTitle,
+              studentContext: resolvedStudentContext,
             }),
             temperature: 0.3,
             maxTokens: safeLength === 'detailed' ? 2600 : 1700,
@@ -482,9 +730,9 @@ export function createSummaryService({ store, retrieval, provider, config, logge
         const local = buildLocalSummary({
           passages: passages.map((p) => ({ ...p, idHint: p.id })),
           length: safeLength,
-          language: resolvedLanguage,
+          language: chunkLanguage,
           keyTerms: [],
-          documents,
+          documents: [documentName],
         });
         chunkText = local.markdown;
       }
@@ -502,16 +750,34 @@ export function createSummaryService({ store, retrieval, provider, config, logge
       }
       unsupportedQuotes.push(...findUnsupportedQuotes(cleanedChunk, passages));
 
+      // Check the claims themselves, not only the ids: a sentence that cites a
+      // real passage but states a number or a subject that passage never
+      // mentions is flagged instead of being shown as sourced.
+      const claimCheck = verifyClaimSupport(cleanedChunk, passages);
+      for (const claim of claimCheck.claims) {
+        if (claim.status === 'unsupported') {
+          unsupportedClaims.push({ ...claim, document: documentName, summaryPage: chunkIndex + 1 });
+        }
+      }
+
+      // Page references describe what was actually sent to the model and
+      // cited, not the planned chunk. A passage dropped by the context budget
+      // must not appear in the page range.
       const pageNumbers = [
-        ...new Set(chunk.map((p) => Number(p.pageNumber)).filter((n) => Number.isFinite(n))),
+        ...new Set(prepared.passages.map((p) => Number(p.pageNumber)).filter((n) => Number.isFinite(n))),
       ].sort((a, b) => a - b);
 
       pages.push({
         page: chunkIndex + 1,
         total: chunks.length,
         document: documentName,
+        documentId,
+        verification: claimCheck.counts,
         documentPart,
         documentParts,
+        sectionTitle,
+        style: safeStyle,
+        language: chunkLanguage,
         summary: cleanedChunk,
         citations: validated.citations,
         generationMode: chunkLive ? 'live' : 'demo',
@@ -533,6 +799,119 @@ export function createSummaryService({ store, retrieval, provider, config, logge
         message: `${unsupportedQuotes.length} quotation${unsupportedQuotes.length > 1 ? 's' : ''} could not be found in the supplied passages. Treat them with suspicion.`,
       });
     }
+    if (unsupportedClaims.length > 0) {
+      warnings.push({
+        code: 'summary_claim_unsupported',
+        message: `${unsupportedClaims.length} sentence${unsupportedClaims.length > 1 ? 's' : ''} could not be matched to the passage ${unsupportedClaims.length > 1 ? 'they cite' : 'it cites'}. Open the cited page before you rely on ${unsupportedClaims.length > 1 ? 'them' : 'it'}.`,
+        claims: unsupportedClaims.slice(0, 5).map((claim) => ({
+          text: claim.text,
+          citations: claim.citations,
+          reason: claim.reason,
+          document: claim.document,
+          summaryPage: claim.summaryPage,
+        })),
+      });
+    }
+
+    // Page coverage. A summary must never quietly describe only part of a
+    // document, so pages that produced no readable text are named in a warning
+    // that the summary screen already shows.
+    const indexedByDocument = new Map();
+    for (const passage of all) {
+      const key = String(passage.materialId ?? passage.material?.id ?? passage.documentName ?? 'Document');
+      if (!indexedByDocument.has(key)) indexedByDocument.set(key, new Set());
+      const pageNumber = Number(passage.pageNumber);
+      if (Number.isInteger(pageNumber) && pageNumber > 0) indexedByDocument.get(key).add(pageNumber);
+    }
+    const coverage = [];
+    for (const group of documentGroups) {
+      const pageCount = Number(group.material?.pageCount) || 0;
+      const covered = indexedByDocument.get(group.key) ?? new Set();
+      const missing = [];
+      for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+        if (!covered.has(pageNumber)) missing.push(pageNumber);
+      }
+      if (pageCount < 1) {
+        coverage.push({
+          materialId: group.materialId,
+          documentName: group.documentName,
+          pageCount: 0,
+          processedPages: [...covered].sort((a, b) => a - b),
+          missingPages: [],
+          reviewPages: [],
+          complete: true,
+        });
+        continue;
+      }
+      if (missing.length === 0) {
+        coverage.push({
+          materialId: group.materialId,
+          documentName: group.documentName,
+          pageCount,
+          processedPages: [...covered].filter((n) => n >= 1 && n <= pageCount).sort((a, b) => a - b),
+          missingPages: [],
+          reviewPages: [],
+          complete: true,
+        });
+        continue;
+      }
+      // A page stored for review (a scan, a damaged text layer) is a different
+      // problem from a page that was never extracted, so they are reported apart.
+      const reviewOnly = new Set();
+      try {
+        if (group.materialId && typeof store.readPassages === 'function') {
+          for (const passage of (await store.readPassages(group.materialId)) ?? []) {
+            if (passage?.source !== 'quarantined') continue;
+            const pageNumber = Number(passage.pageNumber);
+            if (missing.includes(pageNumber)) reviewOnly.add(pageNumber);
+          }
+        }
+      } catch {
+        // Coverage reporting is advisory: it must never fail a summary.
+      }
+      const notRead = missing.filter((pageNumber) => !reviewOnly.has(pageNumber));
+      // What the screen shows as "pages read" and "pages not read". A page in
+      // review was extracted but is unreliable, so it is named apart.
+      coverage.push({
+        materialId: group.materialId,
+        documentName: group.documentName,
+        pageCount,
+        processedPages: [...covered].filter((n) => n >= 1 && n <= pageCount).sort((a, b) => a - b),
+        missingPages: notRead.slice().sort((a, b) => a - b),
+        reviewPages: [...reviewOnly].sort((a, b) => a - b),
+        complete: false,
+      });
+      if (notRead.length > 0) {
+        warnings.push({
+          code: 'missing_pages',
+          pages: notRead,
+          document: group.documentName,
+          message: `${pageListLabel(notRead)} of "${group.documentName}" gave no readable text, so this summary does not cover ${notRead.length > 1 ? 'those pages' : 'that page'}.`,
+        });
+      }
+      if (reviewOnly.size > 0) {
+        const list = [...reviewOnly].sort((a, b) => a - b);
+        warnings.push({
+          code: 'unprocessed_pages',
+          pages: list,
+          document: group.documentName,
+          message: `${pageListLabel(list)} of "${group.documentName}" could not be read reliably (scanned or damaged text), so ${list.length > 1 ? 'they were' : 'it was'} left out of this summary. Re-read the file with OCR or correct the text on ${list.length > 1 ? 'those pages' : 'that page'}.`,
+        });
+      }
+    }
+
+    const verificationCounts = pages.reduce(
+      (sum, page) => {
+        const counts = page.verification ?? {};
+        return {
+          verified: sum.verified + (counts.verified ?? 0),
+          unsupported: sum.unsupported + (counts.unsupported ?? 0),
+          cannotJudge: sum.cannotJudge + (counts.cannotJudge ?? 0),
+          uncited: sum.uncited + (counts.uncited ?? 0),
+        };
+      },
+      { verified: 0, unsupported: 0, cannotJudge: 0, uncited: 0 },
+    );
 
     const finalPages = dedupeSummaryPages(pages);
     const citations = finalPages.flatMap((page) => page.citations);
@@ -542,18 +921,33 @@ export function createSummaryService({ store, retrieval, provider, config, logge
         : finalPages
             .map(
               (page) => {
-                const label = page.document
-                  ? `${page.document}${(page.documentParts ?? 1) > 1 ? ` (part ${page.documentPart} of ${page.documentParts})` : ''}`
-                  : `Section ${page.page}`;
-                const range = page.pageRange
-                  ? ` (pages ${page.pageRange.from}\u2013${page.pageRange.to})`
-                  : '';
+                const label = page.sectionTitle
+                  ? `${page.document} \u2014 ${page.sectionTitle}`
+                  : page.document
+                    ? `${page.document}${(page.documentParts ?? 1) > 1 ? ` (part ${page.documentPart} of ${page.documentParts})` : ''}`
+                    : `Section ${page.page}`;
+                const range = page.pdfPages?.length
+                  ? ` (${pageRangeText(page.pdfPages)})`
+                  : page.pageRange
+                    ? ` (pages ${page.pageRange.from}\u2013${page.pageRange.to})`
+                    : '';
                 return `## ${label}${range}\n\n${page.summary}`;
               },
             )
             .join('\n\n');
     const cleaned = clampAnswer(combined);
     const generationMode = liveChunks === 0 ? 'demo' : 'live';
+    const title =
+      documents.length === 1
+        ? `Summary of ${documents[0]}`
+        : `Combined summary of ${documents.length} documents`;
+    if (contextTruncated) {
+      warnings.push({
+        code: 'summary_context_truncated',
+        message:
+          'Some passages were shortened to fit the summary context budget. The cited pages are the ones actually used.',
+      });
+    }
     const fallback =
       chunksFailed > 0
         ? lastError ?? { code: 'summary_chunk_failed', message: 'Some sections could not be summarised by the AI provider.' }
@@ -568,6 +962,8 @@ export function createSummaryService({ store, retrieval, provider, config, logge
 
     return {
       ok: true,
+      title,
+      documents,
       summary: cleaned,
       // Summary pages are the pagination unit. `page` counts summary pages;
       // `pageRange` and `pdfPages` are the original PDF page numbers, which are
@@ -579,9 +975,16 @@ export function createSummaryService({ store, retrieval, provider, config, logge
       citations,
       keyTerms,
       warnings,
+      // Per document: how many pages it has, which were read, which gave no
+      // text and which are waiting for review. The screen lists them so the
+      // student can see the summary's real coverage.
+      coverage,
       unsupportedQuotes,
+      verification: verificationCounts,
       language: resolvedLanguage,
       length: safeLength,
+      style: safeStyle,
+      level: chosenLevel,
       provenance,
       stats: {
         documents,
@@ -591,7 +994,7 @@ export function createSummaryService({ store, retrieval, provider, config, logge
         chunksFailed,
         complete: chunksFailed === 0,
         contextCharsUsed: usedChars,
-        truncated: false,
+        truncated: contextTruncated,
       },
     };
   }

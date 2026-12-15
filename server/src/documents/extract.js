@@ -21,6 +21,8 @@ import { docxToText, odtToText, legacyDocToText, rtfToText, detectDocumentFormat
 import { detectTables } from './tables.js';
 import { renderPdfPages, countPageImages, canvasAvailable } from './render.js';
 import { extractPdfFigures } from './figures.js';
+import { mergeScriptRuns } from './mathtext.js';
+import { repairBanglaSpacing } from './ocr.js';
 
 const PAGE_LIMIT = 600;
 const MAX_CHARS = 4_000_000;
@@ -63,6 +65,52 @@ function damageRatio(text) {
   if (!text) return 1;
   const bad = (text.match(/[\uFFFD\u25A1]/g) ?? []).length;
   return bad / text.length;
+}
+
+/**
+ * Detect the common legacy Bengali PDF font mapping failure.
+ *
+ * Some PDFs paint Bengali glyphs correctly but expose a non-Unicode text layer:
+ * pre-base vowel signs appear before consonants (for example, "েদহ"), and
+ * Latin glyph codes can be spliced into Bengali words. Those strings look like
+ * Bengali to a language detector, so they used to be indexed as if they were
+ * sound. This conservative check only flags repeated orthographically
+ * impossible vowel placement or repeated mixed-script word fragments.
+ */
+export function hasLegacyBanglaMapping(input) {
+  const text = String(input ?? '');
+  const letters = (text.match(/[\u0985-\u09B9\u09DC-\u09DF\u09F0-\u09F1]/g) ?? []).length;
+  if (letters < 40) return false;
+
+  const leadingVowels = (text.match(/(?:^|[^\u0980-\u09FF])[\u09BE-\u09CC\u09D7\u09E2\u09E3](?=[\u0985-\u09B9\u09DC-\u09DF])/g) ?? []).length;
+  const latinInsideBangla = (text.match(/[\u0980-\u09FF][A-Za-z][\u0980-\u09FF]/g) ?? []).length;
+  return (leadingVowels >= 3 && leadingVowels / letters >= 0.003) || latinInsideBangla >= 2;
+}
+
+/** Find legacy-mapped pages in an already stored passage list. */
+export function legacyBanglaPagesFromPassages(passages) {
+  const pageText = new Map();
+  const correctedPages = new Set();
+  for (const passage of Array.isArray(passages) ? passages : []) {
+    const pageNumber = Number(passage?.pageNumber);
+    if (!Number.isInteger(pageNumber) || pageNumber < 1) continue;
+    if (passage.source === 'corrected') {
+      correctedPages.add(pageNumber);
+      continue;
+    }
+    if (passage.source === 'figure') continue;
+    const chunks = pageText.get(pageNumber) ?? [];
+    chunks.push({ index: Number(passage.index) || 0, text: String(passage.text ?? '') });
+    pageText.set(pageNumber, chunks);
+  }
+
+  const pages = new Set();
+  for (const [pageNumber, chunks] of pageText) {
+    if (correctedPages.has(pageNumber)) continue;
+    const text = chunks.sort((a, b) => a.index - b.index).map((chunk) => chunk.text).join('\n');
+    if (hasLegacyBanglaMapping(text)) pages.add(pageNumber);
+  }
+  return pages;
 }
 
 function looksBinary(buffer) {
@@ -114,23 +162,31 @@ async function loadPdfJs() {
  */
 export async function pdfOverviewText(buffer) {
   const pdfjs = await loadPdfJs();
+  // Keep the loading task, not just the document proxy: pdfjs v6 tears a PDF
+  // down through the task. Opening a second task to destroy (as this used to)
+  // left the first parsed document in memory until the process ended.
+  const task = pdfjs.getDocument({ data: new Uint8Array(buffer), isEvalSupported: false, verbosity: 0 });
   let doc;
   try {
-    doc = await pdfjs.getDocument({ data: new Uint8Array(buffer), isEvalSupported: false, verbosity: 0 }).promise;
-  } catch (err) {
+    doc = await task.promise;
+  } catch {
+    await task.destroy().catch(() => {});
     // If we cannot even open the PDF, fall back to an empty overview.
     return '';
   }
   const limit = Math.min(doc.numPages, 3);
   const parts = [];
-  for (let pageNumber = 1; pageNumber <= limit; pageNumber += 1) {
-    const page = await doc.getPage(pageNumber);
-    const content = await page.getTextContent();
-    const text = itemsToText(content.items);
-    if (text) parts.push(text);
-    page.cleanup();
+  try {
+    for (let pageNumber = 1; pageNumber <= limit; pageNumber += 1) {
+      const page = await doc.getPage(pageNumber);
+      const content = await page.getTextContent();
+      const text = itemsToText(content.items);
+      if (text) parts.push(text);
+      page.cleanup();
+    }
+  } finally {
+    await task.destroy().catch(() => {});
   }
-  await pdfjs.getDocument({ data: new Uint8Array(buffer), isEvalSupported: false, verbosity: 0 }).destroy().catch(() => {});
   return normaliseText(parts.join('\n')).slice(0, 1400);
 }
 
@@ -145,6 +201,29 @@ export async function pdfOverviewText(buffer) {
  * fraction of the font size, while glyphs inside one word sit next to each
  * other.
  */
+/** Join the runs of one line into readable text. */
+function joinLineParts(parts) {
+  let text = '';
+  let previous = null;
+  for (const part of [...parts].sort((a, b) => a.x - b.x)) {
+    if (previous && text && !/\s$/.test(text) && !/^\s/.test(part.str)) {
+      const gap = part.x - (previous.x + previous.width);
+      if (!part.script) {
+        // A power or index belongs to the word before it, so the space after
+        // one is judged against the exponent's own width, not the line's: the
+        // next letter of H₂O sits as close as that, while "² = ..." keeps the
+        // normal word gap.
+        // 0.15em is wider than normal kerning and narrower than a word space.
+        const limit = previous.script ? previous.size * 0.5 : previous.size * 0.15;
+        if (gap > limit) text += ' ';
+      }
+    }
+    text += part.str;
+    previous = part;
+  }
+  return text.replace(/\s+/g, ' ').trim();
+}
+
 function itemsToText(items) {
   const lines = new Map();
   for (const item of items) {
@@ -160,27 +239,25 @@ function itemsToText(items) {
     });
     lines.set(y, line);
   }
-  return [...lines.entries()]
+
+  const grouped = [...lines.entries()]
     .sort((a, b) => b[0] - a[0]) // PDF y grows upward
-    .map(([, parts]) => {
-      let text = '';
-      let previous = null;
-      for (const part of parts.sort((a, b) => a.x - b.x)) {
-        if (previous && text && !/\s$/.test(text) && !/^\s/.test(part.str)) {
-          const gap = part.x - (previous.x + previous.width);
-          // 0.15em is wider than normal kerning and narrower than a word space.
-          if (gap > previous.size * 0.15) text += ' ';
-        }
-        text += part.str;
-        previous = part;
-      }
-      return text.replace(/\s+/g, ' ').trim();
-    })
+    .map(([y, parts]) => ({
+      y,
+      parts: parts.sort((a, b) => a.x - b.x),
+      size: parts.reduce((max, part) => Math.max(max, part.size), 0),
+    }));
+
+  // A power or an index is drawn as its own smaller run, often on a slightly
+  // different baseline. Reattach it so "E = mc" and "2" read as one equation
+  // rather than two unrelated lines.
+  return mergeScriptRuns(grouped)
+    .map((line) => joinLineParts(line.parts))
     .filter((line) => line.length > 0)
     .join('\n');
 }
 
-async function extractPdf(buffer, { ocr = null, figures = null } = {}) {
+async function extractPdf(buffer, { ocr = null, figures = null, onProgress = null } = {}) {
   const warnings = [];
   const pdfjs = await loadPdfJs();
 
@@ -213,6 +290,7 @@ async function extractPdf(buffer, { ocr = null, figures = null } = {}) {
   const pages = [];
   const tables = [];
   const pagesWithoutText = [];
+  const legacyBanglaPages = [];
   const imagePages = [];
   const imageCountByPage = new Map();
   let imageCount = 0;
@@ -234,10 +312,16 @@ async function extractPdf(buffer, { ocr = null, figures = null } = {}) {
       const plainItems = tableItemIndexes.size > 0
         ? content.items.filter((item, index) => !tableItemIndexes.has(index))
         : content.items;
-      const text = normaliseText(itemsToText(plainItems));
+      const text = normaliseText(repairBanglaSpacing(itemsToText(plainItems)));
+      const tableText = pageTables.flatMap((table) => table.rows.flat()).join(' ');
+      if (hasLegacyBanglaMapping(`${text}\n${tableText}`)) legacyBanglaPages.push(pageNumber);
       if (text) pages.push({ pageNumber, text, source: 'text' });
       else if (pageTables.length === 0) pagesWithoutText.push(pageNumber);
       for (const table of pageTables) tables.push(table);
+
+      // Per-page progress. Reading page 300 of a 400-page book used to look
+      // like a frozen request with no way to tell it apart from a failure.
+      if (onProgress) await onProgress({ stage: 'reading', page: pageNumber, pageCount: limit });
 
       const images = await countPageImages(page, pdfjs);
       imageCountByPage.set(pageNumber, images);
@@ -259,31 +343,39 @@ async function extractPdf(buffer, { ocr = null, figures = null } = {}) {
     languages: ocr?.languages ?? null,
     confidence: null,
     failed: [],
+    lowConfidencePages: [],
+    legacyBanglaPages,
+    recoveredLegacyBanglaPages: [],
+    unresolvedLegacyBanglaPages: [],
   };
+  const minConfidence = Number.isFinite(ocr?.minConfidence) ? ocr.minConfidence : 60;
 
   // A page with neither text nor an embedded image is blank (or vector-only).
   // Rendering and OCRing it wastes seconds and then reports a false failure.
   const blankPages = pagesWithoutText.filter((pageNumber) => (imageCountByPage.get(pageNumber) ?? 0) === 0);
   const scannedPages = pagesWithoutText.filter((pageNumber) => (imageCountByPage.get(pageNumber) ?? 0) > 0);
+  const pagesNeedingOcr = [...new Set([...scannedPages, ...legacyBanglaPages])].sort((a, b) => a - b);
   if (blankPages.length > 0) {
     warnings.push({
       code: 'blank_page',
       message: `Page(s) ${blankPages.join(', ')} have no text layer and no embedded image. They look blank and were not OCR-processed.`,
     });
   }
-  if (scannedPages.length > 0 && ocr) {
+  if (pagesNeedingOcr.length > 0 && ocr) {
     if (!ocr.enabled) {
       warnings.push({
         code: 'ocr_disabled',
-        message:
-          'This PDF has pages with no text layer, and OCR is turned off on this server. Those pages cannot be searched until OCR is enabled.',
+        message: legacyBanglaPages.length > 0
+          ? `OCR is off. The Bengali text layer on page(s) ${legacyBanglaPages.join(', ')} uses an unreliable legacy font mapping.`
+          : 'This PDF has pages with no text layer, and OCR is turned off on this server. Those pages cannot be searched until OCR is enabled.',
       });
     } else {
-      const wanted = scannedPages.slice(0, ocr.maxPages);
-      if (scannedPages.length > wanted.length) {
+      const wanted = pagesNeedingOcr.slice(0, ocr.maxPages);
+      if (onProgress) await onProgress({ stage: 'ocr', page: 0, pageCount: wanted.length });
+      if (pagesNeedingOcr.length > wanted.length) {
         warnings.push({
           code: 'ocr_page_limit',
-          message: `Only the first ${wanted.length} of ${scannedPages.length} scanned pages were OCR-processed (limit OCR_MAX_PAGES).`,
+          message: `Only the first ${wanted.length} of ${pagesNeedingOcr.length} scanned or unreadable pages were OCR-processed (limit OCR_MAX_PAGES).`,
         });
       }
       const rendered = await renderPdfPages(buffer, {
@@ -294,20 +386,63 @@ async function extractPdf(buffer, { ocr = null, figures = null } = {}) {
       if (!rendered.available) {
         warnings.push({
           code: 'ocr_unavailable',
-          message: 'The OCR renderer is not installed on this server, so scanned pages could not be read.',
+          message: 'The OCR renderer is not installed on this server, so scanned or unreadable pages could not be read.',
         });
       } else {
-        const recognition = await ocr.recognizeMany(rendered.pages);
+        const recognition = await ocr.recognizeMany(
+          rendered.pages,
+          onProgress
+            ? {
+                onPage: async ({ done, total }) => {
+                  await onProgress({ stage: 'ocr', page: done, pageCount: total });
+                },
+              }
+            : undefined,
+        );
+        const pagesByNumber = new Map(pages.map((page) => [page.pageNumber, page]));
+        const legacySet = new Set(legacyBanglaPages);
         for (const result of recognition.results) {
-          pages.push({
-            pageNumber: result.pageNumber,
-            text: normaliseText(result.text),
-            source: 'ocr',
-            ocrConfidence: Math.round(result.confidence),
-          });
+          const confidence = Math.round(result.confidence);
+          const text = normaliseText(repairBanglaSpacing(result.text));
+          const isLegacyPage = legacySet.has(result.pageNumber);
+          if (confidence < minConfidence) ocrInfo.lowConfidencePages.push(result.pageNumber);
+
+          if (isLegacyPage) {
+            const original = pagesByNumber.get(result.pageNumber)?.text ?? '';
+            const sourceBangla = (original.match(/[\u0980-\u09FF]/g) ?? []).length;
+            const recognisedBangla = (text.match(/[\u0980-\u09FF]/g) ?? []).length;
+            const enoughBangla = recognisedBangla >= Math.min(24, Math.max(8, Math.floor(sourceBangla * 0.2)));
+            const usable = confidence >= minConfidence && enoughBangla && !hasLegacyBanglaMapping(text);
+            if (!usable) {
+              ocrInfo.failed.push(result.pageNumber);
+              continue;
+            }
+            const existing = pagesByNumber.get(result.pageNumber);
+            if (existing) {
+              existing.text = text;
+              existing.source = 'ocr';
+              existing.ocrConfidence = confidence;
+            } else {
+              const page = { pageNumber: result.pageNumber, text, source: 'ocr', ocrConfidence: confidence };
+              pages.push(page);
+              pagesByNumber.set(result.pageNumber, page);
+            }
+            // Tables extracted from the same broken text layer must not survive
+            // beside the corrected OCR reading.
+            for (let index = tables.length - 1; index >= 0; index -= 1) {
+              if (tables[index].pageNumber === result.pageNumber) tables.splice(index, 1);
+            }
+            ocrInfo.recoveredLegacyBanglaPages.push(result.pageNumber);
+          } else {
+            const page = { pageNumber: result.pageNumber, text, source: 'ocr', ocrConfidence: confidence };
+            pages.push(page);
+            pagesByNumber.set(result.pageNumber, page);
+          }
           ocrInfo.pages.push(result.pageNumber);
         }
-        ocrInfo.failed = [...new Set([...recognition.failed, ...rendered.failed])];
+        ocrInfo.failed = [...new Set([...ocrInfo.failed, ...recognition.failed, ...rendered.failed])];
+        const recovered = new Set(ocrInfo.recoveredLegacyBanglaPages);
+        ocrInfo.unresolvedLegacyBanglaPages = legacyBanglaPages.filter((pageNumber) => !recovered.has(pageNumber));
         if (recognition.error === 'ocr_unavailable') {
           warnings.push({
             code: 'ocr_unavailable',
@@ -323,6 +458,12 @@ async function extractPdf(buffer, { ocr = null, figures = null } = {}) {
             code: 'ocr_applied',
             message: `OCR read page(s) ${ocrInfo.pages.join(', ')} (${recognition.languages}). OCR text can contain errors; open the cited page to check it.`,
           });
+          if (ocrInfo.lowConfidencePages.length > 0) {
+            warnings.push({
+              code: 'ocr_low_confidence',
+              message: `OCR confidence is low on page(s) ${ocrInfo.lowConfidencePages.join(', ')}. Check those pages against the original image before relying on the text; the summary and answers use the OCR text as written.`,
+            });
+          }
         }
         if (recognition.available && ocrInfo.failed.length > 0) {
           warnings.push({
@@ -331,6 +472,27 @@ async function extractPdf(buffer, { ocr = null, figures = null } = {}) {
           });
         }
       }
+    }
+  }
+
+  if (legacyBanglaPages.length > 0) {
+    if (ocrInfo.recoveredLegacyBanglaPages.length > 0) {
+      warnings.push({
+        code: 'legacy_bangla_ocr_replaced',
+        pages: ocrInfo.recoveredLegacyBanglaPages,
+        message: `OCR replaced the legacy Bengali text layer on page(s) ${ocrInfo.recoveredLegacyBanglaPages.join(', ')}. Check the cited page against the original before relying on it.`,
+      });
+    }
+    const unresolved = ocrInfo.unresolvedLegacyBanglaPages.length > 0
+      ? ocrInfo.unresolvedLegacyBanglaPages
+      : legacyBanglaPages.filter((pageNumber) => !ocrInfo.recoveredLegacyBanglaPages.includes(pageNumber));
+    if (unresolved.length > 0) {
+      ocrInfo.unresolvedLegacyBanglaPages = unresolved;
+      warnings.push({
+        code: 'legacy_bangla_text_layer',
+        pages: unresolved,
+        message: `Page(s) ${unresolved.join(', ')} use a legacy Bengali font mapping. The text is not reliable and was kept for review, not AI answers.`,
+      });
     }
   }
 
@@ -378,11 +540,21 @@ async function extractPdf(buffer, { ocr = null, figures = null } = {}) {
     });
   }
 
-  const joined = pages.map((p) => p.text).join('\n');
-  if (charCount > 0 && damageRatio(joined) > 0.02) {
+  const damagedPages = pages.filter((page) => damageRatio(page.text) > 0.02).map((page) => page.pageNumber);
+  if (damagedPages.length > 0) {
     warnings.push({
       code: 'poor_text_quality',
-      message: 'The PDF text layer is partly damaged, so some passages may look garbled.',
+      pages: damagedPages,
+      message: `The PDF text layer on page(s) ${damagedPages.join(', ')} is partly damaged, so those passages may look garbled.`,
+    });
+  }
+
+  const unresolvedLegacy = new Set(ocrInfo.unresolvedLegacyBanglaPages ?? []);
+  if (unresolvedLegacy.size > 0 && !warnings.some((warning) => warning.code === 'poor_text_quality' && warning.pages?.some((page) => unresolvedLegacy.has(page)))) {
+    warnings.push({
+      code: 'poor_text_quality',
+      pages: [...unresolvedLegacy],
+      message: `The Bengali text layer on page(s) ${[...unresolvedLegacy].join(', ')} could not be recovered reliably. Those passages were kept for review, not AI answers.`,
     });
   }
 
@@ -420,9 +592,17 @@ function imageKind(buffer) {
  * OCR is the only reader; without it the file is stored and the learner is told
  * plainly that it cannot be searched.
  */
-async function extractImage(buffer, { ocr = null } = {}) {
+async function extractImage(buffer, { ocr = null, onProgress = null } = {}) {
   const warnings = [];
-  const ocrInfo = { applied: false, pages: [], languages: ocr?.languages ?? null, confidence: null, failed: [] };
+  const ocrInfo = {
+    applied: false,
+    pages: [],
+    languages: ocr?.languages ?? null,
+    confidence: null,
+    failed: [],
+    lowConfidencePages: [],
+  };
+  const minConfidence = Number.isFinite(ocr?.minConfidence) ? ocr.minConfidence : 60;
   const pages = [];
 
   if (!ocr) {
@@ -447,13 +627,21 @@ async function extractImage(buffer, { ocr = null } = {}) {
       if (recognition.results.length > 0) {
         const text = normaliseText(recognition.results[0].text);
         pages.push({ pageNumber: 1, text, source: 'ocr', ocrConfidence: Math.round(recognition.results[0].confidence) });
+        if (onProgress) await onProgress({ stage: 'ocr', page: 1, pageCount: 1 });
         ocrInfo.applied = true;
         ocrInfo.pages.push(1);
         ocrInfo.confidence = Math.round(recognition.results[0].confidence);
+        if (ocrInfo.confidence < minConfidence) ocrInfo.lowConfidencePages.push(1);
         warnings.push({
           code: 'ocr_applied',
           message: `OCR read this image (${recognition.languages}). OCR text can contain errors; compare it with the original image.`,
         });
+        if (ocrInfo.lowConfidencePages.length > 0) {
+          warnings.push({
+            code: 'ocr_low_confidence',
+            message: `OCR confidence is low (${ocrInfo.confidence}). Compare the extracted text with the original image before relying on it.`,
+          });
+        }
       } else if (recognition.error === 'ocr_unavailable') {
         warnings.push({
           code: 'ocr_unavailable',
@@ -719,7 +907,7 @@ function resolveFormat(buffer, ext, filename, mimeType) {
  * @param {{ buffer: Buffer, filename: string, mimeType?: string }} input
  * @returns {Promise<{kind:string,pageCount:number,pages:{pageNumber:number,text:string}[],warnings:{code:string,message:string}[],charCount:number,language:'en'|'bn'}>}
  */
-export async function extractText({ buffer, filename, mimeType = '', ocr = null, figures = null }) {
+export async function extractText({ buffer, filename, mimeType = '', ocr = null, figures = null, onProgress = null }) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     throw Object.assign(new Error('The uploaded file is empty.'), { code: 'empty_file' });
   }
@@ -730,9 +918,9 @@ export async function extractText({ buffer, filename, mimeType = '', ocr = null,
 
   const result =
     format === 'pdf'
-      ? await extractPdf(buffer, { ocr, figures })
+      ? await extractPdf(buffer, { ocr, figures, onProgress })
       : format === 'image'
-        ? await extractImage(buffer, { ocr })
+        ? await extractImage(buffer, { ocr, onProgress })
         : isPlain
           ? extractPlainText(buffer, filename)
           : extractRichDocument(buffer, format, filename);

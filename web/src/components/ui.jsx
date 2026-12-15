@@ -228,6 +228,14 @@ export function SourceCard({ citation, onInspect }) {
         <span className="source-card__page">
           {bilingual('p.', 'পৃ.')} {citation.pageNumber}
         </span>
+        {citation.source === 'ocr' ? (
+          <span className="source-card__origin">
+            {bilingual('OCR text', 'OCR লেখা')}
+            {Number.isFinite(citation.ocrConfidence) ? ` · ${citation.ocrConfidence}%` : ''}
+          </span>
+        ) : citation.source === 'corrected' ? (
+          <span className="source-card__origin">{bilingual('corrected text', 'সংশোধিত লেখা')}</span>
+        ) : null}
       </div>
       {citation.heading ? <p className="source-card__heading">{citation.heading}</p> : null}
       <p className="source-card__snippet">{citation.snippet}</p>

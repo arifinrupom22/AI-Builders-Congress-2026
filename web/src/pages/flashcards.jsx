@@ -22,6 +22,31 @@ import PageEmptyState from '../components/PageEmptyState.jsx';
 import { FlashArt } from '../components/EmptyArt.jsx';
 import { ScopePicker } from '../components/ScopePicker.jsx';
 import { readSnapshot, saveSnapshot } from '../lib/offline.js';
+
+/** How hard the cards in a deck are. Chosen from the class saved on the profile. */
+const DIFFICULTY_LABELS = {
+  foundation: { en: 'Foundation', bn: 'ফাউন্ডেশন' },
+  standard: { en: 'Standard', bn: 'সাধারণ' },
+  challenge: { en: 'Challenge', bn: 'চ্যালেঞ্জ' },
+};
+
+/**
+ * The class-based default, matching defaultQuizDifficulty on the server.
+ * Class 1–8 foundation, Class 9–10 standard, Class 11–12, HSC and University
+ * challenge. No saved class means standard. This label is only a preview; the
+ * server still decides the deck difficulty when no override is sent.
+ */
+function classDifficulty(levelId) {
+  const numbered = /^class-(\d{1,2})$/.exec(levelId ?? '');
+  if (numbered) {
+    const number = Number(numbered[1]);
+    if (number <= 8) return 'foundation';
+    if (number <= 10) return 'standard';
+    return 'challenge';
+  }
+  if (levelId === 'hsc' || levelId === 'university') return 'challenge';
+  return 'standard';
+}
 import {
   Alert,
   Badge,
@@ -64,15 +89,29 @@ function shuffle(items) {
   return copy;
 }
 
-function GeneratorForm({ limits, materials, onGenerated, onError, busy, setBusy }) {
+function GeneratorForm({
+  limits,
+  materials,
+  onGenerated,
+  onError,
+  busy,
+  setBusy,
+  savedLevelId = null,
+  savedLevelLabel = null,
+}) {
   const { language: uiLanguage } = useApp();
   const bn = uiLanguage === 'bn';
   const [topic, setTopic] = useState('');
   const [count, setCount] = useState(10);
   const [language, setLanguage] = useState('auto');
   const [scope, setScope] = useState([]);
+  // 'auto' follows the saved class; a named value is kept for this deck only.
+  const [difficulty, setDifficulty] = useState('auto');
 
   const maxCards = limits?.maxFlashcards ?? 20;
+  const fromClass = classDifficulty(savedLevelId);
+  const effectiveDifficulty = difficulty === 'auto' ? fromClass : difficulty;
+  const difficultyLabel = DIFFICULTY_LABELS[effectiveDifficulty]?.[bn ? 'bn' : 'en'] ?? effectiveDifficulty;
 
   const submit = async (event) => {
     event.preventDefault();
@@ -83,6 +122,9 @@ function GeneratorForm({ limits, materials, onGenerated, onError, busy, setBusy 
         cardCount: Number(count),
         materialIds: scope.length ? scope : null,
         language: language === 'auto' ? null : language,
+        // Omitted for "from your class", so the server re-reads the saved
+        // profile and the deck stores the difficulty it actually used.
+        difficulty: difficulty === 'auto' ? null : difficulty,
       });
       onGenerated(result);
     } catch (err) {
@@ -143,6 +185,31 @@ function GeneratorForm({ limits, materials, onGenerated, onError, busy, setBusy 
               </select>
             )}
           </Field>
+          <Field
+            label={bn ? 'কাঠিন্য' : 'Difficulty'}
+            hint={
+              difficulty === 'auto'
+                ? savedLevelLabel
+                  ? bn
+                    ? `আপনার শ্রেণি (${savedLevelLabel}) অনুযায়ী: ${difficultyLabel}।`
+                    : `From your class (${savedLevelLabel}): ${difficultyLabel}.`
+                  : bn
+                    ? `সংরক্ষিত শ্রেণি নেই, তাই ${difficultyLabel} ব্যবহার হবে।`
+                    : `No saved class, so ${difficultyLabel} is used.`
+                : bn
+                  ? `এই ডেকের কাঠিন্য: ${difficultyLabel}।`
+                  : `This deck will use ${difficultyLabel}.`
+            }
+          >
+            {({ id }) => (
+              <select id={id} className="ls-input" value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
+                <option value="auto">{bn ? 'আপনার শ্রেণি অনুযায়ী' : 'From your class'}</option>
+                <option value="foundation">{bn ? 'ফাউন্ডেশন' : 'Foundation'}</option>
+                <option value="standard">{bn ? 'সাধারণ' : 'Standard'}</option>
+                <option value="challenge">{bn ? 'চ্যালেঞ্জ' : 'Challenge'}</option>
+              </select>
+            )}
+          </Field>
         </div>
 
         <ScopePicker materials={materials} selected={scope} onChange={setScope} noun="documents" />
@@ -153,8 +220,8 @@ function GeneratorForm({ limits, materials, onGenerated, onError, busy, setBusy 
           </Button>
           <span className="muted-xs">
             {bn
-              ? `আপনার উপকরণ ${count}টি কার্ড সমর্থন করতে না পারলে সার্ভার তথ্য বানিয়ে না করে কম কার্ড বানায়।`
-              : `If your material cannot support ${count} cards, the server builds fewer rather than inventing facts.`}
+              ? `আপনার উপকরণ ${count}টি কার্ড সমর্থন করতে না পারলে সার্ভার তথ্য বানিয়ে না করে কম কার্ড বানায়। এই ডেকের কাঠিন্য: ${difficultyLabel}। পুরোনো ডেক অপরিবর্তিত থাকে।`
+              : `If your material cannot support ${count} cards, the server builds fewer rather than inventing facts. This deck uses ${difficultyLabel}. Older decks are not changed.`}
           </span>
         </div>
       </form>
@@ -183,6 +250,12 @@ function GenerationNotices({ meta }) {
             {bn ? 'এই কার্ডগুলো তার বদলে আপনার উপকরণ থেকে স্থানীয়ভাবে তৈরি।' : 'These cards were built locally from your material instead.'}
           </p>
         </Alert>
+      ) : null}
+      {meta?.deck?.difficulty ? (
+        <p className="muted-xs">
+          {bn ? 'এই ডেকের কাঠিন্য: ' : 'Deck difficulty: '}
+          {DIFFICULTY_LABELS[meta.deck.difficulty]?.[bn ? 'bn' : 'en'] ?? meta.deck.difficulty}
+        </p>
       ) : null}
       {meta?.provenance ? <p className="muted-xs">{serverText(meta.provenance)}</p> : null}
     </>
@@ -399,6 +472,26 @@ export default function FlashcardsPage() {
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  // The saved class only previews the default difficulty. The server still
+  // decides the deck difficulty when "From your class" is sent.
+  const [savedLevel, setSavedLevel] = useState({ levelId: null, label: null });
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .learningProfile()
+      .then((data) => {
+        if (!alive) return;
+        setSavedLevel({
+          levelId: data.profile?.education?.levelId ?? null,
+          label: data.profile?.educationSummary?.levelLabel ?? null,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [learnerId]);
 
   const loadDecks = useCallback(async () => {
     setDecksState('loading');
@@ -459,6 +552,8 @@ export default function FlashcardsPage() {
         <GeneratorForm
           limits={config?.limits}
           materials={materials}
+          savedLevelId={savedLevel.levelId}
+          savedLevelLabel={savedLevel.label}
           busy={busy}
           setBusy={setBusy}
           onError={(err) => {
@@ -562,7 +657,7 @@ export default function FlashcardsPage() {
             </button>
           </div>
         ) : (
-          <ul className="row-list">
+          <ul className="row-list row-list--cards">
             {decks.map((deck) => (
               <li key={deck.id} className="row-list__item">
                 <span className="row-list__icon">
@@ -592,6 +687,11 @@ export default function FlashcardsPage() {
                   </span>
                 </div>
                 <div className="row-list__side row-actions">
+                  {deck.difficulty ? (
+                    <Badge tone="neutral" icon="target">
+                      {DIFFICULTY_LABELS[deck.difficulty]?.[bn ? 'bn' : 'en'] ?? deck.difficulty}
+                    </Badge>
+                  ) : null}
                   {deck.reviewedCards > 0 ? (
                     <Badge tone="accent" icon="target">
                       {bn

@@ -491,6 +491,10 @@ export default function AnswerPage({ route }) {
   const [requestingMic, setRequestingMic] = useState(false);
   const recognitionRef = useRef(null);
   const stoppedByHandRef = useRef(false);
+  // One recognizer at a time, even for two presses in the same frame.
+  const startingRef = useRef(false);
+  // Set when a question is sent while listening: late words stay out of the box.
+  const discardTranscriptRef = useRef(false);
   const canSpeak = useMemo(() => speechSynthesisSupported(), []);
   const canDictate = useMemo(() => speechRecognitionSupported(), []);
   const autoReadIndex = useRef(null);
@@ -662,6 +666,15 @@ export default function AnswerPage({ route }) {
         return;
       }
       if (!session) return;
+      // Sending the question ends dictation; words heard after this must not be
+      // written into the box that the student just emptied.
+      if (recognitionRef.current) {
+        discardTranscriptRef.current = true;
+        stoppedByHandRef.current = true;
+        recognitionRef.current.stop();
+        recognitionRef.current = null;
+        setListening(false);
+      }
       setAsking(true);
       setDictationNotice(null);
       setLiveFollowUp('');
@@ -728,7 +741,8 @@ export default function AnswerPage({ route }) {
       notify('Voice input is not available in this browser. Chrome, Edge and Safari support it.', 'warning');
       return;
     }
-    if (requestingMic || asking) return;
+    if (requestingMic || asking || startingRef.current) return;
+    startingRef.current = true;
     stopSpeech();
     setDictationNotice(null);
 
@@ -736,6 +750,7 @@ export default function AnswerPage({ route }) {
     const access = await requestMicrophoneAccess();
     setRequestingMic(false);
     if (!access.ok) {
+      startingRef.current = false;
       setDictationNotice(access.message);
       notify(access.message, 'error');
       return;
@@ -745,9 +760,13 @@ export default function AnswerPage({ route }) {
       speechLang === 'auto' ? preferredSpeechLanguage({ draft: followUp, appLanguage: language }) : speechLang;
     let failed = false;
     stoppedByHandRef.current = false;
+    discardTranscriptRef.current = false;
+    // Speech adds to what is already typed, like the ask page.
+    const said = String(followUp ?? '').trim();
+    const prefix = said ? `${said} ` : '';
     const recognition = startDictation({
       language: speechLanguage,
-      onInterim: (text) => setFollowUp(text),
+      onInterim: (text) => setFollowUp(`${prefix}${text}`),
       onError: (message) => {
         failed = true;
         setDictationNotice(message);
@@ -755,10 +774,16 @@ export default function AnswerPage({ route }) {
       },
       onEnd: (finalText) => {
         recognitionRef.current = null;
+        startingRef.current = false;
         setListening(false);
         setListeningLanguage(null);
-        const transcript = String(finalText ?? '').trim();
-        if (transcript.length >= 2) {
+        if (discardTranscriptRef.current) {
+          discardTranscriptRef.current = false;
+          return;
+        }
+        const spoken = String(finalText ?? '').trim();
+        const transcript = `${prefix}${spoken}`.trim();
+        if (spoken.length >= 2) {
           // Read, edit, then send: a misheard word must not become the question.
           setFollowUp(transcript);
           setDictationNotice(
@@ -780,7 +805,8 @@ export default function AnswerPage({ route }) {
       setListening(true);
       setListeningLanguage(speechLanguage);
     }
-  }, [listening, canDictate, requestingMic, asking, speechLang, followUp, language, notify, stopSpeech, askFollowUp]);
+    startingRef.current = false;
+  }, [listening, canDictate, requestingMic, asking, speechLang, followUp, language, notify, stopSpeech]);
 
   if (!sessionParam) {
     return (

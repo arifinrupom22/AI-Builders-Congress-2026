@@ -29,6 +29,25 @@ async function loadTesseract() {
   return tesseractPromise;
 }
 
+/**
+ * Remove spaces that split a Bangla word.
+ *
+ * A Bangla vowel sign (matra) and the hasant that joins consonants are
+ * combining marks: they can never start a word. OCR often inserts a space
+ * between a consonant and its vowel sign, which turns "সালোকসংশ্লেষণ" into
+ * "সা েলা ক সং ে ষণ" and makes the word impossible to search. A space before one
+ * of those marks is therefore always OCR noise.
+ *
+ * Only that case is changed. Spaces between real words, and all Latin text, are
+ * left exactly as the engine read them.
+ */
+export function repairBanglaSpacing(text) {
+  return String(text ?? '').replace(
+    /[ \t\u00a0]+(?=[\u0981-\u0983\u09bc\u09be-\u09cd\u09d7\u09e2\u09e3])/g,
+    '',
+  );
+}
+
 export function normaliseOcrLanguages(raw) {
   return String(raw ?? 'eng')
     .split('+')
@@ -62,14 +81,17 @@ export function createOcr({ config, logger = null }) {
     maxPages,
     timeoutMs,
     scale: settings.scale ?? 2,
+    minConfidence: Number.isFinite(settings.minConfidence) ? settings.minConfidence : 60,
 
     /**
      * Recognise a list of page images.
      *
      * @param {{pageNumber:number, png:Buffer}[]} images
+     * @param {{onPage?:(progress:{pageNumber:number, done:number, total:number}) => void|Promise<void>}} [options]
      * @returns {Promise<{available:boolean, languages:string, results:{pageNumber:number,text:string,confidence:number}[], failed:number[], error?:string}>}
      */
-    async recognizeMany(images) {
+    async recognizeMany(images, options = {}) {
+      const onPage = typeof options.onPage === 'function' ? options.onPage : null;
       if (!enabled) return { available: false, languages, results: [], failed: [], error: 'ocr_disabled' };
       if (!Array.isArray(images) || images.length === 0) {
         return { available: true, languages, results: [], failed: [] };
@@ -106,7 +128,7 @@ export function createOcr({ config, logger = null }) {
       }
 
       try {
-        for (const image of images) {
+        for (const [index, image] of images.entries()) {
           try {
             const { data } = await withTimeout(worker.recognize(image.png), image.pageNumber);
             const text = typeof data?.text === 'string' ? data.text.trim() : '';
@@ -117,13 +139,25 @@ export function createOcr({ config, logger = null }) {
             results.push({
               pageNumber: image.pageNumber,
               // OCR often inserts hyphenated line breaks; join them before the
-              // page text reaches the normaliser.
-              text: text.replace(/-\n(?=\p{Ll})/gu, ''),
+              // page text reaches the normaliser. Bangla words are repaired in
+              // the same step, because a space before a vowel sign splits the
+              // word into pieces no search term can match.
+              text: repairBanglaSpacing(text.replace(/-\n(?=\p{Ll})/gu, '')),
               confidence: Number(data?.confidence) || 0,
             });
           } catch (err) {
             logger?.warn('OCR page failed', { pageNumber: image.pageNumber, reason: err?.message });
             failed.push(image.pageNumber);
+          } finally {
+            // Pages are read one at a time, so the caller can show real
+            // per-page progress instead of a long silent wait.
+            if (onPage) {
+              try {
+                await onPage({ pageNumber: image.pageNumber, done: index + 1, total: images.length });
+              } catch {
+                // Progress is advisory; a failed callback must not fail OCR.
+              }
+            }
           }
         }
       } finally {

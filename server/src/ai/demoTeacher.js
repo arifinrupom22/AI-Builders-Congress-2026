@@ -533,6 +533,22 @@ export function buildLiveDigest({ language = 'en', live = null } = {}) {
  * ("আজ সোনার দাম কত?" answered with "upload a PDF"), which reads as a broken
  * answer rather than a busy service. The question was not the problem.
  */
+/**
+ * General knowledge was requested, but this server has no AI provider at all.
+ * Saying the service is "busy" would be false: nothing is configured to ask.
+ */
+export function buildNoProviderAnswer({ language }) {
+  const bn = language === 'bn';
+  return [
+    `**${bn ? 'সাধারণ উত্তর দেওয়ার জন্য কোনো এআই মডেল সেট করা নেই' : 'No AI model is configured for general answers'}**`,
+    bn
+      ? 'এই সার্ভারে কোনো এআই প্রোভাইডার সেট করা নেই, তাই সাধারণ জ্ঞানের উত্তর তৈরি করা যায় না। আপনার উপকরণ থেকে প্রশ্ন করলে উত্তর দেওয়া যাবে, অথবা অ্যাডমিন একটি এআই কী যোগ করতে পারেন।'
+      : 'This server has no AI provider configured, so it cannot answer from general knowledge. Ask about your uploaded material instead, or ask an administrator to add an AI key.',
+    '',
+    `_${bn ? 'আপনার প্রশ্নটি সংরক্ষিত হয়েছে; শুধু সাধারণ উত্তরটি তৈরি হয়নি।' : 'Your question was saved; only the general answer could not be generated.'}_`,
+  ].join('\n');
+}
+
 export function buildAiBusyAnswer({ language }) {
   const bn = language === 'bn';
   return [

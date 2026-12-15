@@ -10,6 +10,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import dotenv from 'dotenv';
+import {
+  resolveUploadCapacity,
+  containerMemoryLimitBytes,
+  clampToHardMax,
+  HARD_MAX_UPLOAD_BYTES,
+} from './uploadCapacity.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const SERVER_ROOT = path.resolve(__dirname, '..');
@@ -339,6 +345,60 @@ if (!supabaseConfigured && envName === 'production') {
   );
 }
 
+/**
+ * Figure understanding. Gemini is the only configured slot that is assumed to
+ * accept an inline image, so the feature stays off (honestly reported) when no
+ * Gemini key exists. It never sends an image to a text-only provider.
+ */
+const visionSlot = [ai, ...(ai.fallbacks ?? [])].find(
+  (slot) => slot?.providerId === 'gemini' && slot.apiKey && slot.baseUrl,
+);
+const visionWanted = (str('VISION') || 'on').toLowerCase() !== 'off';
+const vision = Object.freeze({
+  enabled: visionWanted && Boolean(visionSlot),
+  stage: 2,
+  provider: visionSlot ? 'gemini' : null,
+  model: str('LEARNSPHERE_VISION_MODEL') || visionSlot?.model || 'gemini-2.5-flash',
+  maxFigures: num('VISION_MAX_FIGURES', 6, { min: 1, max: 40 }),
+  timeoutMs: num('VISION_TIMEOUT_MS', 30000, { min: 5000, max: 120000 }),
+});
+
+// 50 MB is the product ceiling for this deployment (a 512 MB Render instance).
+// A larger MAX_UPLOAD_MB is clamped and named in the startup warnings rather
+// than advertised: an upload above this size cannot be parsed reliably here.
+const requestedUploadMb = num('MAX_UPLOAD_MB', 50, { min: 1, max: 500 });
+const configuredMaxUploadBytes = clampToHardMax(requestedUploadMb * 1024 * 1024);
+if (requestedUploadMb * 1024 * 1024 > HARD_MAX_UPLOAD_BYTES) {
+  rejected.push(
+    `MAX_UPLOAD_MB=${requestedUploadMb} (above the supported 50 MB) - using 50 MB`,
+  );
+}
+const uploadCapacity = resolveUploadCapacity({
+  configuredBytes: configuredMaxUploadBytes,
+  memoryLimitBytes: containerMemoryLimitBytes(),
+});
+
+/**
+ * The storage bucket's own per-object limit, when it is lower than the app's.
+ *
+ * Supabase Storage refuses an object above the bucket's `file_size_limit` with
+ * a 413. Advertising the app's 50 MB there would promise a size that can never
+ * be stored, so the startup probe records the bucket figure and the served
+ * limit becomes the smaller of the two. Null means "not known", never "no
+ * limit" - an unknown bucket limit is handled when the upload itself fails.
+ */
+let storageLimitBytes = null;
+
+export function noteStorageLimit(bytes) {
+  const value = Number(bytes);
+  storageLimitBytes = Number.isFinite(value) && value > 0 ? Math.floor(value) : null;
+  return storageLimitBytes;
+}
+
+export function storageLimit() {
+  return storageLimitBytes;
+}
+
 export const config = Object.freeze({
   version: '0.1.0',
   env: envName,
@@ -352,12 +412,28 @@ export const config = Object.freeze({
   dataDir: str('LEARNSPHERE_DATA_DIR') || path.join(SERVER_ROOT, 'data'),
 
   upload: {
-    // A textbook PDF is often over 100 MB, so the default is generous. The
-    // upload is held in memory (multer.memoryStorage), so the cap is bounded
-    // rather than unlimited.
-    maxBytes: num('MAX_UPLOAD_MB', 200, { min: 1, max: 500 }) * 1024 * 1024,
+    // The served cap is the smaller of MAX_UPLOAD_MB (itself clamped to the
+    // 50 MB product ceiling) and a share of the memory this process is allowed
+    // to use. The upload is held in memory and pdfjs needs more while it
+    // parses. See uploadCapacity.js for the rule.
+    hardMaxBytes: HARD_MAX_UPLOAD_BYTES,
+    // A getter, so a bucket limit learned at startup is reflected everywhere
+    // the limit is read: multer, validation, /api/config and the UI.
+    get maxBytes() {
+      return storageLimitBytes ? Math.min(uploadCapacity.maxBytes, storageLimitBytes) : uploadCapacity.maxBytes;
+    },
+    get storageLimited() {
+      return Boolean(storageLimitBytes) && storageLimitBytes < uploadCapacity.maxBytes;
+    },
+    configuredMaxBytes: uploadCapacity.configuredBytes,
+    memoryLimited: uploadCapacity.memoryLimited,
+    memoryLimitBytes: uploadCapacity.memoryLimitBytes,
     maxDocuments: num('MAX_DOCUMENTS', 50, { min: 1, max: 1000 }),
     maxFilesPerRequest: num('MAX_FILES_PER_UPLOAD', 10, { min: 1, max: 50 }),
+    // How long one file may spend being read and indexed before the upload is
+    // stopped with a real message. It must stay below the server's 15-minute
+    // request timeout, so the student always receives an answer.
+    processingTimeoutMs: num('PROCESSING_TIMEOUT_MS', 10 * 60 * 1000, { min: 30_000, max: 14 * 60 * 1000 }),
     // Every extension here has a reader in documents/extract.js. The list is
     // exported through publicConfig() so the upload control can advertise
     // exactly what the server will accept instead of a hard-coded guess.
@@ -448,11 +524,11 @@ export const config = Object.freeze({
   },
 
   /**
-   * Vision descriptions are Stage 2 of Phase 6 and are NOT implemented here. The
-   * switch exists so the UI and the config report the truth: disabled. No code
-   * path in this stage calls an external vision provider.
+   * Vision descriptions are Stage 2: a stored figure crop is sent to the
+   * configured Gemini model and the structured description is stored with its
+   * page, indexed for retrieval and shown beside the original image.
    */
-  vision: Object.freeze({ enabled: false, stage: 0 }),
+  vision,
 
   /**
    * OCR and table/image extraction. OCR is optional on purpose: it costs CPU and
@@ -474,6 +550,9 @@ export const config = Object.freeze({
     timeoutMs: num('OCR_PAGE_TIMEOUT_MS', 60000, { min: 5000, max: 180000 }),
     // 2x is enough for 11pt text and keeps each page image small.
     scale: num('OCR_PAGE_SCALE', 2, { min: 1, max: 4 }),
+    // A page below this mean confidence is listed for review. The text is still
+    // stored, but the student is told which pages need checking.
+    minConfidence: num('OCR_MIN_CONFIDENCE', 60, { min: 0, max: 100 }),
     // Where tesseract.js keeps the downloaded language model. The OS temp
     // directory is writable on Render and never inside the repository.
     cacheDir: str('OCR_CACHE_DIR'),
@@ -598,9 +677,21 @@ export const config = Object.freeze({
       vision: {
         enabled: this.vision.enabled,
         stage: this.vision.stage,
+        provider: this.vision.provider,
+        model: this.vision.enabled ? this.vision.model : null,
+        maxFigures: this.vision.maxFigures,
       },
       limits: {
         maxUploadBytes: this.upload.maxBytes,
+        hardMaxUploadBytes: this.upload.hardMaxBytes,
+        configuredMaxUploadBytes: this.upload.configuredMaxBytes,
+        uploadLimitedByMemory: this.upload.memoryLimited,
+        // True when the storage bucket's own limit is lower than the memory cap.
+        uploadLimitedByStorage: this.upload.storageLimited,
+        // The bucket's own per-object limit in bytes, or null when it was not
+        // read. Exposed so the UI can explain which rule set the number it
+        // shows, instead of a generic "the limit is lower than configured".
+        storageMaxUploadBytes: storageLimitBytes,
         maxDocuments: this.upload.maxDocuments,
         maxFilesPerUpload: this.upload.maxFilesPerRequest,
         allowedExtensions: this.upload.allowedExtensions,

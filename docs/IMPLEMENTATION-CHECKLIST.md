@@ -46,8 +46,11 @@ Not built:
 - [x] PDF / DOCX / DOC / ODT / RTF / Markdown / text extraction
 - [x] Heading-based chunking with page and section metadata
 - [x] Damage detection and honest "not indexed" state
-- [ ] OCR for scanned PDFs and images (needs an OCR engine; not installed)
-- [ ] Table / diagram understanding (needs a vision provider or local model)
+- [x] OCR for scanned PDFs and images (`tesseract.js`, `eng+ben`, per-page confidence)
+- [x] Table extraction into citable passages
+- [x] Figure extraction, durable crop storage and a review gallery
+- [x] Figure description through a configured Gemini vision model, stored with
+  labels and indexed for retrieval; unavailable when no Gemini key exists
 - [ ] Math expression preservation
 
 ## Phase 4 — Personalised learning

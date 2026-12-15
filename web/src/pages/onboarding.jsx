@@ -6,21 +6,18 @@
  * skip button marks onboarding complete without inventing any preferences.
  * Every field is optional and can be edited again in Settings.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useApp } from '../store/AppContext.jsx';
 import { PublicChrome } from '../components/PublicChrome.jsx';
 import { Alert, Button, Field } from '../components/ui.jsx';
 import { LANGUAGES } from '../lib/i18n.js';
 import { navigate } from '../lib/router.jsx';
-
-const LEVELS = [
-  ['school', 'onboard.levelSchool'],
-  ['college', 'onboard.levelCollege'],
-  ['undergraduate', 'onboard.levelUndergrad'],
-  ['postgraduate', 'onboard.levelPostgrad'],
-  ['self-taught', 'onboard.levelSelf'],
-  ['other', 'onboard.levelOther'],
-];
+import { api } from '../lib/api.js';
+import {
+  EducationFields,
+  EMPTY_EDUCATION,
+  summariseEducation,
+} from '../components/EducationFields.jsx';
 
 function splitSubjects(text) {
   return text
@@ -34,13 +31,31 @@ export default function OnboardingPage() {
   const { auth, t, language, setLanguage, updateProfile, notify } = useApp();
   const profile = auth.user?.profile ?? {};
   const [step, setStep] = useState(1);
-  const [level, setLevel] = useState(profile.level ?? '');
+  const [education, setEducation] = useState({ ...EMPTY_EDUCATION, ...(profile.education ?? {}) });
   const [subjects, setSubjects] = useState((profile.subjects ?? []).join(', '));
   const [examDate, setExamDate] = useState(profile.examDate ?? '');
   const [minutesPerDay, setMinutesPerDay] = useState(profile.minutesPerDay ?? 30);
   const [daysPerWeek, setDaysPerWeek] = useState(profile.daysPerWeek ?? 5);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  // The same catalogue the form uses, so the summary can name the class and
+  // subject exactly as they were chosen and will be saved.
+  const [catalogue, setCatalogue] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .curriculum()
+      .then((data) => {
+        if (alive) setCatalogue(data);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const educationRows = summariseEducation(education, catalogue, language);
 
   async function finish({ skipped = false } = {}) {
     if (busy) return;
@@ -52,7 +67,6 @@ export default function OnboardingPage() {
         ...(skipped
           ? {}
           : {
-              level: level || null,
               subjects: splitSubjects(subjects),
               examDate: examDate || null,
               minutesPerDay: Number(minutesPerDay) || null,
@@ -60,6 +74,21 @@ export default function OnboardingPage() {
             }),
         completeOnboarding: true,
       });
+      // The education level belongs to the learning profile, which works in
+      // both account and local mode. A failure here must not undo onboarding.
+      if (!skipped) {
+        await api
+          .saveLearningProfile({
+            subjects: splitSubjects(subjects),
+            goals: '',
+            examDate: examDate || null,
+            minutesPerDay: Number(minutesPerDay) || 40,
+            daysPerWeek: Number(daysPerWeek) || 5,
+            language,
+            education,
+          })
+          .catch(() => {});
+      }
       if (!skipped) notify(t('onboard.finish'), 'success');
       navigate('/dashboard');
     } catch (err) {
@@ -107,18 +136,10 @@ export default function OnboardingPage() {
                 </div>
               </fieldset>
 
-              <Field label={t('onboard.level')} hint={t('onboard.optional')}>
-                {({ id, ...aria }) => (
-                  <select id={id} className="ls-input" value={level} onChange={(event) => setLevel(event.target.value)} {...aria}>
-                    <option value="">{t('onboard.levelNone')}</option>
-                    {LEVELS.map(([value, key]) => (
-                      <option key={value} value={value}>
-                        {t(key)}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </Field>
+              {/* The class, subject and syllabus come from the catalogue in
+                  EducationFields; a second level menu here would be a second
+                  truth for the same choice. */}
+              <EducationFields value={education} onChange={setEducation} language={language} />
 
               <Field label={t('onboard.subjects')} hint={t('onboard.subjectsHint')}>
                 {({ id, ...aria }) => (
@@ -180,13 +201,15 @@ export default function OnboardingPage() {
             </div>
           ) : (
             <dl className="onboard__summary">
+              {educationRows.map((row) => (
+                <div key={row.key}>
+                  <dt>{row.label}</dt>
+                  <dd>{row.value}</dd>
+                </div>
+              ))}
               <div>
                 <dt>{t('onboard.language')}</dt>
                 <dd>{LANGUAGES.find((entry) => entry.id === language)?.native ?? language}</dd>
-              </div>
-              <div>
-                <dt>{t('onboard.level')}</dt>
-                <dd>{level ? t(LEVELS.find(([value]) => value === level)?.[1] ?? 'onboard.levelNone') : t('onboard.levelNone')}</dd>
               </div>
               <div>
                 <dt>{t('onboard.subjects')}</dt>

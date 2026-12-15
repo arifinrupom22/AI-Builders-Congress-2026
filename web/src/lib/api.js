@@ -400,14 +400,141 @@ export const api = {
   figureImage: (id, figureId, options) => fetchFigureObjectUrl(id, figureId, options),
   getPassages: (id, { page = 1, limit = 5 } = {}) =>
     request(`/materials/${encodeURIComponent(id)}/passages${buildQuery({ page, limit })}`),
+  /** Extracted text grouped by page, with OCR confidence for the review panel. */
+  getMaterialPages: (id) => request(`/materials/${encodeURIComponent(id)}/pages`),
+  /** Re-read a stored original using the current extraction and OCR settings. */
+  reprocessMaterial: (id) =>
+    request(`/materials/${encodeURIComponent(id)}/reprocess`, { method: 'POST', body: {} }),
+  /** Replace one page's extracted text and re-index that page. */
+  savePageText: (id, pageNumber, text) =>
+    request(`/materials/${encodeURIComponent(id)}/pages/${encodeURIComponent(pageNumber)}/text`, {
+      method: 'PUT',
+      body: { text },
+    }),
   searchMaterials: ({ q, limit = 8, materialIds } = {}) =>
     request(`/materials/search${buildQuery({ q, limit, materialIds })}`),
-  uploadMaterial: (file, { signal } = {}) => {
+  /**
+   * Upload one file with real byte progress.
+   *
+   * fetch() cannot report upload progress, so this one call uses XHR. The
+   * phases matter: `uploading` is the bytes leaving the browser, `processing`
+   * is the server extracting and indexing the document, which can take much
+   * longer for a scanned PDF than the transfer itself.
+   *
+   * @param {File} file
+   * @param {{signal?:AbortSignal, onProgress?:(info:{phase:'uploading'|'processing', loaded:number, total:number, percent:number})=>void}} [options]
+   */
+  uploadMaterial: (file, { signal, onProgress } = {}) => {
     const form = new FormData();
     form.append('file', file);
     // 422 means "stored, but the text could not be extracted" — a real answer,
     // not a transport failure, so the UI decides what to say about it.
-    return request('/materials', { method: 'POST', body: form, signal, acceptStatuses: [422] });
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener?.('abort', onAbort);
+        fn(value);
+      };
+
+      baseHeaders('POST')
+        .then((headers) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open('POST', `${API_BASE_URL}/api/materials`);
+          xhr.withCredentials = true;
+          xhr.setRequestHeader('Accept', 'application/json');
+          xhr.setRequestHeader('X-Learner-Id', headers['X-Learner-Id']);
+          if (headers.Authorization) xhr.setRequestHeader('Authorization', headers.Authorization);
+          if (headers['X-CSRF-Token']) xhr.setRequestHeader('X-CSRF-Token', headers['X-CSRF-Token']);
+
+          xhr.upload.onprogress = (event) => {
+            if (!event.lengthComputable) return;
+            onProgress?.({
+              phase: 'uploading',
+              loaded: event.loaded,
+              total: event.total,
+              percent: Math.min(100, Math.round((event.loaded / event.total) * 100)),
+            });
+          };
+          xhr.upload.onload = () => {
+            const total = file?.size ?? 0;
+            onProgress?.({ phase: 'processing', loaded: total, total, percent: 100 });
+          };
+          // A safety net above the server's own 15-minute request limit. The
+          // server answers first in practice, but a proxy that drops a long
+          // request would otherwise leave the browser waiting for ever.
+          xhr.timeout = 16 * 60 * 1000;
+          xhr.ontimeout = () =>
+            finish(
+              reject,
+              new ApiError(
+                'The server did not answer within the upload time limit. Open My Materials to check whether the file was indexed, then try again.',
+                { code: 'upload_timeout' },
+              ),
+            );
+          xhr.onerror = () =>
+            finish(
+              reject,
+              new ApiError(
+                'Cannot reach the LearnSphere AI server. Start it with "npm run dev" and try again.',
+                { code: 'network_error' },
+              ),
+            );
+          xhr.onabort = () => {
+            const error = new Error('The upload was cancelled.');
+            error.name = 'AbortError';
+            finish(reject, error);
+          };
+          xhr.onload = () => {
+            let data = null;
+            try {
+              data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+            } catch {
+              data = null;
+            }
+            if (xhr.status >= 200 && xhr.status < 300) {
+              if (!data) {
+                finish(
+                  reject,
+                  new ApiError('The server returned a response the app could not read.', {
+                    status: xhr.status,
+                    code: 'malformed_response',
+                  }),
+                );
+                return;
+              }
+              finish(resolve, data);
+              return;
+            }
+            if (xhr.status === 422 && data) {
+              finish(resolve, { ...data, __status: 422 });
+              return;
+            }
+            const error = data?.error ?? {};
+            finish(
+              reject,
+              new ApiError(error.message || `Request failed with status ${xhr.status}.`, {
+                status: xhr.status,
+                code: error.code ?? 'http_error',
+                details: error.details ?? null,
+                requestId: error.requestId ?? null,
+              }),
+            );
+          };
+
+          const onAbort = () => xhr.abort();
+          if (signal) {
+            if (signal.aborted) {
+              onAbort();
+              return;
+            }
+            signal.addEventListener('abort', onAbort, { once: true });
+          }
+          xhr.send(form);
+        })
+        .catch((err) => finish(reject, err));
+    });
   },
   deleteMaterial: (id) => request(`/materials/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /** Learner-set organisation: subject, tags, pinned. Content is untouched. */
@@ -423,6 +550,8 @@ export const api = {
     request('/illustrations', { method: 'POST', body: { question, answer }, signal }),
   listSessions: () => request('/chat/sessions'),
   getSession: (id) => request(`/chat/sessions/${encodeURIComponent(id)}`),
+  renameSession: (id, title) =>
+    request(`/chat/sessions/${encodeURIComponent(id)}`, { method: 'PATCH', body: { title } }),
   deleteSession: (id) => request(`/chat/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   // --- practice quizzes -----------------------------------------------------
@@ -462,6 +591,10 @@ export const api = {
   // --- study summaries ------------------------------------------------------
   summarise: (payload) => request('/summary', { method: 'POST', body: payload }),
   summaryOptions: () => request('/summary/meta/options'),
+  /** One saved summary per material, newest first. */
+  savedSummaries: () => request('/summary/saved'),
+  savedSummary: (id) => request(`/summary/saved/${encodeURIComponent(id)}`),
+  deleteSavedSummary: (id) => request(`/summary/saved/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   // --- Visual Study Studio --------------------------------------------------
   /** Builds one source-grounded visual; 422 explains what the material lacks. */
@@ -491,6 +624,8 @@ export const api = {
     }),
 
   // --- personalised learning ------------------------------------------------
+  /** Class, subject and syllabus names the profile form offers. */
+  curriculum: () => request('/curriculum'),
   learningProfile: () => request('/learning/profile'),
   saveLearningProfile: (payload) => request('/learning/profile', { method: 'PUT', body: payload }),
   learningRevision: () => request('/learning/revision'),

@@ -8,16 +8,25 @@
 import express from 'express';
 import { z } from 'zod';
 import AppError from '../errors.js';
-import { ingestMaterial } from '../documents/ingest.js';
+import { ingestMaterial, reprocessStoredMaterial } from '../documents/ingest.js';
+import { correctPageText, MAX_PAGE_TEXT_CHARS } from '../documents/correction.js';
 import { assertSafeId } from '../storage/store.js';
 import { parseBody, parseQuery } from './validate.js';
 import { ANSWER_MODES, ANSWER_LENGTHS } from '../ai/prompts.js';
+import { legacyBanglaPagesFromPassages } from '../documents/extract.js';
+import { isLevelId } from '../curriculum/catalogue.js';
 
 const idParam = z.string().trim();
 
 const passagesQuery = z.object({
   page: z.coerce.number().int().min(1).max(10_000).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(5),
+});
+
+const pageNumberParam = z.coerce.number().int().min(1).max(100_000);
+
+const pageTextBody = z.object({
+  text: z.string().max(MAX_PAGE_TEXT_CHARS, `One page can hold at most ${MAX_PAGE_TEXT_CHARS} characters.`),
 });
 
 const searchQuery = z.object({
@@ -38,6 +47,8 @@ const organiseBody = z
       .max(60, 'A subject can be at most 60 characters.')
       .nullable()
       .optional(),
+    // Optional class tag from the curriculum catalogue. Null removes the tag.
+    levelId: z.string().trim().max(20, 'A class tag is at most 20 characters.').nullable().optional(),
     tags: z.preprocess(
       // Blank entries are dropped rather than rejected: a stray comma in the
       // tag box should not cost the learner a whole save.
@@ -50,7 +61,7 @@ const organiseBody = z
     pinned: z.boolean().optional(),
   })
   .refine((body) => Object.keys(body).length > 0, {
-    message: 'Supply at least one of: subject, tags, pinned.',
+    message: 'Supply at least one of: subject, levelId, tags, pinned.',
   });
 
 /** Normalise tags: trim, drop empties, de-duplicate case-insensitively. */
@@ -80,7 +91,7 @@ function parseMaterialIds(raw) {
   return ids.map((id) => assertSafeId(id, 'material id'));
 }
 
-export function materialsRouter({ store, retrieval, config, logger, uploadMiddleware, embedder = null, ocr = null }) {
+export function materialsRouter({ store, retrieval, config, logger, uploadMiddleware, embedder = null, ocr = null, vision = null }) {
   const router = express.Router();
 
   router.post('/', uploadMiddleware, async (req, res) => {
@@ -95,6 +106,7 @@ export function materialsRouter({ store, retrieval, config, logger, uploadMiddle
       mimeType: req.file.mimetype,
       embedder,
       ocr,
+      vision,
     });
 
     if (!result.ok) {
@@ -219,8 +231,13 @@ export function materialsRouter({ store, retrieval, config, logger, uploadMiddle
       materialName: material.name,
       figureCount: figures.length,
       storage: material.figures?.storage ?? store.figureStorage?.mode ?? 'none',
-      // Stage 0: no description was made, so nothing can be described yet.
-      vision: { enabled: config.vision?.enabled === true },
+      vision: {
+        // True only when the app actually received a working vision client, not
+        // merely when the environment names one.
+        enabled: Boolean(vision?.enabled),
+        provider: vision?.enabled ? config.vision?.provider ?? null : null,
+        model: vision?.enabled ? config.vision?.model ?? null : null,
+      },
       figures: figures.map((figure) => ({
         id: figure.id,
         pageNumber: figure.pageNumber,
@@ -236,6 +253,12 @@ export function materialsRouter({ store, retrieval, config, logger, uploadMiddle
         imageAvailable: figure.imageAvailable === true,
         title: figure.title ?? null,
         description: figure.description ?? null,
+        labels: Array.isArray(figure.labels) ? figure.labels : [],
+        relationships: Array.isArray(figure.relationships) ? figure.relationships : [],
+        chart: figure.chart ?? null,
+        uncertain: Array.isArray(figure.uncertain) ? figure.uncertain : [],
+        provider: figure.provider ?? null,
+        visionError: figure.visionError ?? null,
       })),
     });
   });
@@ -286,7 +309,11 @@ export function materialsRouter({ store, retrieval, config, logger, uploadMiddle
     const material = await store.getMaterial(id, req.learnerId);
     if (!material) throw AppError.notFound('That material is not in your library.');
 
-    const passages = await store.readPassages(id);
+    const allPassages = await store.readPassages(id);
+    const legacyPages = legacyBanglaPagesFromPassages(allPassages);
+    const passages = allPassages.filter(
+      (passage) => passage.source !== 'quarantined' && !legacyPages.has(Number(passage.pageNumber)),
+    );
     res.json({
       material,
       passageCount: passages.length,
@@ -305,7 +332,11 @@ export function materialsRouter({ store, retrieval, config, logger, uploadMiddle
     const material = await store.getMaterial(id, req.learnerId);
     if (!material) throw AppError.notFound('That material is not in your library.');
 
-    const passages = await store.readPassages(id);
+    const allPassages = await store.readPassages(id);
+    const legacyPages = legacyBanglaPagesFromPassages(allPassages);
+    const passages = allPassages.filter(
+      (passage) => passage.source !== 'quarantined' && !legacyPages.has(Number(passage.pageNumber)),
+    );
     const start = (page - 1) * limit;
     res.json({
       material: { id: material.id, name: material.name, pageCount: material.pageCount },
@@ -319,7 +350,160 @@ export function materialsRouter({ store, retrieval, config, logger, uploadMiddle
         heading: p.heading,
         text: p.text,
         charCount: p.charCount,
+        source: p.source ?? 'text',
+        kind: p.kind ?? 'text',
+        ...(Number.isFinite(p.ocrConfidence) ? { ocrConfidence: p.ocrConfidence } : {}),
       })),
+    });
+  });
+
+  /** Re-read a stored file with the current text and OCR pipeline. */
+  router.post('/:id/reprocess', async (req, res) => {
+    const id = assertSafeId(idParam.parse(req.params.id), 'material id');
+    const result = await reprocessStoredMaterial({
+      store,
+      retrieval,
+      config,
+      logger: req.log,
+      learnerId: req.learnerId,
+      materialId: id,
+      embedder,
+      ocr,
+      vision,
+    });
+    res.json({
+      material: result.material,
+      ok: result.ok,
+      provenance: result.ok
+        ? `${result.material.passageCount} reliable passage(s) are indexed with the current text and OCR settings.`
+        : result.material.error ?? 'No reliable text could be indexed from this file.',
+    });
+  });
+
+  /**
+   * Extracted text grouped by page, for the OCR review panel.
+   *
+   * A scan can produce text that reads fluently and is still wrong. The student
+   * needs to compare a page's extracted text with the original image before
+   * trusting a summary or an answer built from it. The route returns text only:
+   * the original page is already available from `/:id/file`.
+   */
+  router.get('/:id/pages', async (req, res) => {
+    const id = assertSafeId(idParam.parse(req.params.id), 'material id');
+    const material = await store.getMaterial(id, req.learnerId);
+    if (!material) throw AppError.notFound('That material is not in your library.');
+
+    const passages = await store.readPassages(id);
+    const lowConfidence = new Set(material.ocr?.lowConfidencePages ?? []);
+    // A corrected page carries the reader's original text on its first chunk.
+    const corrections = new Map();
+    for (const passage of passages) {
+      if (typeof passage.pageOriginalText !== 'string') continue;
+      if (!corrections.has(Number(passage.pageNumber))) {
+        corrections.set(Number(passage.pageNumber), {
+          originalText: passage.pageOriginalText,
+          correctedAt: passage.correctedAt ?? null,
+        });
+      }
+    }
+    const legacyPages = legacyBanglaPagesFromPassages(passages);
+    const byPage = new Map();
+    for (const passage of passages) {
+      const pageNumber = Number(passage.pageNumber) || 1;
+      if (!byPage.has(pageNumber)) {
+        byPage.set(pageNumber, { pageNumber, parts: [], headings: new Set(), sources: new Set(), confidences: [] });
+      }
+      const entry = byPage.get(pageNumber);
+      entry.parts.push({ index: passage.index ?? entry.parts.length, text: passage.text ?? '' });
+      if (passage.heading) entry.headings.add(passage.heading);
+      if (passage.source) entry.sources.add(passage.source);
+      if (passage.kind === 'table') entry.sources.add('table');
+      if (legacyPages.has(pageNumber) && !entry.sources.has('corrected')) entry.sources.add('quarantined');
+      if (Number.isFinite(passage.ocrConfidence)) entry.confidences.push(passage.ocrConfidence);
+    }
+
+    const pages = [...byPage.values()]
+      .sort((a, b) => a.pageNumber - b.pageNumber)
+      .map((entry) => ({
+        pageNumber: entry.pageNumber,
+        text: entry.parts
+          .sort((a, b) => a.index - b.index)
+          .map((part) => part.text)
+          .join('\n\n'),
+        headings: [...entry.headings],
+        sources: [...entry.sources],
+        confidence: entry.confidences.length > 0 ? Math.min(...entry.confidences) : null,
+        lowConfidence: lowConfidence.has(entry.pageNumber),
+        // A corrected page is shown as corrected, and its original extracted
+        // text stays available so nothing the scan produced is lost.
+        corrected: entry.sources.has('corrected') || corrections.has(entry.pageNumber),
+        correctedAt: corrections.get(entry.pageNumber)?.correctedAt ?? null,
+        originalText: corrections.get(entry.pageNumber)?.originalText ?? null,
+      }));
+    const quarantinedPages = pages
+      .filter((page) => page.sources.includes('quarantined'))
+      .map((page) => page.pageNumber);
+
+    res.json({
+      material: {
+        id: material.id,
+        name: material.name,
+        pageCount: material.pageCount,
+        ocr: material.ocr ?? null,
+      },
+      reviewRecommended: lowConfidence.size > 0 || quarantinedPages.length > 0,
+      lowConfidencePages: [...lowConfidence].sort((a, b) => a - b),
+      quarantinedPages,
+      correctedPages: (material.correctedPages ?? []).slice().sort((a, b) => a - b),
+      pages,
+    });
+  });
+
+  /**
+   * Replace the extracted text of one page and re-index it.
+   *
+   * Only that page is rewritten. The original extracted text is kept on the
+   * material record, so the app can always show what the reader produced
+   * beside what the student typed. Summaries and AI Teacher answers built
+   * after this call use the corrected text.
+   */
+  router.put('/:id/pages/:pageNumber/text', async (req, res) => {
+    const id = assertSafeId(idParam.parse(req.params.id), 'material id');
+    // Parsed through parseBody so a bad page number answers 400 with a message,
+    // not an unhandled 500.
+    const { pageNumber } = parseBody(z.object({ pageNumber: pageNumberParam }), {
+      pageNumber: req.params.pageNumber,
+    });
+    const { text } = parseBody(pageTextBody, req.body);
+
+    const result = await correctPageText({
+      store,
+      retrieval,
+      config,
+      logger: req.log,
+      learnerId: req.learnerId,
+      materialId: id,
+      pageNumber,
+      text,
+      embedder,
+    });
+
+    res.json({
+      material: result.material,
+      page: {
+        pageNumber,
+        text: result.passages
+          .filter((passage) => Number(passage.pageNumber) === pageNumber && passage.source !== 'figure')
+          .sort((a, b) => (Number(a.index) || 0) - (Number(b.index) || 0))
+          .map((passage) => passage.text)
+          .join('\n\n'),
+        corrected: true,
+        correctedAt: result.material?.correctedAt ?? null,
+        originalText: result.originalText,
+      },
+      correctedPassages: result.correctedPassages,
+      provenance:
+        'Only this page was rewritten. The original extracted text is kept, and the corrected text replaced it in the search index, so new summaries and AI Teacher answers use it.',
     });
   });
 
@@ -334,6 +518,12 @@ export function materialsRouter({ store, retrieval, config, logger, uploadMiddle
 
     const update = {};
     if ('subject' in patch) update.subject = patch.subject?.trim() || null;
+    if ('levelId' in patch) {
+      if (patch.levelId && !isLevelId(patch.levelId)) {
+        throw AppError.badRequest('Choose a class from the list, or leave the class tag empty.');
+      }
+      update.levelId = patch.levelId || null;
+    }
     if ('tags' in patch) update.tags = normaliseTags(patch.tags);
     if ('pinned' in patch) update.pinned = patch.pinned === true;
 

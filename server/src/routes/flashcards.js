@@ -11,13 +11,17 @@ import { z } from 'zod';
 import AppError from '../errors.js';
 import { parseBody } from './validate.js';
 import { assertSafeId } from '../storage/store.js';
-import { toPublicDeck, toDeckSummary, CARD_GRADES } from '../flashcards/service.js';
+import { toPublicDeck, toDeckSummary, CARD_GRADES, FLASHCARD_DIFFICULTIES } from '../flashcards/service.js';
+import { presentProfile } from '../learning/service.js';
+import { defaultQuizDifficulty } from '../curriculum/catalogue.js';
 
 const generateSchema = z.object({
   topic: z.string().trim().max(300).optional().default(''),
   cardCount: z.coerce.number().int().min(1).max(50).default(10),
   materialIds: z.array(z.string().trim()).max(50).nullable().optional(),
   language: z.enum(['en', 'bn']).nullable().optional(),
+  // Absent means "use the class saved on the profile".
+  difficulty: z.enum(FLASHCARD_DIFFICULTIES).nullable().optional(),
 });
 
 const reviewSchema = z.object({
@@ -46,12 +50,23 @@ export function flashcardsRouter({ store, flashcardService, config }) {
       ? body.materialIds.map((id) => assertSafeId(id, 'material id'))
       : null;
 
+    // New decks follow the saved class (Class 1–8 foundation, Class 9–10
+    // standard, HSC and University challenge). A request can name a difficulty
+    // instead, and with no class saved the deck stays at standard.
+    const storedProfile =
+      typeof store.getLearningProfile === 'function'
+        ? await store.getLearningProfile(req.learnerId).catch(() => null)
+        : null;
+    const levelId = presentProfile(req.learnerId, storedProfile).education.levelId;
+    const difficulty = body.difficulty ?? defaultQuizDifficulty(levelId) ?? 'standard';
+
     const result = await flashcardService.generate({
       learnerId: req.learnerId,
       materialIds,
       topic: body.topic,
       cardCount: Math.min(body.cardCount, config.limits.maxFlashcards),
       language: body.language ?? null,
+      difficulty,
     });
 
     if (!result.ok) {

@@ -11,6 +11,7 @@ import { useApp } from '../store/AppContext.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { Alert, Badge, Button, Card, ErrorPanel, Field, LoadingPanel, StatTile } from '../components/ui.jsx';
 import { PreferencesControls } from '../components/PublicChrome.jsx';
+import { EducationFields, EMPTY_EDUCATION } from '../components/EducationFields.jsx';
 import { api } from '../lib/api.js';
 import { formatBytes, formatNumber, pluralise } from '../lib/format.js';
 
@@ -172,7 +173,8 @@ function PreferencesCard() {
 function ProfileDetailsCard() {
   const { auth, updateProfile, notify, t } = useApp();
   const profile = auth?.user?.profile ?? {};
-  const [level, setLevel] = useState(profile.level ?? '');
+  // The class lives on the learning profile (EducationFields) only. This card
+  // keeps the account preferences that the app still uses.
   const [subjects, setSubjects] = useState((profile.subjects ?? []).join(', '));
   const [examDate, setExamDate] = useState(profile.examDate ?? '');
   const [minutes, setMinutes] = useState(profile.minutesPerDay ?? '');
@@ -199,19 +201,6 @@ function ProfileDetailsCard() {
     <Card title={t('settings.profile')} subtitle={`${auth.user.email} · ${auth.user.displayName}`}>
       {error ? <ErrorPanel error={error} title="Could not save" /> : null}
       <div className="settings-grid">
-        <Field label={t('onboard.level')}>
-          {({ id, ...aria }) => (
-            <select id={id} className="ls-input" value={level} onChange={(event) => setLevel(event.target.value)} {...aria}>
-              <option value="">{t('onboard.levelNone')}</option>
-              <option value="school">{t('onboard.levelSchool')}</option>
-              <option value="college">{t('onboard.levelCollege')}</option>
-              <option value="undergraduate">{t('onboard.levelUndergrad')}</option>
-              <option value="postgraduate">{t('onboard.levelPostgrad')}</option>
-              <option value="self-taught">{t('onboard.levelSelf')}</option>
-              <option value="other">{t('onboard.levelOther')}</option>
-            </select>
-          )}
-        </Field>
         <Field label={t('onboard.subjects')} hint={t('onboard.subjectsHint')}>
           {({ id, ...aria }) => (
             <input id={id} className="ls-input" type="text" value={subjects} onChange={(event) => setSubjects(event.target.value)} {...aria} />
@@ -239,7 +228,6 @@ function ProfileDetailsCard() {
           loading={busy}
           onClick={() =>
             save({
-              level: level || null,
               subjects: subjects.split(',').map((s) => s.trim()).filter(Boolean),
               examDate: examDate || null,
               minutesPerDay: minutes ? Number(minutes) : null,
@@ -260,14 +248,15 @@ function ProfileDetailsCard() {
  * starting values so the form is not blank for an existing learner.
  */
 function LearningProfileCard() {
-  const { auth, notify } = useApp();
+  const { auth, notify, language } = useApp();
   const account = auth?.user?.profile ?? {};
   const [subjects, setSubjects] = useState('');
   const [goals, setGoals] = useState('');
   const [examDate, setExamDate] = useState('');
   const [minutes, setMinutes] = useState('');
   const [days, setDays] = useState('');
-  const [language, setLanguage] = useState('auto');
+  const [practiceLanguage, setPracticeLanguage] = useState('auto');
+  const [education, setEducation] = useState(EMPTY_EDUCATION);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [loaded, setLoaded] = useState(false);
@@ -283,7 +272,8 @@ function LearningProfileCard() {
         setExamDate(profile.examDate ?? account.examDate ?? '');
         setMinutes(String(profile.minutesPerDay ?? account.minutesPerDay ?? 40));
         setDays(String(profile.daysPerWeek ?? account.daysPerWeek ?? 5));
-        setLanguage(profile.language ?? 'auto');
+        setPracticeLanguage(profile.language ?? 'auto');
+        setEducation({ ...EMPTY_EDUCATION, ...(profile.education ?? {}) });
         setLoaded(true);
       })
       .catch((err) => {
@@ -304,9 +294,10 @@ function LearningProfileCard() {
         examDate: examDate || null,
         minutesPerDay: Number(minutes) || 40,
         daysPerWeek: Number(days) || 5,
-        language,
+        language: practiceLanguage,
+        education,
       });
-      notify('Learning profile saved. Plans and practice can use these defaults.', 'success');
+      notify('Learning profile saved. Plans, practice and answers can use these defaults.', 'success');
     } catch (err) {
       setError(err);
     } finally {
@@ -317,10 +308,11 @@ function LearningProfileCard() {
   return (
     <Card
       title="Learning profile"
-      subtitle="Your subjects, goal, exam date and study preferences. These pre-fill a plan; they do not change quiz or review evidence."
+      subtitle="Your education level, subjects, goal, exam date and study preferences. The level adapts explanations and examples; it never changes quiz or review evidence."
     >
       {error ? <ErrorPanel error={error} title="Could not load or save the learning profile" /> : null}
       {!loaded && !error ? <LoadingPanel label="Loading your learning profile" rows={2} /> : null}
+      <EducationFields value={education} onChange={setEducation} language={language} />
       <div className="settings-grid">
         <Field label="Subjects" hint="Comma separated, up to 12.">
           {({ id, ...aria }) => (
@@ -344,7 +336,7 @@ function LearningProfileCard() {
         </Field>
         <Field label="Practice language">
           {({ id, ...aria }) => (
-            <select id={id} className="ls-input" value={language} onChange={(event) => setLanguage(event.target.value)} {...aria}>
+            <select id={id} className="ls-input" value={practiceLanguage} onChange={(event) => setPracticeLanguage(event.target.value)} {...aria}>
               <option value="auto">Follow the material</option>
               <option value="en">English</option>
               <option value="bn">বাংলা (Bangla)</option>
@@ -639,7 +631,9 @@ export default function SettingsPage() {
           </div>
           <div className="kv">
             <span className="kv__k">{bn ? 'সর্বোচ্চ আপলোড আকার' : 'Max upload size'}</span>
-            <span className="kv__v">{formatBytes(limits?.maxUploadBytes ?? 0)}</span>
+            <span className="kv__v">
+              {Number(limits?.maxUploadBytes) > 0 ? formatBytes(limits.maxUploadBytes) : '—'}
+            </span>
           </div>
           <div className="kv">
             <span className="kv__k">{bn ? 'প্রোফাইলপ্রতি নথি' : 'Documents per profile'}</span>

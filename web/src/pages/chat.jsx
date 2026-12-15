@@ -23,6 +23,8 @@ import {
   VOICE_LANGUAGE_OPTIONS,
   preferredSpeechLanguage,
   primeSpeechSynthesis,
+  rememberVoiceLanguage,
+  rememberedVoiceLanguage,
   requestMicrophoneAccess,
   speakText,
   speechRecognitionSupported,
@@ -32,16 +34,8 @@ import {
 } from '../lib/voice.js';
 import { formatRelative, truncate } from '../lib/format.js';
 
-/**
- * The language the student dictates in, remembered between visits.
- *
- * A Bangla speaker left with the browser's English recogniser does not get
- * Bangla back: the recogniser writes down English-sounding words that mean
- * nothing, and a tutor asked nonsense confidently invents a topic.
- */
-const DICTATION_LANG_KEY = 'learnsphere.dictationLanguage';
-
 const VOICE_NOTICE_BN = new Map([
+  ['No speech was heard in time. Tap Speak and try again, or type the question.', 'সময়ের মধ্যে কোনো কথা শোনা যায়নি। আবার “বলুন” চাপুন, অথবা প্রশ্নটি লিখুন।'],
   ['Transcript ready. Check the text, edit anything the browser misheard, then press Ask.', 'লেখাটি তৈরি। ব্রাউজার ভুল শুনে থাকলে ঠিক করে “জিজ্ঞাসা করুন” চাপুন।'],
   ['Transcript ready but recognized as a different language. Check the text before sending.', 'লেখাটি তৈরি হয়েছে, তবে অন্য ভাষা হিসেবে শনাক্ত হয়েছে। পাঠানোর আগে লেখাটি দেখে নিন।'],
   ['No speech was heard. Check that a microphone is connected and allowed for this site, then try again.', 'কোনো কথা শোনা যায়নি। মাইক্রোফোন লাগানো ও এই সাইটে অনুমোদিত কি না দেখে আবার চেষ্টা করুন।'],
@@ -64,26 +58,6 @@ const VOICE_NOTICE_BN = new Map([
 
 function voiceNoticeText(message, language) {
   return language === 'bn' ? VOICE_NOTICE_BN.get(message) ?? message : message;
-}
-
-function rememberedDictationLanguage() {
-  try {
-    const saved = window.localStorage.getItem(DICTATION_LANG_KEY);
-    if (saved && VOICE_LANGUAGE_OPTIONS.some((option) => option.id === saved)) return saved;
-  } catch {
-    /* private mode can block storage; the default below still works */
-  }
-  // Auto: the recognizer follows the language the student is actually using, so
-  // speaking English in a Bangla interface is still recognised as English.
-  return 'auto';
-}
-
-function rememberDictationLanguage(id) {
-  try {
-    window.localStorage.setItem(DICTATION_LANG_KEY, id);
-  } catch {
-    /* nothing to do: the setting simply is not remembered */
-  }
 }
 
 /**
@@ -157,6 +131,21 @@ export default function ChatPage({ route }) {
   const [mode, setMode] = useState('simple');
   const [length, setLength] = useState('standard');
   const [scope, setScope] = useState([]);
+  // The saved class and subject, shown with the ask box so the student can see
+  // what the teacher is adapting to, and change it on the Settings page.
+  const [study, setStudy] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    api
+      .learningProfile()
+      .then((data) => {
+        if (alive) setStudy(data.profile?.educationSummary ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
   // Which source an answer may use, as three explicit choices:
   //   'material_ai' - search the material first, then explain outside it when
   //                   the material has no answer (the default for study),
@@ -172,11 +161,13 @@ export default function ChatPage({ route }) {
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef(null);
   const [sessions, setSessions] = useState([]);
+  const [sessionQuery, setSessionQuery] = useState('');
   // The conversation on screen: every stored message of the current session,
   // newest at the bottom, plus the answer being written. A question continues
   // this session instead of opening a separate page for one answer.
   const [sessionId, setSessionId] = useState(() => route?.params?.get('session') || null);
   const [thread, setThread] = useState([]);
+  const [pendingQuestion, setPendingQuestion] = useState('');
   const [loadingThread, setLoadingThread] = useState(false);
   const [asking, setAsking] = useState(false);
   // Which working stage is showing while a question is in flight.
@@ -187,7 +178,7 @@ export default function ChatPage({ route }) {
   const [liveStage, setLiveStage] = useState(null);
   const [error, setError] = useState(null);
   const [listening, setListening] = useState(false);
-  const [dictationLang, setDictationLang] = useState(() => rememberedDictationLanguage());
+  const [dictationLang, setDictationLang] = useState(() => rememberedVoiceLanguage());
   const [listeningLanguage, setListeningLanguage] = useState(null);
   // Reading aloud is opt-in; a student who submits a question should not get
   // unexpected audio from the answer page.
@@ -199,13 +190,24 @@ export default function ChatPage({ route }) {
   // microphone or a denied permission cannot look like a dead button.
   const [voiceNotice, setVoiceNotice] = useState(null);
   // A finished transcript waits here for the student to read, edit and send it.
-  // Auto-sending it sent recogniser mistakes straight to the tutor.
+  // Speech is never sent on its own: a recogniser mistake would become a
+  // question, so every transcript stops in the input first.
   const [transcriptReady, setTranscriptReady] = useState(false);
   const [requestingMic, setRequestingMic] = useState(false);
   const recognitionRef = useRef(null);
   const stoppedByHandRef = useRef(false);
+  // True from the press of Speak until the recognizer exists, so two presses in
+  // the same frame cannot open two recognizers and two permission prompts.
+  const startingRef = useRef(false);
+  // Set when Ask stops the microphone: the words heard so far must not come
+  // back into the input after the question was sent.
+  const discardTranscriptRef = useRef(false);
   // The live answer request, so leaving the page stops it.
   const streamRef = useRef(null);
+  // True while one question is in flight. The state flag disables the button on
+  // the next render, but two clicks in the same frame both read the old state
+  // and sent the same question twice; the ref is set before any await.
+  const askingRef = useRef(false);
   const canDictate = useMemo(() => speechRecognitionSupported(), []);
   const canSpeak = useMemo(() => speechSynthesisSupported(), []);
 
@@ -260,21 +262,66 @@ export default function ChatPage({ route }) {
       if (!id) {
         setThread([]);
         setSessionId(null);
+        setPendingQuestion('');
         return;
       }
       setLoadingThread(true);
       try {
         const data = await api.getSession(id);
-        setThread(data.session?.messages ?? []);
+        const messages = data.session?.messages ?? [];
+        setThread(messages);
+        setPendingQuestion('');
         setSessionId(id);
+        // Restore this conversation's own settings, so opening chat B never
+        // inherits chat A's material selection or teaching mode.
+        const lastUser = [...messages].reverse().find((message) => message.role === 'user');
+        if (lastUser) {
+          if (lastUser.mode) setMode(lastUser.mode);
+          if (lastUser.scope === 'general') setScopeMode('general');
+          else if (lastUser.materialIds?.length) setScopeMode('material');
+          else if (lastUser.scope === 'all') setScopeMode('material');
+          else if (lastUser.scope === 'material_ai') setScopeMode('material_ai');
+          const ids = Array.isArray(lastUser.materialIds) ? lastUser.materialIds : [];
+          setScope(ids.filter((materialId) => materials.some((material) => material.id === materialId)));
+        }
       } catch (err) {
         notify(err.message, 'error');
       } finally {
         setLoadingThread(false);
       }
     },
-    [notify],
+    [notify, materials],
   );
+
+  /** Rename a conversation; an empty or cancelled prompt changes nothing. */
+  const renameSession = useCallback(
+    async (session) => {
+      const next = window.prompt(
+        bn ? 'কথোপকথনের নতুন নাম লিখুন' : 'New name for this conversation',
+        session.title,
+      );
+      if (next == null) return;
+      const title = String(next).trim();
+      if (!title || title === session.title) return;
+      try {
+        await api.renameSession(session.id, title);
+        await loadSessions();
+      } catch (err) {
+        notify(err.message, 'error');
+      }
+    },
+    [bn, loadSessions, notify],
+  );
+
+  const visibleSessions = useMemo(() => {
+    const query = sessionQuery.trim().toLowerCase();
+    if (!query) return sessions;
+    return sessions.filter(
+      (session) =>
+        String(session.title ?? '').toLowerCase().includes(query) ||
+        String(session.lastQuestion ?? '').toLowerCase().includes(query),
+    );
+  }, [sessionQuery, sessions]);
 
   const addFiles = useCallback(
     (list) => {
@@ -376,14 +423,19 @@ export default function ChatPage({ route }) {
 
   const ask = useCallback(
     async (text) => {
+      if (askingRef.current) return;
       const value = String(text ?? question).trim();
       if (value.length < 2) {
-        notify('Type a question first.', 'warning');
+        notify(bn ? 'আগে একটি প্রশ্ন লিখুন।' : 'Type a question first.', 'warning');
         return;
       }
+      askingRef.current = true;
       // A new question ends any dictation, so the microphone is not still
-      // listening while the teacher writes.
+      // listening while the teacher writes. Nothing heard from here on belongs
+      // in the box: the question is already sent.
       if (recognitionRef.current) {
+        discardTranscriptRef.current = true;
+        stoppedByHandRef.current = true;
         recognitionRef.current.stop();
         recognitionRef.current = null;
         setListening(false);
@@ -393,6 +445,7 @@ export default function ChatPage({ route }) {
       setTranscriptReady(false);
       setVoiceNotice(null);
       setAsking(true);
+      setPendingQuestion(value);
       setError(null);
       setLiveAnswer('');
       setLiveStage(null);
@@ -475,6 +528,7 @@ export default function ChatPage({ route }) {
           const saved = await api.getSession(result.sessionId);
           const messages = saved.session?.messages ?? [];
           setThread(messages);
+          setPendingQuestion('');
           // "Read answers aloud" still works in the thread: the newest answer is
           // spoken once, and only when the student asked for it. The dock below
           // shows a Stop button while it plays.
@@ -493,11 +547,13 @@ export default function ChatPage({ route }) {
           /* the answer is stored; opening the session again will show it */
         }
       } catch (err) {
+        setPendingQuestion('');
         setError(err);
         setLiveAnswer('');
         notify(err.message, 'error');
       } finally {
         streamRef.current = null;
+        askingRef.current = false;
         setAsking(false);
       }
     },
@@ -526,10 +582,14 @@ export default function ChatPage({ route }) {
       );
       return;
     }
-    if (requestingMic) return;
+    if (requestingMic || startingRef.current) return;
+    startingRef.current = true;
     stopReading();
     setError(null);
     setVoiceNotice(null);
+    // The review buttons belong to a finished transcript, not to the attempt
+    // that is starting now.
+    setTranscriptReady(false);
 
     // Open the microphone before starting the recognizer. The recognizer reports
     // every kind of refusal as one vague error, and a page whose policy forbids
@@ -539,6 +599,7 @@ export default function ChatPage({ route }) {
     const access = await requestMicrophoneAccess();
     setRequestingMic(false);
     if (!access.ok) {
+      startingRef.current = false;
       const message = voiceNoticeText(access.message, language);
       setVoiceNotice(message);
       notify(message, 'error');
@@ -554,9 +615,14 @@ export default function ChatPage({ route }) {
     // silently, which looked exactly like a broken microphone.
     let voiceFailed = false;
     stoppedByHandRef.current = false;
+    discardTranscriptRef.current = false;
+    // Dictation adds to the words already in the box: a student who typed half
+    // a question and then spoke the rest keeps both parts.
+    const said = String(draft ?? '').trim();
+    const prefix = said ? `${said} ` : '';
     const recognition = startDictation({
       language: speechLanguage,
-      onInterim: (text) => setQuestion(text),
+      onInterim: (text) => setQuestion(`${prefix}${text}`),
       onError: (message) => {
         voiceFailed = true;
         const translated = voiceNoticeText(message, language);
@@ -565,18 +631,28 @@ export default function ChatPage({ route }) {
       },
       onEnd: (finalText) => {
         recognitionRef.current = null;
+        startingRef.current = false;
         setListening(false);
         setListeningLanguage(null);
-        const transcript = String(finalText ?? '').trim();
-        if (transcript.length >= 2) {
-          // A spoken question is sent without another click. The student asked
-          // with their voice, so waiting for Ask was an extra step that felt
-          // broken. The transcript is also put in the box, so the thread shows
-          // the exact words that were sent.
+        // Ask stopped the microphone to send the question; late words must not
+        // be written into the empty box afterwards.
+        if (discardTranscriptRef.current) {
+          discardTranscriptRef.current = false;
+          return;
+        }
+        const spoken = String(finalText ?? '').trim();
+        const transcript = `${prefix}${spoken}`.trim();
+        if (spoken.length >= 2) {
+          // The transcript lands in the box and stays there. The student reads
+          // and edits it, then presses Ask; nothing is sent from here.
           setQuestion(transcript);
-          setTranscriptReady(false);
-          setVoiceNotice(null);
-          ask(transcript);
+          setTranscriptReady(true);
+          setVoiceNotice(
+            voiceNoticeText(
+              'Transcript ready. Check the text, edit anything the browser misheard, then press Ask.',
+              language,
+            ),
+          );
         } else {
           // Nothing was heard: put the typed draft back instead of clearing it,
           // and say so rather than leaving the student guessing.
@@ -597,7 +673,20 @@ export default function ChatPage({ route }) {
       setListening(true);
       setListeningLanguage(speechLanguage);
     }
-  }, [question, listening, canDictate, requestingMic, dictationLang, language, notify, ask]);
+    startingRef.current = false;
+  }, [question, listening, canDictate, requestingMic, dictationLang, language, notify]);
+
+  const displayedMessages = useMemo(
+    () => (pendingQuestion ? [...thread, { role: 'user', content: pendingQuestion }] : thread),
+    [pendingQuestion, thread],
+  );
+  const activeMode = modes.find((item) => item.id === mode);
+  const sourceLabel =
+    scopeMode === 'general'
+      ? bn ? 'সাধারণ জ্ঞান' : 'General knowledge'
+      : scopeMode === 'material'
+        ? bn ? 'শুধু উপকরণ' : 'Material only'
+        : bn ? 'উপকরণ + AI' : 'Material + AI';
 
   return (
     <div className="page chat chat--ask">
@@ -633,7 +722,7 @@ export default function ChatPage({ route }) {
           ) : (
             <ChatThread
               sessionId={sessionId}
-              messages={thread}
+              messages={displayedMessages}
               liveAnswer={liveAnswer}
               asking={asking}
               bn={bn}
@@ -645,13 +734,46 @@ export default function ChatPage({ route }) {
         </Card>
       ) : null}
 
+      {thread.length === 0 && !asking && !loadingThread ? (
+        <Card
+          className="chat__welcome"
+          title={bn ? 'আজ কী শিখতে চান?' : 'What are you studying today?'}
+          subtitle={
+            bn
+              ? 'নিচে প্রশ্ন লিখুন। আপনার উপকরণ বেছে নিন, অথবা সাধারণ জ্ঞানের প্রশ্ন করুন।'
+              : 'Ask in the box below. Choose study materials or ask a general knowledge question.'
+          }
+        >
+          {starterPrompts.length ? (
+            <div className="chat__starters">
+              {starterPrompts.map((prompt) => (
+                <button key={prompt} type="button" className="starter" onClick={() => ask(prompt)}>
+                  <Icon name="lightbulb" size={15} />
+                  <span>{prompt}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="muted">{bn ? 'একটি প্রশ্ন দিয়ে কথোপকথন শুরু করুন।' : 'Start a conversation with a question.'}</p>
+          )}
+        </Card>
+      ) : null}
+
       <Card
         className="chat__ask"
-        title={bn ? 'AI শিক্ষককে জিজ্ঞাসা করুন' : 'Ask the AI Teacher'}
+        title={bn ? 'AI শিক্ষককে বার্তা লিখুন' : 'Message AI Teacher'}
         subtitle={
-          bn
-            ? 'আপনার উপকরণের কোনো বিষয় বা পড়ার যেকোনো প্রশ্ন লিখুন। উপকরণে থাকলে উত্তর সেখান থেকেই আসবে, না থাকলে সেটি স্পষ্ট বলা হবে।'
-            : 'Ask about a topic in your material, or anything you are studying. Answers start from your material when it covers the question, and say so plainly when it does not.'
+          study?.levelLabel ? (
+            <span className="chat__study-badge">
+              <Icon name="user" size={13} />
+              {bn ? 'উত্তর এই স্তরে দেওয়া হবে: ' : 'Answers are written for: '}
+              <strong>
+                {[study.levelLabel, study.subjectLabel, study.chapter].filter(Boolean).join(' · ')}
+              </strong>
+              {' — '}
+              <a href="#/settings">{bn ? 'পরিবর্তন করুন' : 'Change in Settings'}</a>
+            </span>
+          ) : undefined
         }
       >
         <form
@@ -671,76 +793,69 @@ export default function ChatPage({ route }) {
             addFiles(e.dataTransfer.files);
           }}
         >
-          <ModeControls modes={modes} lengths={lengths} mode={mode} length={length} onMode={setMode} onLength={setLength} bn={bn} />
-          <div className="composer__options">
-            <ModeHint modes={modes} mode={mode} bn={bn} />
-            {canSpeak ? (
-              <label className="composer__switch">
-                <input
-                  type="checkbox"
-                  checked={readAloud}
-                  onChange={(e) => {
-                    setReadAloud(e.target.checked);
-                    if (!e.target.checked) stopReading();
-                  }}
-                />
-                <span>{bn ? 'উত্তর জোরে পড়ে শোনাও' : 'Read answers aloud'}</span>
-              </label>
-            ) : null}
-          </div>
-          <div className="composer__switch" role="radiogroup" aria-label={bn ? 'উত্তরের উৎস' : 'Answer source'}>
-            <label className="composer__switch">
-              <input
-                type="radio"
-                name="answer-scope"
-                checked={scopeMode === 'material_ai'}
-                onChange={() => setScopeMode('material_ai')}
-              />
-              <span>{bn ? 'উপকরণ + AI শিক্ষক' : 'Material + AI teacher'}</span>
-            </label>
-            <label className="composer__switch">
-              <input
-                type="radio"
-                name="answer-scope"
-                checked={scopeMode === 'material'}
-                onChange={() => setScopeMode('material')}
-              />
-              <span>{bn ? 'শুধু উপকরণ থেকে' : 'Material only'}</span>
-            </label>
-            <label className="composer__switch">
-              <input
-                type="radio"
-                name="answer-scope"
-                checked={scopeMode === 'general'}
-                onChange={() => setScopeMode('general')}
-              />
-              <span>{bn ? 'সাধারণ জ্ঞান' : 'General knowledge'}</span>
-            </label>
-          </div>
-          {scopeMode === 'general' ? (
-            <p className="composer__hint">
-              {bn
-                ? 'সাধারণ জ্ঞান মোডে উত্তর আপনার নথি থেকে নয়, AI-এর নিজস্ব জ্ঞান থেকে আসবে—কোনো উদ্ধৃতি থাকবে না।'
-                : 'General knowledge answers come from the AI model, not your files, so no citation is shown.'}
-            </p>
-          ) : (
-            <>
-              <ScopePicker materials={materials} selected={scope} onChange={setScope} />
-              <p className="composer__hint">
-                {bn
-                  ? scope.length
-                    ? `আপনি ${scope.length}টি নথি বেছে নিয়েছেন। উত্তর শুধু এই নথিগুলোর ভিতরেই থাকবে—বাইরের সাধারণ জ্ঞান মেশানো হবে না।`
-                    : scopeMode === 'material_ai'
-                      ? `প্রথমে আপনার সব ${readyMaterials.length}টি প্রস্তুত উপকরণে খোঁজা হবে। উত্তর না পেলে AI শিক্ষক আলাদা “সাধারণ ব্যাখ্যা” দেবে।`
-                      : `আপনার সব ${readyMaterials.length}টি প্রস্তুত উপকরণে খোঁজা হবে। উপকরণে উত্তর না থাকলে অনুমান করা হবে না।`
-                  : scope.length
-                    ? `You picked ${scope.length} document${scope.length === 1 ? '' : 's'}. The answer stays inside ${scope.length === 1 ? 'it' : 'them'} and does not mix in general knowledge.`
-                    : scopeMode === 'material_ai'
-                      ? `The question is searched in all ${readyMaterials.length} ready material${readyMaterials.length === 1 ? '' : 's'} first. If they do not cover it, the AI teacher adds a separate general explanation.`
-                      : `The question is searched in all ${readyMaterials.length} ready material${readyMaterials.length === 1 ? '' : 's'}. If they do not cover it, nothing is guessed.`}
-              </p>
-            </>
-          )}
+          <details className="chat__settings">
+            <summary className="chat__settings-summary">
+              <span>{bn ? 'উত্তরের ধরন ও উৎস' : 'Answer settings'}</span>
+              <span className="chat__settings-current">
+                {bn ? MODE_BN[mode]?.label ?? activeMode?.label : activeMode?.label} · {sourceLabel}
+              </span>
+            </summary>
+            <div className="chat__settings-body">
+              <ModeControls modes={modes} lengths={lengths} mode={mode} length={length} onMode={setMode} onLength={setLength} bn={bn} />
+              <ModeHint modes={modes} mode={mode} bn={bn} />
+              {canSpeak ? (
+                <label className="composer__switch">
+                  <input
+                    type="checkbox"
+                    checked={readAloud}
+                    onChange={(e) => {
+                      setReadAloud(e.target.checked);
+                      if (!e.target.checked) stopReading();
+                    }}
+                  />
+                  <span>{bn ? 'উত্তর জোরে পড়ে শোনাও' : 'Read answers aloud'}</span>
+                </label>
+              ) : null}
+              <div className="composer__switch" role="radiogroup" aria-label={bn ? 'উত্তরের উৎস' : 'Answer source'}>
+                <label className="composer__switch">
+                  <input type="radio" name="answer-scope" checked={scopeMode === 'material_ai'} onChange={() => setScopeMode('material_ai')} />
+                  <span>{bn ? 'উপকরণ + AI শিক্ষক' : 'Material + AI teacher'}</span>
+                </label>
+                <label className="composer__switch">
+                  <input type="radio" name="answer-scope" checked={scopeMode === 'material'} onChange={() => setScopeMode('material')} />
+                  <span>{bn ? 'শুধু উপকরণ থেকে' : 'Material only'}</span>
+                </label>
+                <label className="composer__switch">
+                  <input type="radio" name="answer-scope" checked={scopeMode === 'general'} onChange={() => setScopeMode('general')} />
+                  <span>{bn ? 'সাধারণ জ্ঞান' : 'General knowledge'}</span>
+                </label>
+              </div>
+              {scopeMode === 'general' ? (
+                <p className="composer__hint">
+                  {bn
+                    ? 'সাধারণ জ্ঞান মোডে উত্তর আপনার নথি থেকে নয়, AI-এর নিজস্ব জ্ঞান থেকে আসবে—কোনো উদ্ধৃতি থাকবে না।'
+                    : 'General knowledge answers come from the AI model, not your files, so no citation is shown.'}
+                </p>
+              ) : (
+                <>
+                  <ScopePicker materials={materials} selected={scope} onChange={setScope} />
+                  <p className="composer__hint">
+                    {bn
+                      ? scope.length
+                        ? `আপনি ${scope.length}টি নথি বেছে নিয়েছেন। উত্তর শুধু এই নথিগুলোর ভিতরেই থাকবে—বাইরের সাধারণ জ্ঞান মেশানো হবে না।`
+                        : scopeMode === 'material_ai'
+                          ? `প্রথমে আপনার সব ${readyMaterials.length}টি প্রস্তুত উপকরণে খোঁজা হবে। উত্তর না পেলে AI শিক্ষক আলাদা “সাধারণ ব্যাখ্যা” দেবে।`
+                          : `আপনার সব ${readyMaterials.length}টি প্রস্তুত উপকরণে খোঁজা হবে। উপকরণে উত্তর না থাকলে অনুমান করা হবে না।`
+                      : scope.length
+                        ? `You picked ${scope.length} document${scope.length === 1 ? '' : 's'}. The answer stays inside ${scope.length === 1 ? 'it' : 'them'} and does not mix in general knowledge.`
+                        : scopeMode === 'material_ai'
+                          ? `The question is searched in all ${readyMaterials.length} ready material${readyMaterials.length === 1 ? '' : 's'} first. If they do not cover it, the AI teacher adds a separate general explanation.`
+                          : `The question is searched in all ${readyMaterials.length} ready material${readyMaterials.length === 1 ? '' : 's'}. If the material does not cover it, nothing is guessed.`}
+                  </p>
+                </>
+              )}
+            </div>
+          </details>
 
           <div className="composer__input">
             <input
@@ -793,8 +908,8 @@ export default function ChatPage({ route }) {
                     ? 'English'
                     : 'auto'}
                 ) — {bn
-                  ? 'বলুন। থামলে প্রশ্ন নিজেই পাঠানো হবে, তারপর উত্তর শুরু হবে।'
-                  : 'Speak. When you stop, the question is sent and the answer starts.'}
+                  ? 'বলুন। থামার পর লেখাটি দেখে ঠিক করে “জিজ্ঞাসা করুন” চাপুন।'
+                  : 'Speak. When you stop, check the words, edit them if needed, then press Ask.'}
               </p>
             ) : null}
             {!listening && voiceNotice ? (
@@ -836,7 +951,7 @@ export default function ChatPage({ route }) {
             <textarea
               id="chat-question"
               className="ls-input ls-input--area"
-              rows={3}
+              rows={2}
               value={question}
               maxLength={config?.limits?.chatQuestionMaxChars ?? 2000}
               placeholder={
@@ -855,7 +970,7 @@ export default function ChatPage({ route }) {
                 }
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
                   e.preventDefault();
                   ask();
                 }
@@ -863,7 +978,7 @@ export default function ChatPage({ route }) {
             />
             <div className="composer__actions">
               <span className="composer__count">
-                {question.length}/{config?.limits?.chatQuestionMaxChars ?? 2000} · {bn ? 'Ctrl+Enter দিয়ে পাঠান' : 'Ctrl+Enter to send'}
+                {question.length}/{config?.limits?.chatQuestionMaxChars ?? 2000} · {bn ? 'Enter পাঠায় · Shift+Enter নতুন লাইন' : 'Enter to send · Shift+Enter for a new line'}
               </span>
               <div className="composer__send">
                 <Button
@@ -889,8 +1004,7 @@ export default function ChatPage({ route }) {
                       className="ls-input composer__voice-lang"
                       value={dictationLang}
                       onChange={(e) => {
-                        setDictationLang(e.target.value);
-                        rememberDictationLanguage(e.target.value);
+                        setDictationLang(rememberVoiceLanguage(e.target.value));
                         setVoiceNotice(null);
                       }}
                       disabled={listening || asking || requestingMic}
@@ -936,8 +1050,8 @@ export default function ChatPage({ route }) {
             {canDictate ? (
               <p className="muted-xs">
                 {bn
-                  ? 'স্বয়ংক্রিয় (Auto) আপনার লেখা বা অ্যাপের ভাষা ধরে একটি ভাষা বেছে নেয়; মিশ্র বাংলা-ইংরেজি (Banglish) ভুল শোনা হতে পারে। কথা থামলেই প্রশ্নটি যেমন শোনা গেছে তেমনই পাঠানো হয়, তাই স্পষ্ট করে বলুন। LearnSphere অডিও আপলোড করে না; তবে ব্রাউজারের স্পিচ সেবা নিজের নীতিতে অডিও প্রক্রিয়া করতে পারে।'
-                  : 'Auto chooses one recognition language from your draft or app language; mixed Bangla-English/Banglish may be misheard. When you stop speaking, the question is sent exactly as it was heard, so speak clearly. LearnSphere does not upload audio, though your browser’s speech service may process it under its own policy.'}
+                  ? 'স্বয়ংক্রিয় (Auto) আপনার লেখা বা অ্যাপের ভাষা ধরে একটি ভাষা বেছে নেয়; মিশ্র বাংলা-ইংরেজি (Banglish) ভুল শোনা হতে পারে। কথা থামার পর লেখা দেখে সম্পাদনা করে “জিজ্ঞাসা করুন” চাপুন। LearnSphere অডিও আপলোড করে না; তবে ব্রাউজারের স্পিচ সেবা নিজের নীতিতে অডিও প্রক্রিয়া করতে পারে।'
+                  : 'Auto chooses a recognition language from your draft or app language; mixed Bangla-English/Banglish may be misheard. When you stop, review and edit the transcript, then press Ask. LearnSphere does not upload audio, though your browser’s speech service may process it under its own policy.'}
               </p>
             ) : null}
           </div>
@@ -971,24 +1085,49 @@ export default function ChatPage({ route }) {
 
       <Card
         className="chat__recent"
-        title={bn ? 'আপনার প্রশ্ন' : 'Your questions'}
-        subtitle={bn ? 'যেকোনো কথোপকথন আবার খুলে নিচে নিচে পড়ুন।' : 'Open any conversation again and read it here, newest last.'}
+        title={bn ? 'কথোপকথন' : 'Conversations'}
         actions={
-          sessions.length ? (
-            <Button variant="ghost" size="sm" icon="refresh" onClick={loadSessions}>
-              {bn ? 'রিফ্রেশ' : 'Refresh'}
-            </Button>
-          ) : null
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="plus"
+            onClick={() => {
+              setThread([]);
+              setSessionId(null);
+              setQuestion('');
+              setPendingQuestion('');
+              setError(null);
+              setLiveAnswer('');
+              navigate('/chat');
+            }}
+          >
+            {bn ? 'নতুন চ্যাট' : 'New chat'}
+          </Button>
         }
       >
+        <label className="sr-only" htmlFor="chat-session-search">
+          {bn ? 'কথোপকথন খুঁজুন' : 'Search conversations'}
+        </label>
+        <input
+          id="chat-session-search"
+          className="ls-input chat__session-search"
+          type="search"
+          value={sessionQuery}
+          onChange={(event) => setSessionQuery(event.target.value)}
+          placeholder={bn ? 'কথোপকথন খুঁজুন…' : 'Search conversations…'}
+        />
         {sessions.length === 0 ? (
           <p className="muted">
-            {bn ? 'প্রশ্ন করুন, এটি এখানে নিজে থেকেই সেভ হবে।' : 'Ask a question and it will be saved here automatically.'}
+            {bn ? 'আপনার নতুন চ্যাটগুলো এখানে সেভ হবে।' : 'Your chats will appear here as you ask questions.'}
+          </p>
+        ) : visibleSessions.length === 0 ? (
+          <p className="muted">
+            {bn ? 'এই নামে কোনো কথোপকথন নেই।' : 'No conversation matches that search.'}
           </p>
         ) : (
           <ul className="question-list">
-            {sessions.map((session) => (
-              <li key={session.id} className="question-row">
+            {visibleSessions.map((session) => (
+              <li key={session.id} className={`question-row${session.id === sessionId ? ' question-row--active' : ''}`}>
                 <a className="question-row__link" href={`#/chat?session=${encodeURIComponent(session.id)}`}>
                   <span className="question-row__title">{session.title}</span>
                   <span className="question-row__meta">
@@ -998,11 +1137,33 @@ export default function ChatPage({ route }) {
                 </a>
                 <button
                   type="button"
+                  className="session__rename"
+                  aria-label={bn ? `নাম বদলান: ${session.title}` : `Rename conversation ${session.title}`}
+                  onClick={() => renameSession(session)}
+                >
+                  {bn ? 'নাম' : 'Rename'}
+                </button>
+                <button
+                  type="button"
                   className="session__delete"
                   aria-label={bn ? `প্রশ্নটি মুছুন: ${session.title}` : `Delete question ${session.title}`}
                   onClick={async () => {
+                    const confirmed = window.confirm(
+                      bn
+                        ? `“${session.title}” মুছে ফেলবেন? এটি ফেরানো যাবে না।`
+                        : `Delete “${session.title}”? This cannot be undone.`,
+                    );
+                    if (!confirmed) return;
                     try {
                       await api.deleteSession(session.id);
+                      // Deleting the conversation on screen must also clear it,
+                      // or the composer would continue a deleted session.
+                      if (sessionId === session.id) {
+                        setThread([]);
+                        setSessionId(null);
+                        setPendingQuestion('');
+                        navigate('/chat');
+                      }
                       await loadSessions();
                       notify(bilingual('Session deleted', 'প্রশ্নটি মুছে ফেলা হয়েছে'), 'success');
                     } catch (err) {

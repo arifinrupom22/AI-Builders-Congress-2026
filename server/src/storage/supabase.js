@@ -123,7 +123,18 @@ export function createSupabaseClient({ url, serviceRoleKey, fetchImpl = globalTh
       body: buffer,
     });
     if (!response.ok) {
-      throw new Error(`Supabase storage upload failed (${response.status}): ${(await response.text()).slice(0, 200)}`);
+      const detail = (await response.text()).slice(0, 200);
+      const tooLarge = response.status === 413 || /EntityTooLarge|Payload too large/i.test(detail);
+      const error = new Error(
+        tooLarge
+          ? `The storage bucket refused a ${(buffer.length / 1024 / 1024).toFixed(1)} MB object: ${detail}`
+          : `Supabase storage upload failed (${response.status}): ${detail}`,
+      );
+      // Named so the upload path can answer with a readable message instead of
+      // a 500 when the bucket's own size limit is lower than the app's.
+      if (tooLarge) error.code = 'storage_payload_too_large';
+      error.storageStatus = response.status;
+      throw error;
     }
   }
 
@@ -155,6 +166,21 @@ export function createSupabaseClient({ url, serviceRoleKey, fetchImpl = globalTh
   }
 
   return {
+    /** The bucket's own per-object size limit, in bytes, or null when unknown. */
+    async bucketFileSizeLimit() {
+      if (!configured) return null;
+      try {
+        const response = await fetchImpl(`${baseUrl}/storage/v1/bucket/${encodeURIComponent(storageBucket)}`, {
+          headers: headers(),
+        });
+        if (!response.ok) return null;
+        const body = await response.json().catch(() => null);
+        const limit = Number(body?.file_size_limit);
+        return Number.isFinite(limit) && limit > 0 ? limit : null;
+      } catch {
+        return null;
+      }
+    },
     configured,
     baseUrl,
     storageBucket,

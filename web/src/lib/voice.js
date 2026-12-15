@@ -20,6 +20,14 @@ const VOICE_WAIT_MS = 4500;
 const VOICE_POLL_MS = 250;
 /** How long a microphone permission prompt may stay unanswered. */
 const MIC_ACCESS_TIMEOUT_MS = 20000;
+/**
+ * How long recognition may run before any word is heard.
+ *
+ * A recognizer that never fires `result` and never fires `end` leaves the
+ * microphone open for ever and the Speak button stuck on "Stop". The watchdog
+ * ends that attempt with a readable message instead.
+ */
+const NO_SPEECH_TIMEOUT_MS = 15000;
 
 /** Bumped by every spoken answer and every Stop, so a late start stays silent. */
 let speechSession = 0;
@@ -103,6 +111,9 @@ export function rememberVoiceLanguage(id) {
   }
   return next;
 }
+
+/* A finished transcript is never sent automatically: the student reads and
+ * edits it in the input, then presses Ask. There is no auto-send setting. */
 
 /** Best default for this browser, falling back to English. */
 export function defaultVoiceLanguage() {
@@ -352,8 +363,18 @@ export function startDictation({ language = 'en-US', onInterim, onFinal, onError
 
   let finalText = '';
   let failed = false;
+  let watchdog = null;
+
+  const clearWatchdog = () => {
+    if (watchdog !== null) {
+      window.clearTimeout(watchdog);
+      watchdog = null;
+    }
+  };
 
   recognition.onresult = (event) => {
+    // Something was heard, so the no-speech watchdog is no longer needed.
+    clearWatchdog();
     let interim = '';
     for (let index = event.resultIndex; index < event.results.length; index += 1) {
       const result = event.results[index];
@@ -380,7 +401,20 @@ export function startDictation({ language = 'en-US', onInterim, onFinal, onError
     if (message) onError?.(message);
   };
 
+  // Nothing heard within the limit: stop listening and say why.
+  watchdog = window.setTimeout(() => {
+    if (failed) return;
+    failed = true;
+    onError?.('No speech was heard in time. Tap Speak and try again, or type the question.');
+    try {
+      recognition.abort();
+    } catch {
+      /* the recognizer already stopped */
+    }
+  }, NO_SPEECH_TIMEOUT_MS);
+
   recognition.onend = () => {
+    clearWatchdog();
     const text = finalText.trim();
     if (text) onFinal?.(text);
     // A failed attempt keeps whatever was typed and does not auto-send.
@@ -390,6 +424,7 @@ export function startDictation({ language = 'en-US', onInterim, onFinal, onError
   try {
     recognition.start();
   } catch {
+    clearWatchdog();
     onError?.('Voice input could not start. Try again.');
     return null;
   }

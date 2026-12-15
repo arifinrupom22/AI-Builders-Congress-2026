@@ -115,6 +115,10 @@ export async function createStore({ dataDir, logger, adapters = null }) {
 
   const materials = collection('materials', []);
   const sessions = collection('sessions', []);
+  // Summaries the student chose to keep. One record per learner and material:
+  // regenerating replaces it, so a material always has exactly one current
+  // summary and never a pile of stale copies.
+  const summaries = collection('saved-summaries', []);
   const quizzes = collection('quizzes', []);
   const attempts = collection('attempts', []);
   const decks = collection('flashcard-decks', []);
@@ -323,6 +327,8 @@ export async function createStore({ dataDir, logger, adapters = null }) {
     status: m.status,
     error: m.error ?? null,
     warnings: m.warnings ?? [],
+    // Live read/index progress while status is 'processing'. Null at rest.
+    progress: m.progress ?? null,
     pageCount: m.pageCount ?? 0,
     passageCount: m.passageCount ?? 0,
     charCount: m.charCount ?? 0,
@@ -343,14 +349,21 @@ export async function createStore({ dataDir, logger, adapters = null }) {
     // Learner-set organisation. `subject` is null (not a placeholder string)
     // so the UI can offer a real "Unsorted" bucket instead of inventing one.
     subject: m.subject ?? null,
+    // Optional class tag: class-1 … class-12, hsc or university. Null means the
+    // document is not tagged, and untagged documents stay visible everywhere.
+    levelId: m.levelId ?? null,
     tags: Array.isArray(m.tags) ? m.tags : [],
     pinned: m.pinned === true,
+    // Pages a student typed over, by number. The text itself lives with the
+    // page's passages, so a library list stays small.
+    correctedPages: Array.isArray(m.correctedPages) ? m.correctedPages : [],
   });
 
   const store = {
     dataDir,
     materials,
     sessions,
+    summaries,
     quizzes,
     attempts,
     decks,
@@ -788,6 +801,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
         figures: mine(figureRows),
         learningPaths: mine(pathRows),
         studyPlans: mine(planRows),
+        savedSummaries: mine(await summaries.read()),
         learningProfile: mine(profileRows)[0] ?? null,
       };
     },
@@ -823,6 +837,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
       await purge(figures, 'figures');
       await purge(paths, 'paths');
       await purge(plans, 'plans');
+      await purge(summaries, 'savedSummaries');
       await purge(profiles, 'profiles');
       return removed;
     },
@@ -992,6 +1007,39 @@ export async function createStore({ dataDir, logger, adapters = null }) {
       return all.filter((m) => m.learnerId === learnerId).length;
     },
 
+    /**
+     * Recover uploads that never finished.
+     *
+     * A record is created as "processing" before the file is read. If the
+     * process stops mid-read (a restart, a deploy, an out-of-memory kill), that
+     * record would say "Processing" forever and the student would have no way
+     * to retry it. Only records older than `olderThanMs` are touched, so an
+     * upload that is genuinely running (on this instance or another) is left
+     * alone.
+     */
+    async failStaleProcessing({ olderThanMs = 10 * 60 * 1000 } = {}) {
+      const cutoff = Date.now() - Math.max(0, Number(olderThanMs) || 0);
+      let changed = 0;
+      await materials.update((list) => {
+        for (let index = 0; index < list.length; index += 1) {
+          const material = list[index];
+          if (material.status !== 'processing') continue;
+          const stamp = Date.parse(material.updatedAt ?? material.createdAt ?? '');
+          if (Number.isFinite(stamp) && stamp > cutoff) continue;
+          list[index] = {
+            ...material,
+            status: 'failed',
+            error:
+              'The server stopped before this file was read. Open the document and choose “Read again” to retry.',
+            progress: null,
+            updatedAt: nowIso(),
+          };
+          changed += 1;
+        }
+      });
+      return changed;
+    },
+
     async createMaterial({
       learnerId,
       name,
@@ -1044,7 +1092,16 @@ export async function createStore({ dataDir, logger, adapters = null }) {
 
     async findMaterialByHash(learnerId, hash) {
       const all = await materials.read();
-      const found = all.find((m) => m.learnerId === learnerId && m.sha256 === hash && m.status === 'ready');
+      // A file that is still being read is already in the library, so uploading
+      // it a second time (a double click, a retried request) must not create a
+      // second record. Failed and empty files are deliberately not matched, so
+      // the same file can be uploaded again after a fix.
+      const found = all.find(
+        (m) =>
+          m.learnerId === learnerId &&
+          m.sha256 === hash &&
+          (m.status === 'ready' || m.status === 'processing'),
+      );
       return found ? publicMaterial(found) : null;
     },
 
@@ -1061,6 +1118,7 @@ export async function createStore({ dataDir, logger, adapters = null }) {
         if (idx === -1) return;
         const next = { ...list[idx] };
         if ('subject' in patch) next.subject = patch.subject;
+        if ('levelId' in patch) next.levelId = patch.levelId;
         if ('tags' in patch) next.tags = patch.tags;
         if ('pinned' in patch) next.pinned = patch.pinned;
         list[idx] = { ...next, updatedAt: nowIso() };
@@ -1169,6 +1227,22 @@ export async function createStore({ dataDir, logger, adapters = null }) {
       return result;
     },
 
+    /** Rename one conversation. Scoped to its owner, like every session read. */
+    async updateSessionTitle(id, learnerId, title) {
+      assertSafeId(id, 'session id');
+      const clean = String(title ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (clean.length < 1) return null;
+      let updated = null;
+      await sessions.update((list) => {
+        const row = list.find((s) => s.id === id && s.learnerId === learnerId);
+        if (!row) return;
+        row.title = clean;
+        row.updatedAt = nowIso();
+        updated = { ...row };
+      });
+      return updated;
+    },
+
     async deleteSession(id, learnerId) {
       assertSafeId(id, 'session id');
       let removed = false;
@@ -1176,6 +1250,82 @@ export async function createStore({ dataDir, logger, adapters = null }) {
         const idx = list.findIndex((s) => s.id === id && s.learnerId === learnerId);
         if (idx !== -1) {
           list.splice(idx, 1);
+          removed = true;
+        }
+      });
+      return removed;
+    },
+
+    // --- saved summaries ----------------------------------------------------
+    /**
+     * Store the summary of one material, replacing any earlier one for the same
+     * learner and material. The id and creation time stay, so a bookmark on an
+     * opened summary keeps working after a regeneration.
+     */
+    async saveSummary(record) {
+      let saved = null;
+      await summaries.update((list) => {
+        const index = list.findIndex(
+          (row) => row.learnerId === record.learnerId && row.materialId === record.materialId,
+        );
+        if (index !== -1) {
+          saved = {
+            ...list[index],
+            ...record,
+            id: list[index].id,
+            createdAt: list[index].createdAt,
+            updatedAt: nowIso(),
+          };
+          list[index] = saved;
+          return;
+        }
+        saved = {
+          ...record,
+          id: crypto.randomUUID(),
+          createdAt: nowIso(),
+          updatedAt: nowIso(),
+        };
+        list.push(saved);
+      });
+      return saved;
+    },
+
+    /** One learner's saved summaries, newest first, without the long text. */
+    async listSavedSummaries(learnerId) {
+      const all = await summaries.read();
+      return all
+        .filter((row) => row.learnerId === learnerId)
+        .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
+        .map((row) => ({
+          id: row.id,
+          materialId: row.materialId ?? null,
+          materialName: row.materialName ?? null,
+          title: row.title ?? '',
+          length: row.length ?? null,
+          style: row.style ?? null,
+          language: row.language ?? null,
+          generationMode: row.generationMode ?? 'demo',
+          citationCount: Array.isArray(row.citations) ? row.citations.length : 0,
+          summaryPageCount: Array.isArray(row.pages) ? row.pages.length : 1,
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt,
+        }));
+    },
+
+    /** The full saved summary, scoped to its owner like every other read. */
+    async getSavedSummary(id, learnerId) {
+      assertSafeId(id, 'summary id');
+      const all = await summaries.read();
+      return all.find((row) => row.id === id && row.learnerId === learnerId) ?? null;
+    },
+
+    async deleteSavedSummary(id, learnerId) {
+      assertSafeId(id, 'summary id');
+      let removed = false;
+      await summaries.update((list) => {
+        const index = list.findIndex((row) => row.id === id && row.learnerId === learnerId);
+        if (index !== -1) {
+          list.splice(index, 1);
           removed = true;
         }
       });
