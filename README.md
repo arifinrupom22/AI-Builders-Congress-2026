@@ -54,13 +54,7 @@ instead of inventing a citation.
 - **Honest about limits** — no grade prediction, no "mastery" claims, and current-affairs
   questions get an explicit freshness caveat instead of a confident stale fact.
 
-## Business Impact & Market Opportunity
-
-### Our Vision
-
-LearnSphere AI aims to make personalized, source-grounded learning support
-accessible and affordable for students, starting in Bangladesh and expanding to
-broader international markets.
+## Problem and solution
 
 ### The Problem We Address
 
@@ -82,110 +76,9 @@ learning environment with:
 - Personalized learning paths and examination preparation.
 - Study planning based on individual learning needs.
 
-### Target Market
-
-**Initial market — Bangladesh**
-
-- First priority: university and college students who study from their own
-  lecture notes, slides and textbooks.
-- School students.
-- Coaching centres and private tutors.
-- Educational institutions.
-
-**Future market — International**
-
-- Students in multilingual learning environments.
-- Universities and educational organizations.
-- Independent learners seeking personalized academic assistance.
-
-Institution-level workspaces, cohort management and billing are planned, not
-built yet. The current product is a single-learner workspace.
-
-### Business Model
-
-LearnSphere AI is designed around a proposed freemium business model. Billing
-and payment processing are **not implemented** in this build. Server-side plan
-quotas exist so that pilot plans can limit usage safely, and pilot plans can
-only be assigned by an administrator through server environment settings.
-
-| Model | Description | Status |
-|---|---|---|
-| Free Plan | Basic learning tools with server-enforced monthly question and document limits. | Active default |
-| Student Plus | Expanded AI usage and advanced learning features through a subscription. | Proposed / pilot only |
-| Institutional Licensing | Educational institutions access managed learning tools for their students. | Proposed / not built |
-| Enterprise Solutions | Customized educational deployments and institutional integrations. | Proposed / not built |
-
-These are proposed monetization pathways. Pricing, packaging and demand will be
-validated through pilot programs and customer feedback, not assumed.
-
-### Competitive Advantage
-
-LearnSphere AI combines document-grounded tutoring, traceable citations,
-multilingual interaction and personalized study workflows in one platform.
-
-Its key differentiators include:
-
-- Learner-specific document retrieval.
-- Source-grounded responses with citation and supported-claim checks; claim
-  checks use an explicitly labelled lexical proxy, not a semantic entailment
-  score.
-- Bangla, Banglish and English support, including multi-part questions.
-- A deterministic local fallback when external AI providers are unavailable, so
-  the product does not pretend a live model answered.
-- An integrated learning workflow rather than a single-purpose chatbot.
-
-### Scalability Strategy
-
-Our initial approach prioritizes a cost-conscious architecture using
-PostgreSQL-based persistence when Supabase is configured, private file storage,
-and modular AI provider integration with fallback.
-
-Implemented for shared-state deployments:
-
-- Shared PostgreSQL fixed-window rate limiting through an atomic RPC, with
-  safe in-memory fallback when the migration is missing.
-- Monthly usage ledger, exported and deleted with the learner's account.
-- Database-backed background job queue for async reprocessing/OCR, with
-  learner ownership checks, attempt limits and `/api/jobs` status routes.
-
-Planned improvements:
-
-- Moving normal large uploads themselves to the async queue, not only
-  reprocessing.
-- Improved caching and retrieval efficiency.
-- Usage monitoring and AI cost optimization based on measured token and request
-  data.
-- Institution-level access management and analytics.
-
-### Social & Educational Impact
-
-LearnSphere AI aims to reduce barriers to personalized academic support,
-especially for students who face language challenges or cannot consistently
-access individual tutoring. The long-term goal is to help students learn more
-effectively from their own educational resources while staying transparent
-about where AI-generated answers come from and when material support is
-missing.
-
-### Growth Roadmap
-
-1. **Initial validation:** Pilot testing with students and collecting structured
-   feedback.
-2. **Product growth:** Improve learning quality, reliability, retention and
-   subscription readiness.
-3. **Institutional expansion:** Explore partnerships with universities, colleges
-   and coaching centres.
-4. **International expansion:** Adapt the platform for additional languages and
-   educational systems.
-
-*Business projections, pricing, user numbers and market expansion targets have
-not been invented here. They will be validated through real-world usage and
-customer research. Deeper strategy is in `docs/BUSINESS-STRATEGY.md`,
-`docs/MONETIZATION-STRATEGY.md`, `docs/PRODUCT-ROADMAP.md` and
-`docs/SCALABILITY-PLAN.md`.*
-
 ## Contents
 
-- [Business impact and market opportunity](#business-impact--market-opportunity)
+- [Problem and solution](#problem-and-solution)
 - [Features](#features)
 - [How it works](#how-it-works)
 - [The AI Teacher](#the-ai-teacher)
@@ -204,6 +97,7 @@ customer research. Deeper strategy is in `docs/BUSINESS-STRATEGY.md`,
 - [Privacy](#privacy)
 - [Rotating a leaked API key](#rotating-a-leaked-api-key)
 - [Limitations](#limitations)
+- [Business impact and market opportunity](#business-impact--market-opportunity)
 - [Built with](#built-with)
 - [Team and licence](#team-and-licence)
 - [Demo walkthrough](#demo-walkthrough)
@@ -1100,6 +994,115 @@ Stated plainly so nobody plans around a feature that is not there:
   ratings, and the plan only links to it.
 - The shared `local` profile is never treated as an account and is never shown to a signed-in
   account. In account mode the browser profile id is ignored by the server for identity.
+
+## Business Impact & Market Opportunity
+
+### Our Vision
+
+LearnSphere AI aims to make personalized, source-grounded learning support
+accessible and affordable for students, starting in Bangladesh and expanding to
+broader international markets.
+
+### Target Market
+
+**Initial market — Bangladesh**
+
+- First priority: university and college students who study from their own
+  lecture notes, slides and textbooks.
+- School students.
+- Coaching centres and private tutors.
+- Educational institutions.
+
+**Future market — International**
+
+- Students in multilingual learning environments.
+- Universities and educational organizations.
+- Independent learners seeking personalized academic assistance.
+
+Institution-level workspaces, cohort management and billing are planned, not
+built yet. The current product is a single-learner workspace.
+
+### Business Model
+
+LearnSphere AI is designed around a proposed freemium business model. Billing
+and payment processing are **not implemented** in this build. Server-side plan
+quotas exist so that pilot plans can limit usage safely, and pilot plans can
+only be assigned by an administrator through server environment settings.
+
+| Model | Description | Status |
+|---|---|---|
+| Free Plan | Basic learning tools with server-enforced monthly question and document limits. | Active default |
+| Student Plus | Expanded AI usage and advanced learning features through a subscription. | Proposed / pilot only |
+| Institutional Licensing | Educational institutions access managed learning tools for their students. | Proposed / not built |
+| Enterprise Solutions | Customized educational deployments and institutional integrations. | Proposed / not built |
+
+These are proposed monetization pathways. Pricing, packaging and demand will be
+validated through pilot programs and customer feedback, not assumed.
+
+### Competitive Advantage
+
+LearnSphere AI combines document-grounded tutoring, traceable citations,
+multilingual interaction and personalized study workflows in one platform.
+
+Its key differentiators include:
+
+- Learner-specific document retrieval.
+- Source-grounded responses with citation and supported-claim checks; claim
+  checks use an explicitly labelled lexical proxy, not a semantic entailment
+  score.
+- Bangla, Banglish and English support, including multi-part questions.
+- A deterministic local fallback when external AI providers are unavailable, so
+  the product does not pretend a live model answered.
+- An integrated learning workflow rather than a single-purpose chatbot.
+
+### Scalability Strategy
+
+Our initial approach prioritizes a cost-conscious architecture using
+PostgreSQL-based persistence when Supabase is configured, private file storage,
+and modular AI provider integration with fallback.
+
+Implemented for shared-state deployments:
+
+- Shared PostgreSQL fixed-window rate limiting through an atomic RPC, with
+  safe in-memory fallback when the migration is missing.
+- Monthly usage ledger, exported and deleted with the learner's account.
+- Database-backed background job queue for async reprocessing/OCR, with
+  learner ownership checks, attempt limits and `/api/jobs` status routes.
+
+Planned improvements:
+
+- Moving normal large uploads themselves to the async queue, not only
+  reprocessing.
+- Improved caching and retrieval efficiency.
+- Usage monitoring and AI cost optimization based on measured token and request
+  data.
+- Institution-level access management and analytics.
+
+### Social & Educational Impact
+
+LearnSphere AI aims to reduce barriers to personalized academic support,
+especially for students who face language challenges or cannot consistently
+access individual tutoring. The long-term goal is to help students learn more
+effectively from their own educational resources while staying transparent
+about where AI-generated answers come from and when material support is
+missing.
+
+### Growth Roadmap
+
+1. **Initial validation:** Pilot testing with students and collecting structured
+   feedback.
+2. **Product growth:** Improve learning quality, reliability, retention and
+   subscription readiness.
+3. **Institutional expansion:** Explore partnerships with universities, colleges
+   and coaching centres.
+4. **International expansion:** Adapt the platform for additional languages and
+   educational systems.
+
+*Business projections, pricing, user numbers and market expansion targets have
+not been invented here. They will be validated through real-world usage and
+customer research. Deeper strategy is in `docs/BUSINESS-STRATEGY.md`,
+`docs/MONETIZATION-STRATEGY.md`, `docs/PRODUCT-ROADMAP.md` and
+`docs/SCALABILITY-PLAN.md`.*
 
 ## Built with
 
