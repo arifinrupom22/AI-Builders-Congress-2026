@@ -40,6 +40,7 @@ import { teachbackRouter } from './routes/teachback.js';
 import { illustrationsRouter } from './routes/illustrations.js';
 import { systemRouter } from './routes/system.js';
 import { feedbackRouter } from './routes/feedback.js';
+import { voiceRouter } from './routes/voice.js';
 
 const SPA_CSP = [
   "default-src 'self'",
@@ -132,6 +133,7 @@ export function createApp({
     'feedback',
     'teachback',
     'illustrations',
+    'voice',
   ]);
   const API_SYSTEM_PATHS = new Set(['/health', '/ready', '/config', '/entitlements']);
   app.use('/api', (req, res, next) => {
@@ -183,6 +185,7 @@ export function createApp({
   app.post('/api/materials', uploadIpLimit, uploadLimit);
   app.post('/api/materials/:id/reprocess', expensiveIpLimit, expensiveLimit);
   app.use('/api/chat', expensiveIpLimit, expensiveLimit, chatRouter({ store, teacher, config }));
+  app.use('/api/voice', uploadIpLimit, uploadLimit, voiceRouter({ config }));
   app.use('/api/quiz/generate', expensiveIpLimit, expensiveLimit);
   app.use('/api/quiz', quizRouter({ store, quizService, config }));
   app.use('/api/flashcards/generate', expensiveIpLimit, expensiveLimit);

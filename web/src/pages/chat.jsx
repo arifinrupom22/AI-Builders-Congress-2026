@@ -27,9 +27,9 @@ import {
   rememberVoiceLanguage,
   rememberedAutoSend,
   rememberedVoiceLanguage,
+  dictationSupported,
   requestMicrophoneAccess,
   speakText,
-  speechRecognitionSupported,
   speechSynthesisSupported,
   startDictation,
   stopSpeaking,
@@ -57,6 +57,16 @@ const VOICE_NOTICE_BN = new Map([
   ['This page is not allowed to use the microphone. Open it over https:// and try again.', 'এই পৃষ্ঠায় মাইক্রোফোন ব্যবহারের অনুমতি নেই। HTTPS-এ খুলে আবার চেষ্টা করুন।'],
   ['The selected microphone cannot be used. Pick another input device and try again.', 'নির্বাচিত মাইক্রোফোন ব্যবহার করা যাচ্ছে না। অন্যটি বেছে আবার চেষ্টা করুন।'],
   ['The microphone could not be opened. Check the site permissions and that a microphone is connected.', 'মাইক্রোফোন চালু হয়নি। সাইটের অনুমতি ও মাইক্রোফোন সংযোগ পরীক্ষা করুন।'],
+  ['The recording is too long. Keep the question under about one minute and try again.', 'রেকর্ডিং অনেক বড় হয়ে গেছে। প্রশ্নটি এক মিনিটের মধ্যে বলে আবার চেষ্টা করুন।'],
+  ['No speech was recorded. Press Speak and try again, or type the question.', 'রেকর্ডিংয়ে কোনো কথা পাওয়া যায়নি। আবার “বলুন” চাপুন, অথবা প্রশ্নটি লিখুন।'],
+  ['No speech was heard in the recording. Try again, or type the question.', 'রেকর্ডিংয়ে কোনো কথা শোনা যায়নি। আবার চেষ্টা করুন, অথবা প্রশ্নটি লিখুন।'],
+  ['The recording failed. Try again, or type the question.', 'রেকর্ডিং কাজ করেনি। আবার চেষ্টা করুন, অথবা প্রশ্নটি লিখুন।'],
+  ['Could not turn the recording into text. Try again, or type the question.', 'রেকর্ডিংকে লেখায় বদলানো যায়নি। আবার চেষ্টা করুন, অথবা প্রশ্নটি লিখুন।'],
+  ['The speech-to-text service did not answer. Try again, or type the question instead.', 'speech-to-text সেবা উত্তর দেয়নি। আবার চেষ্টা করুন, অথবা প্রশ্নটি লিখুন।'],
+  ['The speech-to-text service is busy right now. Wait a moment and try again, or type the question.', 'speech-to-text সেবা এখন ব্যস্ত। একটু পরে আবার চেষ্টা করুন, অথবা প্রশ্নটি লিখুন।'],
+  ['Voice-to-text is not configured on this server. Type the question instead.', 'এই server-এ voice-to-text চালু নেই। প্রশ্নটি লিখুন।'],
+  ['That audio format is not supported. Try again, or type the question.', 'এই audio ফরম্যাট সমর্থিত নয়। আবার চেষ্টা করুন, অথবা প্রশ্নটি লিখুন।'],
+  ['No voice recording was received. Press Speak and try again.', 'কোনো voice recording পাওয়া যায়নি। আবার “বলুন” চাপুন।'],
 ]);
 
 function voiceNoticeText(message, language) {
@@ -189,6 +199,8 @@ export default function ChatPage({ route }) {
   // chosen in Answer settings.
   const [autoSendVoice, setAutoSendVoice] = useState(() => rememberedAutoSend());
   const [listeningLanguage, setListeningLanguage] = useState(null);
+  // True while a recorded clip is being turned into text by the server fallback.
+  const [transcribing, setTranscribing] = useState(false);
   // Reading aloud is opt-in; a student who submits a question should not get
   // unexpected audio from the answer page.
   const [readAloud, setReadAloud] = useState(false);
@@ -223,7 +235,7 @@ export default function ChatPage({ route }) {
   // the next render, but two clicks in the same frame both read the old state
   // and sent the same question twice; the ref is set before any await.
   const askingRef = useRef(false);
-  const canDictate = useMemo(() => speechRecognitionSupported(), []);
+  const canDictate = useMemo(() => dictationSupported(), []);
   const canSpeak = useMemo(() => speechSynthesisSupported(), []);
 
   /** Stop the read-aloud from anywhere; the floating dock and Escape both use it. */
@@ -605,6 +617,7 @@ export default function ChatPage({ route }) {
     // The review buttons belong to a finished transcript, not to the attempt
     // that is starting now.
     setTranscriptReady(false);
+    setTranscribing(false);
 
     // Open the microphone before starting the recognizer. The recognizer reports
     // every kind of refusal as one vague error, and a page whose policy forbids
@@ -637,6 +650,10 @@ export default function ChatPage({ route }) {
     const prefix = said ? `${said} ` : '';
     const recognition = startDictation({
       language: speechLanguage,
+      // If browser recognition is missing or its speech service fails, record
+      // the question and let the server turn it into text.
+      transcribe: (audio, transcriptLanguage) => api.transcribeVoice(audio, transcriptLanguage),
+      onTranscribing: () => setTranscribing(true),
       onInterim: (text) => setQuestion(`${prefix}${text}`),
       onError: (message) => {
         voiceFailed = true;
@@ -649,6 +666,7 @@ export default function ChatPage({ route }) {
         startingRef.current = false;
         setListening(false);
         setListeningLanguage(null);
+        setTranscribing(false);
         // Ask stopped the microphone to send the question; late words must not
         // be written into the empty box afterwards.
         if (discardTranscriptRef.current) {
@@ -1026,19 +1044,26 @@ export default function ChatPage({ route }) {
             ) : null}
             {listening ? (
               <p className="composer__hint composer__hint--live">
-                <Icon name="mic" size={13} /> Listening (
-                {(listeningLanguage ?? dictationLang) === 'bn-BD'
-                  ? 'বাংলা'
-                  : (listeningLanguage ?? dictationLang) === 'en-US'
-                    ? 'English'
-                    : 'auto'}
-                ) — {bn
-                  ? autoSendVoice
-                    ? 'বলুন। কথা থামলেই প্রশ্নটি নিজে থেকে পাঠানো হবে।'
-                    : 'বলুন। থামার পর লেখাটি দেখে ঠিক করে “জিজ্ঞাসা করুন” চাপুন।'
-                  : autoSendVoice
-                    ? 'Speak. When you stop, the question is sent automatically.'
-                    : 'Speak. When you stop, check the words, edit them if needed, then press Ask.'}
+                <Icon name="mic" size={13} />{' '}
+                {transcribing ? (
+                  bn ? 'ভয়েস থেকে লেখা তৈরি হচ্ছে…' : 'Turning your voice into text…'
+                ) : (
+                  <>
+                    Listening (
+                    {(listeningLanguage ?? dictationLang) === 'bn-BD'
+                      ? 'বাংলা'
+                      : (listeningLanguage ?? dictationLang) === 'en-US'
+                        ? 'English'
+                        : 'auto'}
+                    ) — {bn
+                      ? autoSendVoice
+                        ? 'বলুন। কথা থামলেই প্রশ্নটি নিজে থেকে পাঠানো হবে।'
+                        : 'বলুন। থামার পর লেখাটি দেখে ঠিক করে “জিজ্ঞাসা করুন” চাপুন।'
+                      : autoSendVoice
+                        ? 'Speak. When you stop, the question is sent automatically.'
+                        : 'Speak. When you stop, check the words, edit them if needed, then press Ask.'}
+                  </>
+                )}
               </p>
             ) : null}
             {!listening && voiceNotice ? (
@@ -1181,8 +1206,8 @@ export default function ChatPage({ route }) {
                 <summary>{bn ? 'ভয়েস ইনপুট সম্পর্কে' : 'About voice input'}</summary>
                 <p className="muted-xs">
                   {bn
-                    ? 'স্বয়ংক্রিয় (Auto) আপনার লেখা বা অ্যাপের ভাষা ধরে একটি ভাষা বেছে নেয়; মিশ্র বাংলা-ইংরেজি (Banglish) ভুল শোনা হতে পারে। স্বয়ংক্রিয় পাঠানো বন্ধ থাকলে কথা থামার পর লেখা দেখে সম্পাদনা করে “জিজ্ঞাসা করুন” চাপুন; Answer settings থেকে এটি চালু করা যায়। LearnSphere অডিও আপলোড করে না; তবে ব্রাউজারের স্পিচ সেবা নিজের নীতিতে অডিও প্রক্রিয়া করতে পারে।'
-                    : 'Auto chooses a recognition language from your draft or app language; mixed Bangla-English/Banglish may be misheard. With auto-send off (the default), review and edit the transcript, then press Ask; turn auto-send on in Answer settings. LearnSphere does not upload audio, though your browser’s speech service may process it under its own policy.'}
+                    ? 'স্বয়ংক্রিয় (Auto) আপনার লেখা বা অ্যাপের ভাষা ধরে একটি ভাষা বেছে নেয়; মিশ্র বাংলা-ইংরেজি (Banglish) ভুল শোনা হতে পারে। স্বয়ংক্রিয় পাঠানো বন্ধ থাকলে কথা থামার পর লেখা দেখে সম্পাদনা করে “জিজ্ঞাসা করুন” চাপুন; Answer settings থেকে এটি চালু করা যায়। ব্রাউজারের স্পিচ সেবা কাজ না করলে LearnSphere রেকর্ডিংটি শুধু লেখায় বদলানোর জন্য নিজের AI সেবায় পাঠায় এবং তা সংরক্ষণ করে না; সাধারণ অবস্থায় অডিও ব্রাউজারের বাইরে যায় না।'
+                    : 'Auto chooses a recognition language from your draft or app language; mixed Bangla-English/Banglish may be misheard. With auto-send off (the default), review and edit the transcript, then press Ask; turn auto-send on in Answer settings. If the browser speech service is unavailable, LearnSphere sends the recording to its AI service only to turn it into text and does not store it; otherwise audio stays in the browser.'}
                 </p>
               </details>
             ) : null}

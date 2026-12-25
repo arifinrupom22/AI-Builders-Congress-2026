@@ -8,9 +8,10 @@
  *   - what is read aloud is the answer as a person would say it: citations,
  *     markdown markers and code fences are removed first.
  *
- * Nothing here talks to the LearnSphere server; the Web Speech API is provided
- * by the browser itself, so no audio ever leaves this machine through the app's
- * own backend.
+ * Browser speech recognition is preferred. When it is missing or fails, the
+ * caller may pass a `transcribe` function: the browser records the question
+ * with MediaRecorder and sends it through that function (the server's speech-
+ * to-text fallback). Audio leaves the browser only in that fallback.
  */
 
 const MAX_UTTERANCE_CHARS = 220;
@@ -28,6 +29,8 @@ const MIC_ACCESS_TIMEOUT_MS = 20000;
  * ends that attempt with a readable message instead.
  */
 const NO_SPEECH_TIMEOUT_MS = 15000;
+/** Longest fallback recording; the server accepts up to about a minute. */
+const RECORDING_MAX_MS = 60000;
 
 /** Bumped by every spoken answer and every Stop, so a late start stays silent. */
 let speechSession = 0;
@@ -41,6 +44,18 @@ export function getSpeechRecognition() {
 
 export function speechRecognitionSupported() {
   return Boolean(getSpeechRecognition());
+}
+
+/** Can the browser record a short clip for the server speech-to-text fallback? */
+export function audioRecordingSupported() {
+  if (typeof window === 'undefined') return false;
+  if (typeof window.MediaRecorder !== 'function') return false;
+  return typeof window.navigator?.mediaDevices?.getUserMedia === 'function';
+}
+
+/** Voice input is available through browser recognition or server fallback. */
+export function dictationSupported() {
+  return speechRecognitionSupported() || audioRecordingSupported();
 }
 
 export function speechSynthesisSupported() {
@@ -316,27 +331,195 @@ export async function requestMicrophoneAccess() {
     for (const track of stream?.getTracks?.() ?? []) track.stop();
     return { ok: true };
   } catch (error) {
-    const reasons = {
-      NotAllowedError:
-        'Microphone access was blocked. Click the microphone icon in the address bar, choose Allow, then press Speak again.',
-      PermissionDeniedError:
-        'Microphone access was blocked. Click the microphone icon in the address bar, choose Allow, then press Speak again.',
-      NotFoundError: 'No microphone was found. Connect one, then press Speak again.',
-      DevicesNotFoundError: 'No microphone was found. Connect one, then press Speak again.',
-      NotReadableError: 'The microphone is being used by another app. Close it, then press Speak again.',
-      TrackStartError: 'The microphone is being used by another app. Close it, then press Speak again.',
-      SecurityError: 'This page is not allowed to use the microphone. Open it over https:// and try again.',
-      OverconstrainedError: 'The selected microphone cannot be used. Pick another input device and try again.',
-      TimeoutError:
-        'The microphone permission prompt is still waiting. Allow it in the browser (the microphone icon in the address bar), then press Speak again.',
-    };
-    return {
-      ok: false,
-      message:
-        reasons[error?.name] ??
-        'The microphone could not be opened. Check the site permissions and that a microphone is connected.',
-    };
+    return { ok: false, message: microphoneErrorMessage(error) };
   }
+}
+
+/** One readable reason for a microphone failure, shared by both capture paths. */
+function microphoneErrorMessage(error) {
+  const reasons = {
+    NotAllowedError:
+      'Microphone access was blocked. Click the microphone icon in the address bar, choose Allow, then press Speak again.',
+    PermissionDeniedError:
+      'Microphone access was blocked. Click the microphone icon in the address bar, choose Allow, then press Speak again.',
+    NotFoundError: 'No microphone was found. Connect one, then press Speak again.',
+    DevicesNotFoundError: 'No microphone was found. Connect one, then press Speak again.',
+    NotReadableError: 'The microphone is being used by another app. Close it, then press Speak again.',
+    TrackStartError: 'The microphone is being used by another app. Close it, then press Speak again.',
+    SecurityError: 'This page is not allowed to use the microphone. Open it over https:// and try again.',
+    OverconstrainedError: 'The selected microphone cannot be used. Pick another input device and try again.',
+    TimeoutError:
+      'The microphone permission prompt is still waiting. Allow it in the browser (the microphone icon in the address bar), then press Speak again.',
+  };
+  return (
+    reasons[error?.name] ??
+    'The microphone could not be opened. Check the site permissions and that a microphone is connected.'
+  );
+}
+
+/** The recording type this browser can encode, or "" to use its default. */
+function pickRecorderMime() {
+  if (typeof window === 'undefined' || typeof window.MediaRecorder !== 'function') return '';
+  const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+  for (const type of candidates) {
+    try {
+      if (typeof window.MediaRecorder.isTypeSupported !== 'function' || window.MediaRecorder.isTypeSupported(type)) {
+        return type;
+      }
+    } catch {
+      /* try the next one */
+    }
+  }
+  return '';
+}
+
+/**
+ * Record a clip and hand it to `transcribe` when the student presses Stop.
+ *
+ * This is the fallback when the browser's own speech recognition is missing or
+ * its speech service fails. The returned controller has the same stop/abort
+ * shape as a recognizer, so the page does not need two listening flows.
+ */
+function startRecorderDictation({
+  language,
+  transcribe,
+  onFinal,
+  onError,
+  onEnd,
+  onTranscribing,
+  maxMs = RECORDING_MAX_MS,
+} = {}) {
+  let stream = null;
+  let recorder = null;
+  let recorderMime = '';
+  let chunks = [];
+  let timer = null;
+  let aborted = false;
+  let finished = false;
+
+  const clearTimer = () => {
+    if (timer !== null) {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+  };
+  const releaseStream = () => {
+    for (const track of stream?.getTracks?.() ?? []) {
+      try {
+        track.stop();
+      } catch {
+        /* track already ended */
+      }
+    }
+    stream = null;
+  };
+  const finish = (text, errorMessage) => {
+    if (finished) return;
+    finished = true;
+    clearTimer();
+    if (errorMessage) onError?.(errorMessage);
+    const value = String(text ?? '').trim();
+    if (value) onFinal?.(value);
+    onEnd?.(value);
+  };
+
+  const begin = async () => {
+    try {
+      stream = await window.navigator.mediaDevices.getUserMedia({ audio: true });
+      if (aborted) {
+        releaseStream();
+        finish('');
+        return;
+      }
+      const mime = pickRecorderMime();
+      recorder = mime ? new window.MediaRecorder(stream, { mimeType: mime }) : new window.MediaRecorder(stream);
+      recorderMime = recorder.mimeType || mime || 'audio/webm';
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) chunks.push(event.data);
+      };
+      recorder.onerror = () => {
+        releaseStream();
+        finish('', 'The recording failed. Try again, or type the question.');
+      };
+      recorder.onstop = async () => {
+        clearTimer();
+        releaseStream();
+        recorder = null;
+        if (aborted) {
+          finish('');
+          return;
+        }
+        const blob = new Blob(chunks, { type: chunks[0]?.type || recorderMime || 'audio/webm' });
+        chunks = [];
+        if (blob.size < 512) {
+          finish('', 'No speech was recorded. Press Speak and try again, or type the question.');
+          return;
+        }
+        onTranscribing?.();
+        try {
+          const result = await transcribe(blob, language);
+          const text = typeof result === 'string' ? result : result?.text ?? '';
+          if (String(text).trim().length === 0) {
+            finish('', 'No speech was heard in the recording. Try again, or type the question.');
+            return;
+          }
+          finish(text);
+        } catch (error) {
+          finish('', error?.message || 'Could not turn the recording into text. Try again, or type the question.');
+        }
+      };
+      recorder.start(250);
+      timer = window.setTimeout(() => {
+        if (recorder && recorder.state !== 'inactive') {
+          try {
+            recorder.stop();
+          } catch {
+            /* already stopping */
+          }
+        }
+      }, Math.max(5000, maxMs));
+    } catch (error) {
+      releaseStream();
+      finish('', microphoneErrorMessage(error));
+    }
+  };
+  begin();
+
+  return {
+    get recording() {
+      return Boolean(recorder && recorder.state !== 'inactive');
+    },
+    stop() {
+      if (finished) return;
+      if (recorder && recorder.state !== 'inactive') {
+        try {
+          recorder.stop();
+        } catch {
+          /* already stopping */
+        }
+        return;
+      }
+      if (!recorder) {
+        aborted = true;
+        clearTimer();
+        finish('');
+      }
+    },
+    abort() {
+      aborted = true;
+      clearTimer();
+      if (recorder && recorder.state !== 'inactive') {
+        try {
+          recorder.stop();
+        } catch {
+          /* already stopping */
+        }
+      } else if (!finished) {
+        releaseStream();
+        finish('');
+      }
+    },
+  };
 }
 
 /**
@@ -370,15 +553,43 @@ export function preferredSpeechLanguage({ chosen, draft, lastAnswer, appLanguage
 /**
  * Start dictation.
  *
- * Returns the recognizer so the caller can stop it, or null when the browser
+ * Returns a controller so the caller can stop it, or null when the browser
  * cannot listen. `onEnd` always fires with whatever was heard so the composer
  * can show a transcript for the learner to review before sending it.
+ *
+ * When the browser's recognizer is missing, its speech service fails, or it
+ * ends with no result and no error, and the caller supplied `transcribe`, the
+ * microphone recording is sent to the server instead. The same controller then
+ * stops the recorder and `onEnd` fires with the server transcript.
  */
-export function startDictation({ language = 'en-US', onInterim, onFinal, onError, onEnd } = {}) {
+export function startDictation({
+  language = 'en-US',
+  onInterim,
+  onFinal,
+  onError,
+  onEnd,
+  transcribe,
+  onTranscribing,
+} = {}) {
+  const canFallback = typeof transcribe === 'function' && audioRecordingSupported();
+  const beginRecorder = () =>
+    startRecorderDictation({ language, transcribe, onFinal, onError, onEnd, onTranscribing });
   const Recognition = getSpeechRecognition();
   if (!Recognition) {
-    onError?.('Voice input is not available in this browser.');
-    return null;
+    if (!canFallback) {
+      onError?.('Voice input is not available in this browser.');
+      return null;
+    }
+    const recorder = beginRecorder();
+    return {
+      started: true,
+      aborted: false,
+      get recording() {
+        return recorder.recording;
+      },
+      stop: () => recorder.stop(),
+      abort: () => recorder.abort(),
+    };
   }
 
   const recognition = new Recognition();
@@ -390,6 +601,10 @@ export function startDictation({ language = 'en-US', onInterim, onFinal, onError
   let finalText = '';
   let failed = false;
   let watchdog = null;
+  let fallbackStarted = false;
+  let stoppedByUser = false;
+  let aborted = false;
+  let recorderController = null;
 
   const clearWatchdog = () => {
     if (watchdog !== null) {
@@ -397,6 +612,57 @@ export function startDictation({ language = 'en-US', onInterim, onFinal, onError
       watchdog = null;
     }
   };
+
+  const switchToRecorder = () => {
+    if (!canFallback || fallbackStarted || aborted) return;
+    fallbackStarted = true;
+    clearWatchdog();
+    try {
+      recognition.abort();
+    } catch {
+      /* the recognizer already stopped */
+    }
+    recorderController = beginRecorder();
+  };
+
+  const controller = canFallback
+    ? {
+        get started() {
+          return Boolean(recognition.started);
+        },
+        get aborted() {
+          return aborted;
+        },
+        get recording() {
+          return Boolean(recorderController?.recording);
+        },
+        stop() {
+          if (recorderController) {
+            recorderController.stop();
+            return;
+          }
+          stoppedByUser = true;
+          try {
+            recognition.stop();
+          } catch {
+            /* the recognizer already stopped */
+          }
+        },
+        abort() {
+          aborted = true;
+          clearWatchdog();
+          if (recorderController) {
+            recorderController.abort();
+            return;
+          }
+          try {
+            recognition.abort();
+          } catch {
+            /* the recognizer already stopped */
+          }
+        },
+      }
+    : null;
 
   recognition.onresult = (event) => {
     // Something was heard, so the no-speech watchdog is no longer needed.
@@ -421,6 +687,12 @@ export function startDictation({ language = 'en-US', onInterim, onFinal, onError
   };
 
   recognition.onerror = (event) => {
+    if (fallbackStarted || aborted) return;
+    // A broken browser speech service is exactly when the server fallback helps.
+    if (canFallback && ['network', 'service-not-allowed', 'language-not-supported'].includes(event.error)) {
+      switchToRecorder();
+      return;
+    }
     failed = true;
     const messages = {
       'not-allowed': 'Microphone access was blocked. Allow it in the browser and try again.',
@@ -437,7 +709,12 @@ export function startDictation({ language = 'en-US', onInterim, onFinal, onError
 
   // Nothing heard within the limit: stop listening and say why.
   watchdog = window.setTimeout(() => {
-    if (failed) return;
+    if (failed || fallbackStarted || aborted) return;
+    if (canFallback) {
+      // The recognizer never answered. Record instead so speaking again works.
+      switchToRecorder();
+      return;
+    }
     failed = true;
     onError?.('No speech was heard in time. Tap Speak and try again, or type the question.');
     try {
@@ -449,7 +726,15 @@ export function startDictation({ language = 'en-US', onInterim, onFinal, onError
 
   recognition.onend = () => {
     clearWatchdog();
+    if (fallbackStarted) return;
     const text = finalText.trim();
+    // A recognizer that ends with neither words nor an error (some Chrome
+    // builds do this when their speech service cannot be reached) gets one
+    // recording attempt before the student is told nothing was heard.
+    if (!text && !failed && !stoppedByUser && !aborted && canFallback) {
+      switchToRecorder();
+      return;
+    }
     if (text) onFinal?.(text);
     // A failed attempt keeps whatever was typed and does not auto-send.
     onEnd?.(failed ? '' : text);
@@ -459,10 +744,14 @@ export function startDictation({ language = 'en-US', onInterim, onFinal, onError
     recognition.start();
   } catch {
     clearWatchdog();
-    onError?.('Voice input could not start. Try again.');
-    return null;
+    if (canFallback) {
+      switchToRecorder();
+    } else {
+      onError?.('Voice input could not start. Try again.');
+      return null;
+    }
   }
-  return recognition;
+  return controller ?? recognition;
 }
 
 /**

@@ -32,7 +32,7 @@ import {
   resumeSpeaking,
   speakText,
   speechLanguageFor,
-  speechRecognitionSupported,
+  dictationSupported,
   speechSynthesisSupported,
   startDictation,
   stopSpeaking,
@@ -501,6 +501,8 @@ export default function AnswerPage({ route }) {
   const [speechLang, setSpeechLang] = useState(() => rememberedVoiceLanguage());
   const [listening, setListening] = useState(false);
   const [listeningLanguage, setListeningLanguage] = useState(null);
+  // True while a recorded clip is being turned into text by the server fallback.
+  const [transcribing, setTranscribing] = useState(false);
   const [dictationNotice, setDictationNotice] = useState(null);
   const [requestingMic, setRequestingMic] = useState(false);
   const recognitionRef = useRef(null);
@@ -510,7 +512,7 @@ export default function AnswerPage({ route }) {
   // Set when a question is sent while listening: late words stay out of the box.
   const discardTranscriptRef = useRef(false);
   const canSpeak = useMemo(() => speechSynthesisSupported(), []);
-  const canDictate = useMemo(() => speechRecognitionSupported(), []);
+  const canDictate = useMemo(() => dictationSupported(), []);
   const autoReadIndex = useRef(null);
 
   // One entry per answer, carrying the question it was written for. A session is
@@ -759,6 +761,7 @@ export default function AnswerPage({ route }) {
     startingRef.current = true;
     stopSpeech();
     setDictationNotice(null);
+    setTranscribing(false);
 
     setRequestingMic(true);
     const access = await requestMicrophoneAccess();
@@ -780,6 +783,10 @@ export default function AnswerPage({ route }) {
     const prefix = said ? `${said} ` : '';
     const recognition = startDictation({
       language: speechLanguage,
+      // If browser recognition is missing or its speech service fails, record
+      // the follow-up and let the server turn it into text.
+      transcribe: (audio, transcriptLanguage) => api.transcribeVoice(audio, transcriptLanguage),
+      onTranscribing: () => setTranscribing(true),
       onInterim: (text) => setFollowUp(`${prefix}${text}`),
       onError: (message) => {
         failed = true;
@@ -791,6 +798,7 @@ export default function AnswerPage({ route }) {
         startingRef.current = false;
         setListening(false);
         setListeningLanguage(null);
+        setTranscribing(false);
         if (discardTranscriptRef.current) {
           discardTranscriptRef.current = false;
           return;
@@ -1099,13 +1107,20 @@ export default function AnswerPage({ route }) {
             </form>
             {listening ? (
               <p className="composer__hint composer__hint--live">
-                <Icon name="mic" size={13} /> Listening (
-                {(listeningLanguage ?? speechLang) === 'bn-BD'
-                  ? 'বাংলা'
-                  : (listeningLanguage ?? speechLang) === 'en-US'
-                    ? 'English'
-                    : 'auto'}
-                ) — speak your follow-up. Check the transcript, then press Ask.
+                <Icon name="mic" size={13} />{' '}
+                {transcribing ? (
+                  bn ? 'ভয়েস থেকে লেখা তৈরি হচ্ছে…' : 'Turning your voice into text…'
+                ) : (
+                  <>
+                    Listening (
+                    {(listeningLanguage ?? speechLang) === 'bn-BD'
+                      ? 'বাংলা'
+                      : (listeningLanguage ?? speechLang) === 'en-US'
+                        ? 'English'
+                        : 'auto'}
+                    ) — speak your follow-up. Check the transcript, then press Ask.
+                  </>
+                )}
               </p>
             ) : null}
             {!listening && dictationNotice ? (

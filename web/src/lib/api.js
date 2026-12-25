@@ -558,6 +558,14 @@ export const api = {
     request(`/chat/sessions/${encodeURIComponent(id)}`, { method: 'PATCH', body: { title } }),
   deleteSession: (id) => request(`/chat/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
+  /** Server speech-to-text fallback: one recorded clip in, transcript text out. */
+  transcribeVoice: (audio, language = 'auto', signal) => {
+    const form = new FormData();
+    form.append('audio', audio, audio?.name || 'question.webm');
+    form.append('language', language || 'auto');
+    return request('/voice/transcribe', { method: 'POST', body: form, signal });
+  },
+
   // --- practice quizzes -----------------------------------------------------
   generateQuiz: (payload) => request('/quiz/generate', { method: 'POST', body: payload }),
   listQuizzes: () => request('/quiz'),

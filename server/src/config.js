@@ -363,6 +363,17 @@ const vision = Object.freeze({
   timeoutMs: num('VISION_TIMEOUT_MS', 30000, { min: 5000, max: 120000 }),
 });
 
+/**
+ * Server-side speech-to-text fallback. Used only when the browser's own speech
+ * recognition is missing or fails. Gemini is preferred for Bangla, Groq
+ * Whisper is the fallback. Audio is held in memory and never stored.
+ */
+const voice = Object.freeze({
+  maxBytes: 8 * 1024 * 1024,
+  timeoutMs: num('VOICE_TIMEOUT_MS', 30000, { min: 5000, max: 90000 }),
+  whisperModel: str('LEARNSPHERE_WHISPER_MODEL') || 'whisper-large-v3-turbo',
+});
+
 // 50 MB is the product ceiling for this deployment (a 512 MB Render instance).
 // A larger MAX_UPLOAD_MB is clamped and named in the startup warnings rather
 // than advertised: an upload above this size cannot be parsed reliably here.
@@ -532,6 +543,7 @@ export const config = Object.freeze({
    * page, indexed for retrieval and shown beside the original image.
    */
   vision,
+  voice,
 
   /**
    * OCR and table/image extraction. OCR is optional on purpose: it costs CPU and
