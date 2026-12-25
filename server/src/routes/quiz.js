@@ -14,6 +14,7 @@ import AppError from '../errors.js';
 import { parseBody } from './validate.js';
 import { assertSafeId } from '../storage/store.js';
 import { toPublicQuiz, toQuizSummary, scoreAttempt, topicBreakdown } from '../quiz/scorer.js';
+import { quizHasLegacySourceQuestions } from '../quiz/generator.js';
 
 const generateSchema = z.object({
   topic: z.string().trim().max(300).optional().default(''),
@@ -119,11 +120,15 @@ export function quizRouter({ store, quizService, config }) {
       attemptsByQuiz.set(attempt.quizId, list);
     }
     res.json({
-      quizzes: quizzes.map((q) => ({
-        ...toQuizSummary(q),
-        attempts: attemptsByQuiz.get(q.id) ?? [],
-        bestPercent: (attemptsByQuiz.get(q.id) ?? []).reduce((max, a) => Math.max(max, a.percent), null),
-      })),
+      // Old source-lookup quizzes ("which sentence is in this PDF?") are kept
+      // in storage for past attempts but are not offered again as practice.
+      quizzes: quizzes
+        .filter((q) => !quizHasLegacySourceQuestions(q))
+        .map((q) => ({
+          ...toQuizSummary(q),
+          attempts: attemptsByQuiz.get(q.id) ?? [],
+          bestPercent: (attemptsByQuiz.get(q.id) ?? []).reduce((max, a) => Math.max(max, a.percent), null),
+        })),
     });
   });
 
@@ -165,6 +170,12 @@ export function quizRouter({ store, quizService, config }) {
     const id = assertSafeId(String(req.params.id), 'quiz id');
     const quiz = await store.getQuiz(id, req.learnerId);
     if (!quiz) throw AppError.notFound('That quiz was not found.');
+    if (quizHasLegacySourceQuestions(quiz)) {
+      throw new AppError(
+        'This older quiz asks about file names and pages instead of concepts. Generate a new quiz on the same topic to practise.',
+        { status: 409, code: 'legacy_quiz', expose: true },
+      );
+    }
     res.json({ quiz: toPublicQuiz(quiz) });
   });
 
@@ -174,6 +185,12 @@ export function quizRouter({ store, quizService, config }) {
 
     const quiz = await store.getQuiz(id, req.learnerId);
     if (!quiz) throw AppError.notFound('That quiz was not found.');
+    if (quizHasLegacySourceQuestions(quiz)) {
+      throw new AppError(
+        'This older quiz asks about file names and pages instead of concepts. Generate a new quiz on the same topic to practise.',
+        { status: 409, code: 'legacy_quiz', expose: true },
+      );
+    }
 
     if (body.answers.length !== quiz.questions.length) {
       throw AppError.badRequest(

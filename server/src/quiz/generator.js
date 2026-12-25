@@ -64,6 +64,18 @@ const SOURCE_PAGE_RE = /\bpages?\s+\d+/i;
 const SOURCE_PHRASE_RE =
   /\b(?:according to|as (?:stated|written|mentioned) in|appears? in|appear in|is written in|in the (?:passage|document|text|pdf|file)|from the (?:passage|document|text|pdf|file)|the (?:passage|document|text|pdf|file) (?:says|states|mentions))\b/i;
 
+// Older quiz generators asked which sentence appeared in a file, or which word
+// was defined on a page. Those stored quizzes must not come back in Practice
+// history: they test the file, not the concept. "According to the equation" is
+// allowed; only a source name or page number marks a legacy question.
+const LEGACY_SOURCE_PROMPT_RE =
+  /\.(?:pdf|txt|md|markdown|docx?|docm|rtf|odt)\b|\bpages?\s+\d+|\b(?:actually\s+appears?\s+in|appears?\s+in|appear\s+in|is\s+written\s+in|in\s+the\s+(?:passage|document|text|pdf|file)|from\s+the\s+(?:passage|document|text|pdf|file)|the\s+(?:passage|document|text|pdf|file)\s+(?:says|states|mentions)|according\s+to\s+(?:the\s+)?(?:passage|document|text|pdf|file|notes?))\b|নামক\s+উপকরণ|নথিতে\s+আছে|নম্বর\s+পৃষ্ঠায়|পৃষ্ঠা\s*\d+/i;
+
+/** Does a stored quiz contain an old source-lookup question instead of a concept question? */
+export function quizHasLegacySourceQuestions(quiz) {
+  return (quiz?.questions ?? []).some((question) => LEGACY_SOURCE_PROMPT_RE.test(String(question?.prompt ?? '')));
+}
+
 function mentionsSource(text, passages) {
   const value = String(text ?? '');
   if (SOURCE_FILE_RE.test(value) || SOURCE_PAGE_RE.test(value) || SOURCE_PHRASE_RE.test(value)) return true;
@@ -211,7 +223,8 @@ const CLAUSE_INITIAL_WORDS = new Set([
   'because', 'although', 'though', 'since', 'after', 'before', 'once',
   'there', 'here', 'this', 'that', 'these', 'those', 'it', 'its', 'they', 'their',
   'he', 'she', 'we', 'you', 'one', 'some', 'all', 'every', 'each', 'many', 'most',
-  'few', 'no', 'none', 'not', 'half', 'part', 'such',
+  'few', 'no', 'none', 'not', 'half', 'part', 'such', 'following', 'below', 'above',
+  'given', 'shown', 'listed',
   // Bangla equivalents: these begin a clause, not a noun phrase.
   'এবং', 'কিন্তু', 'অথচ', 'যখন', 'যদি', 'যেহেতু', 'কারণ', 'তাই', 'অতএব', 'তবে',
   'যদিও', 'এটি', 'এটা', 'এই', 'সেটি', 'সেটা', 'তারা', 'আমরা', 'আপনি', 'সব',
@@ -246,7 +259,19 @@ export function extractDefinitions(passages) {
       // weak question "What does washing machine mean?" with an "example of"
       // option. Keep real definitions and functional descriptions only.
       if (/^(?:an?\s+)?(?:common\s+|typical\s+|classic\s+|well[- ]known\s+|good\s+|simple\s+|familiar\s+)?examples?\s+of\b/i.test(match.definition)) continue;
+      // Discourse such as "The following are some important applications..."
+      // is a lead-in, not a definition of the word "following".
+      if (/^(?:some|several|many|various|the\s+following|as\s+follows|listed\s+below)\b/i.test(match.definition)) continue;
       if (/^(?:one\s+of|a\s+type\s+of|a\s+kind\s+of|used\s+(?:as|to|for|in))\b/i.test(match.definition)) continue;
+      // A passive relation is not a definition: "The actual output is compared
+      // with the desired output" used to produce "What is actual output?".
+      if (
+        /^(?:compared|measured|calculated|computed|called|known|shown|given|sent|fed|passed|applied|used|found|taken|seen|made|done|placed|located|situated|connected|coupled|attached|linked|related|converted|transformed|changed|adjusted|controlled|regulated|described|represented|denoted|listed|included|classified|considered|treated|regarded)\b/i.test(
+          match.definition,
+        )
+      ) {
+        continue;
+      }
       const term = match.term;
       if (term.length < 3 || term.length > 60) continue;
       if (/^(it|this|that|these|those|there|they|he|she|we|you|i)$/i.test(term)) continue;
@@ -445,7 +470,11 @@ function swapTermInDefinition(definition, fromTerm, toTerm) {
   }
   const plain = new RegExp(escaped, 'i');
   if (!plain.test(definition)) return null;
-  return definition.replace(plain, to);
+  // Keep the sentence's capital letter when a sentence-initial term is swapped
+  // ("Mechatronics is ..." -> "Mechatronic system is ...", not "mechatronic").
+  return definition.replace(plain, (match) =>
+    /^[A-Z]/.test(match) ? `${to[0].toUpperCase()}${to.slice(1)}` : to,
+  );
 }
 
 /**
@@ -490,7 +519,7 @@ function buildTrueFalseQuestion({ candidate, pool, index, rng, language = 'en' }
     explanation: makeFalse
       ? language === 'bn'
         ? `এটি মিথ্যা। "${candidate.term}" আসলে যা বোঝায়: "${clip(candidate.definition, 200)}" (${candidate.pageNumber} নম্বর পৃষ্ঠা)। উপরের বাক্যটি ${swappedFrom.term}-এর ধারণার সঙ্গে মিলিয়ে বলা হয়েছে।`
-        : `This is false. ${candidate.term} is actually described as: "${clip(candidate.definition, 200)}" (page ${candidate.pageNumber}). The statement mixes in the idea of ${swappedFrom.term}.`
+        : `This is false. ${candidate.term[0].toUpperCase()}${candidate.term.slice(1)} is actually described as: "${clip(candidate.definition, 200)}" (page ${candidate.pageNumber}). The statement mixes in the idea of ${swappedFrom.term}.`
       : language === 'bn'
         ? `এটি সত্য। আপনার উপকরণে ${candidate.pageNumber} নম্বর পৃষ্ঠায় বলা হয়েছে: "${clip(candidate.definition, 200)}"`
         : `This is true. Your material states, on page ${candidate.pageNumber}: "${clip(candidate.definition, 200)}"`,
@@ -636,7 +665,19 @@ export function buildDeterministicQuiz({
   difficulty = 'standard',
 }) {
   const rng = mulberry32(seedFrom(seedText));
-  const definitions = extractDefinitions(passages);
+  const targetScript = language === 'bn' ? 'bn' : 'en';
+  const allDefinitions = extractDefinitions(passages);
+  // A library can hold English and Bangla notes together. Keep the quiz in the
+  // chosen language instead of putting a Bangla true/false statement inside an
+  // English quiz. If the chosen language has no definitions at all (for
+  // example a forced Bangla quiz over English notes), use the old fallback so
+  // a quiz is still produced.
+  const sameLanguage = allDefinitions.filter((d) => scriptOf(d.definition) === targetScript);
+  const restrictToLanguage = sameLanguage.length > 0;
+  const definitions = restrictToLanguage ? sameLanguage : allDefinitions;
+  const languagePassages = restrictToLanguage
+    ? passages.filter((p) => scriptOf(p.text) === targetScript)
+    : passages;
   let questions = [];
   const mcqCandidates = [];
 
@@ -701,14 +742,14 @@ export function buildDeterministicQuiz({
   // sentences): use a fill-in-the-blank concept question built from a real
   // sentence and real key terms from the selected material.
   if (style !== 'recall' && questions.length < questionCount) {
-    const usable = passages.filter((p) => !screenPassage(p.text).suspicious);
-    const clozeTerms = extractKeyTerms(passages, { limit: 24, minCount: 2, maxSpread: 1 })
+    const usable = languagePassages.filter((p) => !screenPassage(p.text).suspicious);
+    const clozeTerms = extractKeyTerms(languagePassages, { limit: 24, minCount: 2, maxSpread: 1 })
       .map((t) => t.term)
       .filter((t) => String(t).trim().length >= 3);
     const termPool =
       new Set(clozeTerms).size >= MIN_OPTIONS
         ? clozeTerms
-        : extractKeyTerms(passages, { limit: 24, minCount: 1, maxSpread: 1 }).map((t) => t.term);
+        : extractKeyTerms(languagePassages, { limit: 24, minCount: 1, maxSpread: 1 }).map((t) => t.term);
     for (let i = 0; questions.length < questionCount && i < usable.length * 3; i += 1) {
       const question = buildClozeQuestion({
         passage: usable[i % usable.length],
@@ -1022,6 +1063,7 @@ export function createQuizService({ retrieval, provider, config, logger, store, 
             const arranged = shuffleQuizOptions(raw.options, raw.answerIndex);
             kept.push({
               id: `q${kept.length + 1}`,
+              type: 'mcq',
               prompt: raw.prompt,
               options: arranged.options,
               answerIndex: arranged.answerIndex,

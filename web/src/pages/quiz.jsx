@@ -40,7 +40,7 @@ import { serverText } from '../lib/serverText.js';
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
 const STYLE_OPTIONS = [
-  { id: 'mixed', label: 'Mixed — definitions plus source recognition', bnLabel: 'মিশ্র — সংজ্ঞা ও উৎস চেনা' },
+  { id: 'mixed', label: 'Mixed — definitions and concept questions', bnLabel: 'মিশ্র — সংজ্ঞা ও ধারণা-প্রশ্ন' },
   { id: 'recall', label: 'Basic recall — definitions only', bnLabel: 'মৌলিক স্মরণ — শুধু সংজ্ঞা' },
 ];
 
@@ -149,8 +149,8 @@ function GeneratorForm({
                       'প্রতিটি প্রশ্ন জিজ্ঞেস করে আপনার উপকরণের কোন ধারণার অর্থ কী। সংজ্ঞা থেকে স্থানীয়ভাবে তৈরি — স্মরণ অনুশীলনে কোনো এআই মডেল ব্যবহার হয় না।',
                     )
                   : bilingual(
-                      'Definitions plus recognising statements from your material.',
-                      'সংজ্ঞা এবং আপনার উপকরণের বাক্য চেনা।',
+                      'Definitions plus reverse-definition and fill-in-the-blank concept questions from your material.',
+                      'সংজ্ঞার পাশাপাশি ধারণা-প্রশ্ন: সংজ্ঞা থেকে পরিভাষা চেনা ও শূন্যস্থান পূরণ।',
                     )
               }
             >
@@ -1213,6 +1213,9 @@ export default function QuizPage({ route }) {
                 materialIds: quiz.materialIds?.length ? quiz.materialIds : null,
                 language: quiz.language ?? null,
                 style: quiz.style === 'recall' ? 'recall' : 'mixed',
+                // Keep the difficulty the learner chose (including a challenge
+                // set) instead of letting the next attempt switch it silently.
+                difficulty: quiz.difficulty ?? 'auto',
                 timeLimitMinutes: quiz.timeLimitSeconds ? Math.round(quiz.timeLimitSeconds / 60) : null,
               });
               setQuiz(payload.quiz);
