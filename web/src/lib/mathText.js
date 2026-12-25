@@ -34,8 +34,38 @@ function mapChars(text, table) {
 
 function cleanChunk(chunk) {
   let out = chunk;
-  out = out.replace(/\\sqrt\s*\{([^{}]*)\}/g, '√($1)');
-  out = out.replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '($1)/($2)');
+  // Models insert narrow and wide Unicode spaces around maths; use a normal
+  // space so words and numbers do not stick together.
+  out = out.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
+  // LaTeX sizing and display commands are markup, not content.
+  out = out.replace(/\\(?:left|right)\./g, '');
+  out = out.replace(/\\(?:left|right)(?![a-zA-Z])/g, '');
+  out = out.replace(/\\(?:displaystyle|textstyle|scriptstyle|scriptscriptstyle)\b/g, '');
+  out = out.replace(/\\(?:big|Big|bigg|Bigg)[lrm]?\b/g, '');
+  out = out.replace(/\\(?:begin|end)\s*\{[^{}]*\}/g, '');
+  // LaTeX line breaks, with optional spacing such as \\[2mm], are line breaks.
+  out = out.replace(/[\\]{2,}\*?(?:\[[^\]]*\])?/g, '\n');
+  // Degree signs before the script pass, so 90^{\circ} is not read as a power.
+  out = out.replace(/\^\{?\\circ\}?/g, '°');
+  // Exponents and subscripts first, so fractions with x^{2} stay simple.
+  out = out.replace(/\^\{([^{}]*)\}/g, (match, body) => mapChars(body, SUPERSCRIPT) ?? `^(${body})`);
+  out = out.replace(/_\{([^{}]*)\}/g, (match, body) => mapChars(body, SUBSCRIPT) ?? `_(${body})`);
+  // One exponent token: an optional sign only at the start, then digits or n.
+  // x^2-5x is x\u00b2 - 5x, not x^(2-5).
+  out = out.replace(/\^([+-]?[0-9n]+)/g, (match, body) => mapChars(body, SUPERSCRIPT) ?? match);
+  out = out.replace(/_([0-9]+)/g, (match, body) => mapChars(body, SUBSCRIPT) ?? match);
+  // Unwrap formatting commands and convert fractions/roots inside-out so
+  // nested groups (\frac{\frac{1}{2}}{3}) stay readable.
+  const wrapper =
+    /\\(?:text|textrm|textbf|textit|mathrm|mathbf|mathit|mathsf|mathtt|mathcal|mathbb|operatorname|boxed)\s*\{([^{}]*)\}/g;
+  for (let pass = 0; pass < 6; pass += 1) {
+    const next = out
+      .replace(wrapper, '$1')
+      .replace(/\\sqrt\s*\{([^{}]*)\}/g, '√($1)')
+      .replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '($1)/($2)');
+    if (next === out) break;
+    out = next;
+  }
   const symbols = [
     [/\\times/g, '×'],
     [/\\cdot/g, '·'],
@@ -43,7 +73,6 @@ function cleanChunk(chunk) {
     [/\\pm/g, '±'],
     [/\\mp/g, '∓'],
     [/\\degree/g, '°'],
-    [/\^\{?\\circ\}?/g, '°'],
     [/\\angle/g, '∠'],
     [/\\infty/g, '∞'],
     [/\\approx/g, '≈'],
@@ -51,6 +80,9 @@ function cleanChunk(chunk) {
     [/\\leq|\\le(?![a-zA-Z])/g, '≤'],
     [/\\geq|\\ge(?![a-zA-Z])/g, '≥'],
     [/\\Rightarrow|\\implies/g, '⇒'],
+    [/\\Leftrightarrow/g, '⇔'],
+    [/\\Leftarrow/g, '⇐'],
+    [/\\leftrightarrow/g, '↔'],
     [/\\rightarrow|\\to(?![a-zA-Z])/g, '→'],
     [/\\leftarrow/g, '←'],
     [/\\pi(?![a-zA-Z])/g, 'π'],
@@ -64,7 +96,26 @@ function cleanChunk(chunk) {
     [/\\delta/g, 'δ'],
     [/\\Sigma/g, 'Σ'],
     [/\\sum/g, '∑'],
+    [/\\prod/g, '∏'],
     [/\\int/g, '∫'],
+    [/\\partial/g, '∂'],
+    [/\\nabla/g, '∇'],
+    [/\\equiv/g, '≡'],
+    [/\\propto/g, '∝'],
+    [/\\perp/g, '⊥'],
+    [/\\parallel/g, '∥'],
+    [/\\notin/g, '∉'],
+    [/\\in(?![a-zA-Z])/g, '∈'],
+    [/\\subseteq/g, '⊆'],
+    [/\\subset(?![a-zA-Z])/g, '⊂'],
+    [/\\cup/g, '∪'],
+    [/\\cap/g, '∩'],
+    [/\\forall/g, '∀'],
+    [/\\exists/g, '∃'],
+    [/\\emptyset/g, '∅'],
+    [/\\therefore/g, '∴'],
+    [/\\because/g, '∵'],
+    [/\\lim(?![a-zA-Z])/g, 'lim'],
     [/\\log(?![a-zA-Z])/g, 'log'],
     [/\\ln(?![a-zA-Z])/g, 'ln'],
     [/\\sin(?![a-zA-Z])/g, 'sin'],
@@ -75,11 +126,15 @@ function cleanChunk(chunk) {
     [/\\mathrm\s*\{([^{}]*)\}/g, '$1'],
   ];
   for (const [pattern, replacement] of symbols) out = out.replace(pattern, replacement);
+  // Unknown formatting wrappers such as \underline{x} keep their content.
+  for (let pass = 0; pass < 3; pass += 1) {
+    const next = out.replace(/\\[a-zA-Z]+\s*\{([^{}]*)\}/g, '$1');
+    if (next === out) break;
+    out = next;
+  }
   out = out.replace(/\\[;,!: ]/g, ' ');
-  out = out.replace(/\^\{([^{}]*)\}/g, (match, body) => mapChars(body, SUPERSCRIPT) ?? match);
-  out = out.replace(/_\{([^{}]*)\}/g, (match, body) => mapChars(body, SUBSCRIPT) ?? match);
-  out = out.replace(/\^([0-9n+-]+)/g, (match, body) => mapChars(body, SUPERSCRIPT) ?? match);
-  out = out.replace(/_([0-9]+)/g, (match, body) => mapChars(body, SUBSCRIPT) ?? match);
+  // Any command left over is LaTeX markup, not readable text.
+  out = out.replace(/\\(?:[a-zA-Z]+|[,;:! ])/g, '');
   return out;
 }
 

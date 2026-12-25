@@ -10,9 +10,10 @@
  *   1. A curated engineering dictionary (English term, Bangla forms, subject)
  *      across mechatronics, robotics, electrical, electronics, mechanical,
  *      control systems and computer science.
- *   2. A small, conservative fuzzy match: one edit (two only for long words),
- *      and only when exactly one dictionary term is that close. A tie is never
- *      guessed - the caller asks the student instead.
+ *   2. A small, conservative fuzzy match: one edit (two only for long words
+ *      when the student's material uses the target term), and only when
+ *      exactly one dictionary term is that close. A tie is never guessed -
+ *      the caller asks the student instead.
  *   3. Protection for ordinary English words and place names, so "Paris" or
  *      "value" is never "corrected" into a technical term.
  *   4. The uploaded material's own vocabulary decides the confidence: a
@@ -162,7 +163,11 @@ const PROTECTED_WORDS = new Set([
   'power', 'motorway', 'sensorium', 'currents', 'resistance', 'resistant', 'phase',
   'contact', 'contract', 'conduct', 'conductor', 'process', 'processor', 'program',
   'programme', 'problem', 'question', 'answer', 'science', 'sciences', 'student',
-  'machine', 'machine', 'nature', 'future', 'picture', 'lecture', 'feature', 'measure',
+  'machine', 'nature', 'future', 'picture', 'lecture', 'feature', 'measure',
+  // Common words one edit away from a technical term ("correct" -> "current").
+  'correct', 'incorrect', 'right', 'wrong', 'true', 'false', 'valid', 'invalid', 'really',
+  'actually', 'exact', 'sure', 'explain', 'describe', 'define', 'statement',
+  'matter', 'matters', 'mattered',
   // People and places. A location question must stay a location question.
   'paris', 'london', 'rome', 'berlin', 'madrid', 'lisbon', 'vienna', 'prague', 'dhaka',
   'delhi', 'kolkata', 'mumbai', 'karachi', 'lahore', 'tokyo', 'kyoto', 'beijing', 'shanghai',
@@ -175,6 +180,9 @@ const PROTECTED_WORDS = new Set([
   'vietnam', 'thailand', 'malaysia', 'singapore', 'indonesia', 'philippines', 'australia',
   'egypt', 'kenya', 'nigeria', 'ghana', 'morocco', 'tunisia', 'algeria', 'ethiopia',
   'bangladesh', 'pakistan', 'india', 'srilanka', 'myanmar', 'afghanistan', 'turkey',
+  // These names are close to mechanical terminology (Tarique -> torque) but
+  // must remain people when the question is about Bangladeshi politics.
+  'sheikh', 'hasina', 'tareq', 'tarique', 'rahman', 'khaleda', 'zia',
 ]);
 
 function buildDictionary() {
@@ -292,7 +300,8 @@ export function correctTechnicalQuery({ query, vocabulary = [], maxCorrections =
   const detectedTerms = [];
   const replacements = new Map();
 
-  for (const token of tokens) {
+  for (let tokenIndex = 0; tokenIndex < tokens.length; tokenIndex += 1) {
+    const token = tokens[tokenIndex];
     const raw = normaliseWord(token.text);
     if (!raw || /^\d+$/.test(raw)) continue;
     if (token.text.length < 5) continue;
@@ -306,6 +315,20 @@ export function correctTechnicalQuery({ query, vocabulary = [], maxCorrections =
       continue;
     }
 
+    // A capitalized word beside another capitalized word is normally a name,
+    // not a misspelling of an engineering term. Exact dictionary terms were
+    // handled above, so this protects names such as "Tarique Rahman" without
+    // hiding a correctly written "Torque" from the technical-term detector.
+    const capitalized = /^[A-Z][a-z]/.test(raw);
+    const adjacentCapitalizedName = capitalized && tokens.some((other, otherIndex) => {
+      if (otherIndex === tokenIndex || !/^[A-Z][a-z]/.test(other.text)) return false;
+      const gap = other.index > token.index
+        ? other.index - (token.index + token.text.length)
+        : token.index - (other.index + other.text.length);
+      return gap >= 0 && gap <= 1;
+    });
+    if (adjacentCapitalizedName) continue;
+
     // A word the material itself uses is a real word for this student, even if
     // it is not in the dictionary. Only a dictionary target may replace it.
     const latin = isLatinWord(raw);
@@ -317,7 +340,7 @@ export function correctTechnicalQuery({ query, vocabulary = [], maxCorrections =
     // to too many technical terms, and a wrong guess costs the student an answer.
     const maxDistance = raw.length >= 7 ? 2 : 1;
     let best = maxDistance + 1;
-    const bestCandidates = [];
+    let bestCandidates = [];
 
     for (const [form, entry] of DICTIONARY.forms) {
       if (Math.abs(form.length - lookup.length) > maxDistance) continue;
@@ -335,6 +358,16 @@ export function correctTechnicalQuery({ query, vocabulary = [], maxCorrections =
     }
 
     if (best > maxDistance || bestCandidates.length === 0) continue;
+
+    // A two-edit guess is only safe when the student's own material uses the
+    // target term. Filter before the tie check so an ordinary word is never
+    // offered as a "did you mean" question for terms the notes do not contain.
+    if (best >= 2) {
+      bestCandidates = bestCandidates.filter((candidate) =>
+        materialStems.has(stem(candidate.corrected.toLowerCase())),
+      );
+      if (bestCandidates.length === 0) continue;
+    }
 
     if (bestCandidates.length > 1) {
       // Two equally good technical terms: never guess. The caller asks.

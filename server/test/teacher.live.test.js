@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { createTeacher } from '../src/ai/teacher.js';
 import { buildLiveWebBlock } from '../src/ai/prompts.js';
 import { buildLiveQuery, createLiveWeb, parseNewsRss, parseWikipediaSearch, wantsTodayNews } from '../src/ai/live.js';
-import { detectSmallTalk, isTimeSensitive } from '../src/ai/instructions.js';
+import { detectSmallTalk, isBiographyQuestion, isTimeSensitive } from '../src/ai/instructions.js';
 import { normaliseAnswerFormat } from '../src/ai/prompts.js';
 
 const passage = {
@@ -712,4 +712,214 @@ test('a question ending in "?" keeps the country in the office lookup', async ()
     requested.some((url) => url.includes('action=parse') && /Bangladesh/i.test(url)),
     'the office lookup must ask for Bangladesh, not just "the prime minister"',
   );
+});
+
+test('current weather and exchange-rate questions are recognized as time-sensitive', () => {
+  assert.equal(isTimeSensitive('What is the current USD to BDT exchange rate?'), true);
+  assert.equal(isTimeSensitive('What is the weather in Dhaka right now?'), true);
+  assert.equal(isTimeSensitive('ঢাকায় আজকের আবহাওয়া কেমন?'), true);
+  assert.equal(isTimeSensitive('How does electric current flow in a circuit?'), false);
+});
+
+test('the live rate lookup returns the exact data value and does not use news headlines', async () => {
+  const requested = [];
+  const live = createLiveWeb({
+    config: { live: { enabled: true, timeoutMs: 1000, maxResults: 4 } },
+    logger: { info() {}, warn() {} },
+    fetchImpl: async (url) => {
+      requested.push(String(url));
+      return {
+        ok: true,
+        json: async () => ({
+          result: 'success',
+          time_last_update_unix: 1_797_487_200,
+          time_last_update_utc: 'Thu, 17 Dec 2026 00:00:00 +0000',
+          rates: { BDT: 122.75 },
+        }),
+      };
+    },
+  });
+  const result = await live.search({ query: 'What is the current USD to BDT exchange rate?', timeSensitive: true });
+  assert.equal(result.structured, true);
+  assert.equal(result.results[0].fact, '1 USD = 122.75 BDT. Rate data updated Thu, 17 Dec 2026 00:00:00 +0000.');
+  assert.match(requested[0], /open\.er-api\.com\/v6\/latest\/USD/);
+  assert.equal(requested.some((url) => url.includes('news.google.com')), false);
+});
+
+test('the live weather lookup geocodes the requested city and returns current conditions', async () => {
+  const requested = [];
+  const live = createLiveWeb({
+    config: { live: { enabled: true, timeoutMs: 1000, maxResults: 4 } },
+    logger: { info() {}, warn() {} },
+    fetchImpl: async (url) => {
+      const value = String(url);
+      requested.push(value);
+      return {
+        ok: true,
+        json: async () => value.includes('geocoding-api')
+          ? { results: [{ name: 'ঢাকা', country_code: 'BD', latitude: 23.81, longitude: 90.41 }] }
+          : {
+              current: {
+                temperature_2m: 27,
+                relative_humidity_2m: 72,
+                apparent_temperature: 30,
+                wind_speed_10m: 8,
+                weather_code: 2,
+                time: '2026-12-17T15:00',
+              },
+              current_units: { temperature_2m: '°C', relative_humidity_2m: '%', apparent_temperature: '°C', wind_speed_10m: 'km/h' },
+            },
+      };
+    },
+  });
+  const result = await live.search({ query: 'ঢাকায় এখন আবহাওয়া কেমন?', timeSensitive: true, language: 'bn' });
+  assert.equal(result.structured, true);
+  assert.match(result.results[0].factBn, /ঢাকা: এখন আংশিক মেঘলা/);
+  assert.equal(requested.some((url) => url.includes('api.open-meteo.com/v1/forecast')), true);
+  assert.equal(requested.some((url) => url.includes('news.google.com')), false);
+});
+
+test('a structured live answer is returned verbatim without asking the language model', async () => {
+  const { teacher, calls } = makeTeacher({
+    liveWeb: {
+      search: async () => ({
+        used: true,
+        structured: true,
+        provider: 'Open-Meteo',
+        retrievedAt: '2026-12-17T10:00:00.000Z',
+        results: [{
+          id: 'W1',
+          title: 'Current weather in Dhaka',
+          url: 'https://open-meteo.com/en/docs',
+          source: 'Open-Meteo (current conditions)',
+          publishedAt: '2026-12-17T10:00:00.000Z',
+          fact: 'In Dhaka, current conditions are partly cloudy: 27 °C.',
+          factBn: 'ঢাকায় এখন আংশিক মেঘলা: 27 °C।',
+          snippet: 'Current weather data.',
+        }],
+      }),
+    },
+  });
+  const result = await teacher.answer({
+    learnerId: 'local',
+    question: 'What is the weather in Dhaka right now?',
+    scope: 'general',
+  });
+  assert.equal(result.answerBasis, 'live_data');
+  assert.match(result.answer, /In Dhaka, current conditions are partly cloudy: 27 °C/);
+  assert.equal(calls.length, 0);
+});
+
+test('a live headlines request lists newest dated results without generated story details', async () => {
+  const headlines = {
+    used: true,
+    provider: 'Google News RSS',
+    retrievedAt: '2026-12-17T10:00:00.000Z',
+    results: [
+      {
+        id: 'W1', title: 'Bangladesh plans new LNG terminals',
+        url: 'https://example.com/older', source: 'Mongabay',
+        publishedAt: '2026-12-16T10:00:00.000Z', snippet: 'A report about LNG terminals.',
+      },
+      {
+        id: 'W2', title: 'Women account for 57 percent of borrowers',
+        url: 'https://example.com/newer', source: 'BSS',
+        publishedAt: '2026-12-17T09:00:00.000Z', snippet: 'A report about finance.',
+      },
+    ],
+  };
+  const { teacher, calls } = makeTeacher({ liveWeb: { search: async () => headlines } });
+  const result = await teacher.answer({
+    learnerId: 'local',
+    question: 'What are the latest major news headlines in Bangladesh today?',
+    scope: 'general',
+  });
+  assert.equal(result.answerBasis, 'live_news');
+  assert.ok(result.answer.indexOf('Women account for 57 percent') < result.answer.indexOf('Bangladesh plans new LNG'));
+  assert.equal(calls.length, 0);
+});
+
+test('a Hasina–Tarique comparison uses two separate live biographies and bypasses the model', async () => {
+  const requested = [];
+  const liveWeb = createLiveWeb({
+    config: { live: { enabled: true, timeoutMs: 1000, maxResults: 4 } },
+    logger: { info() {}, warn() {} },
+    fetchImpl: async (url) => {
+      const value = String(url);
+      requested.push(value);
+      if (value.includes('/api/rest_v1/page/summary/')) {
+        const hasina = value.includes('Sheikh_Hasina');
+        const person = hasina ? 'Sheikh Hasina' : 'Tarique Rahman';
+        const extract = hasina
+          ? 'Sheikh Hasina is a Bangladeshi politician who served as prime minister from 2009 to 2024. She is the longest-serving female head of government in history.'
+          : 'Tarique Rahman is a Bangladeshi politician who has served as prime minister since 2026. He is the eldest son of former President Ziaur Rahman.';
+        return {
+          ok: true,
+          json: async () => ({
+            title: person,
+            extract,
+            timestamp: '2026-12-17T05:00:00Z',
+            content_urls: { desktop: { page: `https://en.wikipedia.org/wiki/${person.replace(/\s+/g, '_')}` } },
+          }),
+        };
+      }
+      const hasina = value.includes('Sheikh+Hasina') || value.includes('Sheikh%20Hasina');
+      return {
+        ok: true,
+        json: async () => ({ query: { search: [{ title: hasina ? 'Sheikh Hasina' : 'Tarique Rahman', snippet: 'Bangladeshi politician' }] } }),
+      };
+    },
+  });
+  const query = 'difference between Sheikh Hasina and Tarique Rahman';
+  const biographies = await liveWeb.search({ query, timeSensitive: true, language: 'en' });
+  assert.equal(biographies.comparison, 'people');
+  assert.deepEqual(biographies.results.map((person) => person.person), ['Sheikh Hasina', 'Tarique Rahman']);
+  assert.match(biographies.results[0].fact, /served as prime minister from 2009 to 2024/);
+  assert.match(biographies.results[1].fact, /served as prime minister since 2026/);
+  assert.equal(requested.some((url) => url.includes('news.google.com')), false);
+
+  let searchInput = null;
+  const { teacher, calls } = makeTeacher({
+    liveWeb: {
+      search: async (input) => {
+        searchInput = input;
+        return biographies;
+      },
+    },
+  });
+  const result = await teacher.answer({ learnerId: 'local', question: query, scope: 'general' });
+  assert.equal(searchInput.query, query, 'the person name must reach live search unchanged');
+  assert.equal(result.answerBasis, 'live_comparison');
+  assert.match(result.answer, /Sheikh Hasina/);
+  assert.match(result.answer, /Tarique Rahman/);
+  assert.match(result.answer, /\[W1\]/);
+  assert.match(result.answer, /\[W2\]/);
+  assert.doesNotMatch(result.answer, /longest-serving female|eldest son/);
+  assert.equal(calls.length, 0, 'the model must not merge the two people or make unsupported claims');
+});
+
+test('asking about Sheikh Hasina directly triggers a live former/current role check', async () => {
+  assert.equal(isBiographyQuestion('Tell me about Sheikh Hasina and her political role.'), true);
+  const profile = {
+    used: true,
+    provider: 'Wikipedia (biography)',
+    retrievedAt: '2026-12-17T10:00:00.000Z',
+    results: [{
+      id: 'W1', person: 'Sheikh Hasina', title: 'Sheikh Hasina',
+      url: 'https://en.wikipedia.org/wiki/Sheikh_Hasina', source: 'Wikipedia (biography)',
+      publishedAt: '2026-12-11T14:34:01.000Z',
+      fact: 'Sheikh Hasina served as Prime Minister until her resignation in 2024. She is the longest-serving female leader in history.',
+      snippet: 'Sheikh Hasina served as Prime Minister until her resignation in 2024. She is the longest-serving female leader in history.',
+    }],
+  };
+  const { teacher, calls } = makeTeacher({ liveWeb: { search: async () => profile } });
+  const result = await teacher.answer({
+    learnerId: 'local',
+    question: 'Tell me about Sheikh Hasina and her political role.',
+    scope: 'general',
+  });
+  assert.equal(result.answerBasis, 'live_record');
+  assert.match(result.answer, /resignation in 2024/);
+  assert.doesNotMatch(result.answer, /longest-serving female/);
+  assert.equal(calls.length, 0);
 });

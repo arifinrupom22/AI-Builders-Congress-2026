@@ -101,6 +101,16 @@ test('an ambiguous misspelling asks the student instead of guessing', () => {
   assert.equal(result.corrected, 'sotor ki?', 'the original wording is preserved');
 });
 
+test('political names are never fuzzy-corrected into engineering terms', () => {
+  const query = 'difference between Sheikh Hasina and Tarique Rahman';
+  const result = correctTechnicalQuery({ query });
+  assert.equal(result.corrected, query);
+  assert.deepEqual(result.corrections, []);
+  assert.equal(result.term, null);
+  assert.equal(correctTechnicalQuery({ query: 'Tarique Rahman' }).corrected, 'Tarique Rahman');
+  assert.equal(correctTechnicalQuery({ query: 'What is torque?' }).term, 'torque');
+});
+
 test('the dictionary covers the listed engineering subjects', () => {
   const subjects = new Set([
     'mechatronics',
@@ -127,4 +137,23 @@ test('the dictionary covers the listed engineering subjects', () => {
   }
   for (const subject of seen) assert.ok(subjects.has(subject), `unexpected subject ${subject}`);
   assert.ok(seen.size >= 6);
+});
+
+test('ordinary English words are not corrected into unrelated technical terms', () => {
+  const query = 'Explain the ACID properties of a database transaction and why isolation matters.';
+  const result = correctTechnicalQuery({
+    query,
+    vocabulary: ['transaction', 'atomicity', 'consistency', 'isolation', 'durability', 'database', 'battery'],
+  });
+  assert.equal(result.corrected, query);
+  assert.deepEqual(result.corrections, []);
+  // The original technical misspelling still corrects when the notes use the term.
+  const actuator = correctTechnicalQuery({ query: 'acurator ki?', vocabulary: ['actuator'] });
+  assert.equal(actuator.corrected, 'actuator ki?');
+  assert.equal(actuator.corrections[0].term, 'actuator');
+  // Without the term in the notes, a two-edit guess is skipped.
+  const noMaterial = correctTechnicalQuery({ query: 'acurator ki?', vocabulary: [] });
+  assert.equal(noMaterial.corrected, 'acurator ki?');
+  assert.deepEqual(noMaterial.corrections, []);
+  assert.deepEqual(noMaterial.uncertain, []);
 });

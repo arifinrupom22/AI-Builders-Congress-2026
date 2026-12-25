@@ -49,7 +49,7 @@ export const CALIBRATION_CASES = [
   {
     id: 'c04',
     label: 'unsupported',
-    note: 'Opposite meaning using overlapping words (negation not detected by lexical overlap).',
+    note: 'Opposite meaning using overlapping words; an explicit negation cue is now caught by the polarity check.',
     answer: 'An index never adds storage or write cost. [S1]',
     passages: [DATABASE_PASSAGE],
   },
@@ -167,7 +167,7 @@ export function calibrationMarkdown(result) {
         `| ${r.id} | ${r.semanticLabel} | ${r.lexicalPrediction} | ${r.match ? 'yes' : 'NO'} | ${r.note} |`,
     ),
     '',
-    'Known limitation: lexical overlap cannot reliably detect negation or subject/predicate swaps, and cross-language claims are `cannot_judge`. Semantic entailment has not been measured.',
+    'Known limitation: an explicit negation cue is checked, but lexical overlap cannot reliably detect subject/predicate swaps or paraphrased negation, and cross-language claims are `cannot_judge`. Semantic entailment has not been measured.',
     '',
   ];
   return lines.join('\n');

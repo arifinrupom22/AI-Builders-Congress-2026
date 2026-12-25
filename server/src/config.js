@@ -487,7 +487,10 @@ export const config = Object.freeze({
   // lookup, which is what the test suite uses.
   live: {
     enabled: (str('LIVE_WEB') || 'on').toLowerCase() !== 'off',
-    timeoutMs: num('LIVE_WEB_TIMEOUT_MS', 5000, { min: 1000, max: 20000 }),
+    // Office lookups fetch a search page and an infobox sequentially; 5 s was
+    // close to the real round-trip time on a normal connection, so a slightly
+    // slow lookup returned no result and the answer said "cannot verify".
+    timeoutMs: num('LIVE_WEB_TIMEOUT_MS', 9000, { min: 1000, max: 20000 }),
     maxResults: num('LIVE_WEB_MAX_RESULTS', 4, { min: 1, max: 8 }),
   },
 

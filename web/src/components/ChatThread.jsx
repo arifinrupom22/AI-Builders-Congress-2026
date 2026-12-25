@@ -29,11 +29,14 @@ export function ChatThread({ sessionId, messages = [], liveAnswer = '', asking =
   const endRef = useRef(null);
   const count = messages.length;
 
-  // Keep the newest turn in view when a message is added. The page itself still
-  // scrolls; this only nudges the thread's own end into the window.
+  // Keep the newest turn in view inside the conversation panel. scrollIntoView
+  // can also move the document and neighboring layout, which makes the whole
+  // chat page jump when a new thread starts or a streamed answer grows.
   useEffect(() => {
     if (count === 0 && !liveAnswer) return;
-    endRef.current?.scrollIntoView({ block: 'nearest' });
+    const thread = endRef.current;
+    const panel = thread?.closest('.chat__thread-card .ls-card__body');
+    if (panel) panel.scrollTop = panel.scrollHeight;
   }, [count, liveAnswer]);
 
   const open = (index) => {

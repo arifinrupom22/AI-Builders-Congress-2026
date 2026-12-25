@@ -89,3 +89,32 @@ test('a finished transcript reaches the caller and is not auto-sent', (t) => {
   t.mock.timers.tick(20000);
   assert.deepEqual(ends, ['সালোকসংশ্লেষণ কী?']);
 });
+
+test('the recognizer keeps the most confident alternative', (t) => {
+  installWindow(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+
+  const finals = [];
+  startDictation({
+    language: 'bn-BD',
+    onFinal: (text) => finals.push(text),
+    onEnd() {},
+  });
+
+  const recognition = FakeRecognition.last;
+  recognition.onresult({
+    resultIndex: 0,
+    results: [
+      Object.assign(
+        [
+          { transcript: 'সালোকসংশ্লেষণ কী', confidence: 0.42 },
+          { transcript: 'সালোকসংশ্লেষণ কী?', confidence: 0.91 },
+        ],
+        { isFinal: true },
+      ),
+    ],
+  });
+  recognition.onend();
+
+  assert.deepEqual(finals, ['সালোকসংশ্লেষণ কী?']);
+});

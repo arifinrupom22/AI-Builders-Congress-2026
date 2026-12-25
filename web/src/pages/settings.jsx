@@ -13,6 +13,8 @@ import { Alert, Badge, Button, Card, ErrorPanel, Field, LoadingPanel, StatTile }
 import { PreferencesControls } from '../components/PublicChrome.jsx';
 import { EducationFields, EMPTY_EDUCATION } from '../components/EducationFields.jsx';
 import { api } from '../lib/api.js';
+import { downloadDataPdf } from '../lib/dataPdf.js';
+import { sendFeedbackToWeb3Forms, web3FormsAccessKey } from '../lib/web3forms.js';
 import { formatBytes, formatNumber, pluralise } from '../lib/format.js';
 
 const PROVIDER_IDS = ['none', 'groq', 'gemini', 'openrouter', 'mistral', 'cloudflare', 'custom'];
@@ -97,9 +99,9 @@ function StudyProfileCard() {
   );
 }
 
-/** Shown only when the server verifies identity (AUTH_MODE=required). */
+/** Shown when the server verifies identity (account mode or a signed-in Firebase account). */
 function AccountCard() {
-  const { auth, signOut, notify, language } = useApp();
+  const { auth, config, signOut, notify, language } = useApp();
   const bn = language === 'bn';
   const [busy, setBusy] = useState(false);
   const user = auth?.user;
@@ -151,9 +153,13 @@ function AccountCard() {
           {bn ? 'সাইন আউট' : 'Sign out'}
         </Button>
         <span className="muted-xs">
-          {bn
-            ? 'সেশন কুকি HttpOnly ও SameSite=Lax। সাইন আউট করলে সার্ভারের সেশন মুছে যায়।'
-            : 'The session cookie is HttpOnly and SameSite=Lax. Signing out deletes the session on the server.'}
+          {config?.auth?.provider === 'firebase'
+            ? bn
+              ? 'Firebase প্রতিটি অনুরোধে পরিচয় যাচাই করে। সাইন আউট করলে এই ডিভাইসের সেশন মুছে যায়।'
+              : 'Firebase verifies your identity on every request. Signing out clears the session on this device.'
+            : bn
+              ? 'সেশন কুকি HttpOnly ও SameSite=Lax। সাইন আউট করলে সার্ভারের সেশন মুছে যায়।'
+              : 'The session cookie is HttpOnly and SameSite=Lax. Signing out deletes the session on the server.'}
         </span>
       </div>
     </Card>
@@ -360,9 +366,10 @@ function LearningProfileCard() {
 
 /** Export and deletion, available in every mode. */
 function DataRightsCard() {
-  const { auth, deleteAccount, notify, t } = useApp();
+  const { auth, deleteAccount, notify, t, language } = useApp();
   const account = Boolean(auth?.user);
   const [exporting, setExporting] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [confirmText, setConfirmText] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -390,6 +397,20 @@ function DataRightsCard() {
     }
   }
 
+  async function downloadPdf() {
+    setExportingPdf(true);
+    setError(null);
+    try {
+      const data = await api.exportAccount();
+      await downloadDataPdf(data, { language });
+      notify(language === 'bn' ? 'PDF ডাউনলোড হয়েছে।' : 'PDF export downloaded.', 'success');
+    } catch (err) {
+      setError(err);
+    } finally {
+      setExportingPdf(false);
+    }
+  }
+
   async function remove() {
     const ready = account ? password.length > 0 : confirmText === 'DELETE';
     if (!ready || busy) return;
@@ -414,9 +435,27 @@ function DataRightsCard() {
         <div>
           <h3 className="subhead">{t('settings.export')}</h3>
           <p className="muted">{t('settings.exportHint')}</p>
-          <Button variant="secondary" icon="download" loading={exporting} onClick={download}>
-            {t('settings.exportButton')}
-          </Button>
+          <div className="row-actions">
+            <Button
+              variant="secondary"
+              icon="download"
+              loading={exporting}
+              disabled={exportingPdf}
+              onClick={download}
+            >
+              {t('settings.exportButton')}
+            </Button>
+            <Button
+              variant="secondary"
+              icon="download"
+              loading={exportingPdf}
+              disabled={exporting}
+              onClick={downloadPdf}
+            >
+              {t('settings.exportPdfButton')}
+            </Button>
+          </div>
+          <p className="muted-xs">{t('settings.exportPdfHint')}</p>
         </div>
 
         <hr className="auth__divider" />
@@ -574,26 +613,60 @@ const TESTED_FIELDS = [
 
 /** Real user feedback form; optional, never pre-filled with invented answers. */
 function FeedbackCard() {
-  const { notify, language } = useApp();
+  const { auth, learnerId, notify, language } = useApp();
   const bn = language === 'bn';
   const [form, setForm] = useState(FEEDBACK_EMPTY);
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [savedDelivery, setSavedDelivery] = useState(null);
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const hasAnswer =
     form.topComplaint.trim() !== '' || TESTED_FIELDS.some(([key]) => form[key] !== 'not_tested') || form.wouldUseAgain !== 'not_answered';
 
   async function submit() {
     setBusy(true);
-    setSaved(false);
+    setSavedDelivery(null);
     try {
-      await api.submitFeedback({
+      const payload = {
         ...form,
         timeToFirstAnswerSec: form.timeToFirstAnswerSec === '' ? null : Number(form.timeToFirstAnswerSec),
+      };
+      const reporterEmail = auth?.user?.email ?? '';
+      const reporterName = auth?.user?.displayName ?? '';
+      const result = await api.submitFeedback(payload);
+      const reporter = {
+        name: auth?.user?.displayName || auth?.user?.email || learnerId || 'Local profile',
+        email: reporterEmail,
+      };
+      const delivery = await sendFeedbackToWeb3Forms({
+        accessKey: web3FormsAccessKey(),
+        row: {
+          ...payload,
+          id: result.feedback?.id,
+          createdAt: result.feedback?.createdAt,
+          learnerId,
+        },
+        reporter,
       });
       setForm((current) => ({ ...FEEDBACK_EMPTY, role: current.role, device: current.device }));
-      setSaved(true);
-      notify(bn ? 'ফিডব্যাক সংরক্ষিত হয়েছে। ধন্যবাদ।' : 'Feedback saved. Thank you.', 'success');
+      setSavedDelivery(delivery);
+      if (delivery.sent) {
+        notify(
+          bn ? 'ফিডব্যাক পাঠানো হয়েছে ও ইমেইলে গেছে। ধন্যবাদ।' : 'Feedback sent and emailed. Thank you.',
+          'success',
+        );
+      } else if (delivery.configured === false) {
+        notify(
+          bn
+            ? 'ফিডব্যাক সংরক্ষিত হয়েছে, তবে ইমেইল এখনো সেট করা নেই (VITE_WEB3FORMS_ACCESS_KEY দিন ও আবার বিল্ড করুন)।'
+            : 'Feedback saved, but email is not configured yet (set VITE_WEB3FORMS_ACCESS_KEY and rebuild).',
+          'warning',
+        );
+      } else {
+        notify(
+          bn ? 'ফিডব্যাক সংরক্ষিত হয়েছে, তবে ইমেইল পাঠানো যায়নি।' : 'Feedback saved, but the email could not be sent.',
+          'error',
+        );
+      }
     } catch (err) {
       notify(err.message ?? (bn ? 'ফিডব্যাক সংরক্ষণ করা যায়নি।' : 'Could not save feedback.'), 'error');
     } finally {
@@ -606,8 +679,8 @@ function FeedbackCard() {
       title={bn ? 'ব্যবহারকারীর ফিডব্যাক' : 'User feedback'}
       subtitle={
         bn
-          ? 'আজকের ব্যবহারের অভিজ্ঞতা সত্যি লিখুন। এটি অ্যাডমিন আপনার প্রোফাইলের সঙ্গে সংরক্ষণ করবে।'
-          : 'Record what really happened in today’s session. The administrator stores it with your profile; nothing is filled in for you.'
+          ? 'আজকের ব্যবহারের অভিজ্ঞতা সত্যি লিখুন। পাঠালে আপনার নাম ও ইমেইলসহ সব উত্তর Web3Forms দিয়ে learnsphere.ai.2026@gmail.com-এ অটোমেটিক ইমেইল হবে।'
+          : 'Record what really happened in today’s session. On send, every selected option and note is emailed automatically to learnsphere.ai.2026@gmail.com through Web3Forms with your name and email.'
       }
     >
       <div className="settings-grid">
@@ -678,8 +751,20 @@ function FeedbackCard() {
         <Button icon="check" loading={busy} disabled={!hasAnswer} onClick={submit}>
           {bn ? 'ফিডব্যাক পাঠান' : 'Send feedback'}
         </Button>
-        {saved ? (
-          <span className="muted-xs">{bn ? 'সংরক্ষিত হয়েছে।' : 'Saved to the server.'}</span>
+        {savedDelivery ? (
+          <span className="muted-xs">
+            {savedDelivery.sent
+              ? bn
+                ? 'ফিডব্যাক সংরক্ষণ করে Web3Forms দিয়ে ইমেইল করা হয়েছে।'
+                : 'Feedback saved and emailed through Web3Forms.'
+              : savedDelivery.configured
+                ? bn
+                  ? 'ফিডব্যাক সংরক্ষিত হয়েছে, কিন্তু ইমেইল পাঠানো যায়নি।'
+                  : 'Feedback saved, but email delivery failed.'
+                : bn
+                  ? 'ফিডব্যাক সংরক্ষিত হয়েছে, কিন্তু ইমেইল সেট করা নেই।'
+                  : 'Feedback saved, but email is not configured.'}
+          </span>
         ) : null}
       </div>
     </Card>
@@ -689,6 +774,9 @@ function FeedbackCard() {
 export default function SettingsPage() {
   const { ai, config, health, materials, reload, notify, learnerId, auth, language } = useApp();
   const bn = language === 'bn';
+  // A signed-in Firebase account is a real account even when the deployment
+  // also allows local study profiles for signed-out visitors.
+  const accountView = Boolean(auth?.user) || Boolean(config?.auth?.accounts);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -818,8 +906,8 @@ export default function SettingsPage() {
         )}
       </Card>
 
-      {config?.auth?.accounts ? <AccountCard /> : <StudyProfileCard />}
-      {config?.auth?.accounts ? <ProfileDetailsCard /> : null}
+      {accountView ? <AccountCard /> : <StudyProfileCard />}
+      {accountView ? <ProfileDetailsCard /> : null}
       <PlanCard />
       <FeedbackCard />
       <LearningProfileCard />
@@ -949,7 +1037,9 @@ export default function SettingsPage() {
             </span>
           </div>
           <div className="kv">
-            <span className="kv__k">{bn ? 'পড়ার প্রোফাইল' : 'Study profile'}</span>
+            <span className="kv__k">
+              {auth?.user ? (bn ? 'অ্যাকাউন্ট' : 'Account') : bn ? 'পড়ার প্রোফাইল' : 'Study profile'}
+            </span>
             <span className="kv__v">{auth?.user?.email ?? learnerId}</span>
           </div>
           <div className="kv">

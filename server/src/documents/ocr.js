@@ -2,9 +2,9 @@
  * OCR for scanned pages and image uploads.
  *
  * Tesseract.js (Apache-2.0) runs as WebAssembly, so there is no native build
- * step. The English and Bengali models are downloaded once by tesseract.js and
- * then cached by it; a deployment with no network can set OCR=off and the rest
- * of the app is unchanged.
+ * step. The English and Bengali fast models ship with the server, so OCR works
+ * offline on the first request. A custom langPath can still provide managed
+ * models; OCR can also be disabled with OCR=off.
  *
  * Rules:
  *  - OCR is optional. If the package or a language model is unavailable, the
@@ -19,6 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const ALLOWED_LANGUAGES = new Set(['eng', 'ben']);
+const BUNDLED_LANG_PATH = path.resolve(import.meta.dirname, '../../assets/tessdata');
 
 let tesseractPromise = null;
 
@@ -139,14 +140,28 @@ export function createOcr({ config, logger = null }) {
       let worker = null;
       const results = [];
       const failed = [];
-      // A writable cache outside the repository keeps the downloaded language
-      // model from appearing in git and survives a read-only app directory.
+      // A writable cache outside the repository keeps runtime files out of git
+      // and survives a read-only app directory.
       const cacheDir = settings.cacheDir || path.join(os.tmpdir(), 'learnsphere-ocr-cache');
       await fs.mkdir(cacheDir, { recursive: true }).catch(() => {});
+      // Ship the small fast models with the server so scanned documents work
+      // without a first-request network download. A caller may still override
+      // langPath for a managed model directory or a remote model source.
+      const bundledModelsAvailable = await Promise.all(
+        languages.split('+').map((language) =>
+          fs.access(path.join(BUNDLED_LANG_PATH, `${language}.traineddata`)).then(
+            () => true,
+            () => false,
+          ),
+        ),
+      ).then((available) => available.every(Boolean));
+      const langPath = settings.langPath ?? (bundledModelsAvailable ? BUNDLED_LANG_PATH : undefined);
+      const gzip = settings.gzip ?? (langPath === BUNDLED_LANG_PATH ? false : true);
       try {
         worker = await tesseract.createWorker(languages, 1, {
           cachePath: cacheDir,
-          ...(settings.langPath ? { langPath: settings.langPath } : {}),
+          ...(langPath ? { langPath } : {}),
+          gzip,
           logger: () => {},
         });
       } catch (err) {

@@ -106,3 +106,70 @@ export function playNavSound(index = 0) {
 
   return true;
 }
+
+/**
+ * A soft swipe/whoosh for the sign-in <-> sign-up panel motion.
+ *
+ * The sound follows the motion: moving the panel left sweeps the filter down,
+ * moving it right sweeps it up. It is short, quiet and built in the browser,
+ * so no audio file is bundled. It respects the same saved sound preference as
+ * the menu clicks and never throws when Web Audio is unavailable.
+ *
+ * @param {'left'|'right'} direction
+ * @returns {boolean} true when a sound was actually started
+ */
+export function playSwipeSound(direction = 'left') {
+  if (!enabled) return false;
+  const ctx = context();
+  if (!ctx || typeof ctx.createBuffer !== 'function') return false;
+
+  try {
+    const now = ctx.currentTime;
+    const forward = direction !== 'right';
+    const duration = 0.42;
+    const rate = ctx.sampleRate || 44100;
+    const length = Math.max(1, Math.floor(rate * duration));
+    const buffer = ctx.createBuffer(1, length, rate);
+    const data = buffer.getChannelData(0);
+    // Soft brown-ish noise: air moving past the card rather than a harsh hiss.
+    let last = 0;
+    for (let i = 0; i < length; i += 1) {
+      const white = Math.random() * 2 - 1;
+      last = (last + 0.035 * white) / 1.035;
+      data[i] = last * 3.2;
+    }
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 0.9;
+    filter.frequency.setValueAtTime(forward ? 560 : 1900, now);
+    filter.frequency.exponentialRampToValueAtTime(forward ? 1900 : 560, now + duration);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.045, now + 0.07);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    source.connect(filter).connect(gain).connect(ctx.destination);
+    source.start(now);
+    source.stop(now + duration + 0.02);
+
+    // A quiet rising/falling note gives the swipe a friendly finish.
+    const tone = ctx.createOscillator();
+    const toneGain = ctx.createGain();
+    tone.type = 'sine';
+    tone.frequency.setValueAtTime(forward ? 660 : 520, now);
+    tone.frequency.exponentialRampToValueAtTime(forward ? 880 : 440, now + 0.22);
+    toneGain.gain.setValueAtTime(0.0001, now);
+    toneGain.gain.exponentialRampToValueAtTime(0.018, now + 0.035);
+    toneGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+    tone.connect(toneGain).connect(ctx.destination);
+    tone.start(now);
+    tone.stop(now + 0.3);
+
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -2,9 +2,10 @@
  * User feedback endpoint.
  *
  * One small structured response per user, stored against the caller's
- * learner id and included in account export/deletion. The server never stores
- * file contents or question transcripts here; the student types a short
- * complaint or note only if they choose to.
+ * learner id and included in account export/deletion. The browser sends the
+ * email copy to the owner's inbox through Web3Forms after this request
+ * succeeds. The server never stores file contents or question transcripts
+ * here; the student types a short complaint or note only if they choose to.
  */
 import express from 'express';
 import { z } from 'zod';
@@ -12,6 +13,16 @@ import { parseBody } from './validate.js';
 
 const YES_NO_TESTED = ['yes', 'no', 'not_tested'];
 const YES_PARTLY_NO_TESTED = ['yes', 'partly', 'no', 'not_tested'];
+const TESTED_FIELDS = [
+  'uploadWorked',
+  'groundedAnswer',
+  'citationOpened',
+  'banglaWorked',
+  'refusalHonest',
+  'quizPersisted',
+  'mobileUsable',
+];
+const hasVisibleText = (value) => String(value ?? '').replace(/\p{Cf}/gu, '').trim() !== '';
 
 const feedbackBody = z.object({
   role: z.string().trim().max(120).optional().default(''),
@@ -27,7 +38,15 @@ const feedbackBody = z.object({
   wouldUseAgain: z.enum(['yes', 'maybe', 'no', 'not_answered']).optional().default('not_answered'),
   topComplaint: z.string().trim().max(1000).optional().default(''),
   note: z.string().trim().max(1000).optional().default(''),
-});
+}).refine(
+  (value) =>
+    hasVisibleText(value.topComplaint) ||
+    hasVisibleText(value.note) ||
+    value.timeToFirstAnswerSec !== null ||
+    value.wouldUseAgain !== 'not_answered' ||
+    TESTED_FIELDS.some((field) => value[field] !== 'not_tested'),
+  { message: 'Add at least one answer or comment before sending feedback.' },
+);
 
 export function feedbackRouter({ store }) {
   const router = express.Router();
@@ -38,6 +57,7 @@ export function feedbackRouter({ store }) {
     }
     const body = parseBody(feedbackBody, req.body);
     const row = await store.createFeedback({ learnerId: req.learnerId, ...body });
+
     req.log.info('user feedback saved', { feedbackId: row.id });
     res.status(201).json({
       feedback: {

@@ -71,6 +71,14 @@ scoped to the learner/account, included in account export and removed on
 account deletion. The form starts blank and never invents answers. Tell users
 **not** to paste private document text or passwords in the complaint field.
 
+After the server saves a response, the browser sends the email copy directly
+to Web3Forms (`https://api.web3forms.com/submit`) using the public
+`VITE_WEB3FORMS_ACCESS_KEY` build variable. Create the Web3Forms form with
+`learnsphere.ai.2026@gmail.com` as the destination inbox. The key is inlined
+at build time, so rebuild the frontend or redeploy after changing it. If the
+key is missing, the feedback is still saved and the UI says email is not
+configured.
+
 Export real responses after the session:
 
 ```bash

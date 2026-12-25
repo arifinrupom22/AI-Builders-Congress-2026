@@ -35,6 +35,7 @@ import {
   stopSpeaking,
 } from '../lib/voice.js';
 import { formatRelative, truncate } from '../lib/format.js';
+import { downloadChatPdf } from '../lib/chatPdf.js';
 
 const VOICE_NOTICE_BN = new Map([
   ['No speech was heard in time. Tap Speak and try again, or type the question.', 'সময়ের মধ্যে কোনো কথা শোনা যায়নি। আবার “বলুন” চাপুন, অথবা প্রশ্নটি লিখুন।'],
@@ -172,6 +173,8 @@ export default function ChatPage({ route }) {
   const [pendingQuestion, setPendingQuestion] = useState('');
   const [loadingThread, setLoadingThread] = useState(false);
   const [asking, setAsking] = useState(false);
+  // Which conversation is being exported as a PDF ('current' or a session id).
+  const [exportingId, setExportingId] = useState(null);
   // Which working stage is showing while a question is in flight.
   const [stage, setStage] = useState(0);
   // The answer as the model writes it. It is a draft: the verified answer opens
@@ -708,6 +711,61 @@ export default function ChatPage({ route }) {
         ? bn ? 'শুধু উপকরণ' : 'Material only'
         : bn ? 'উপকরণ + AI' : 'Material + AI';
 
+  const downloadCurrentPdf = useCallback(async () => {
+    if (!thread.length || exportingId) return;
+    setExportingId('current');
+    try {
+      const title =
+        sessions.find((session) => session.id === sessionId)?.title ??
+        truncate(
+          String(thread.find((message) => message.role === 'user')?.content ?? '').trim(),
+          60,
+        ) ??
+        (bn ? 'AI Teacher কথোপকথন' : 'AI Teacher conversation');
+      const result = await downloadChatPdf({ title, messages: thread, language });
+      notify(
+        bn
+          ? `PDF ডাউনলোড হয়েছে (${result.pageCount} পৃষ্ঠা)`
+          : `PDF downloaded (${result.pageCount} page${result.pageCount === 1 ? '' : 's'})`,
+        'success',
+      );
+    } catch (err) {
+      notify(err?.message || (bn ? 'PDF তৈরি করা যায়নি।' : 'Could not create the PDF.'), 'error');
+    } finally {
+      setExportingId(null);
+    }
+  }, [bn, exportingId, language, notify, sessionId, sessions, thread]);
+
+  const downloadSessionPdf = useCallback(
+    async (session) => {
+      if (!session?.id || exportingId) return;
+      setExportingId(session.id);
+      try {
+        const data = await api.getSession(session.id);
+        const messages = data.session?.messages ?? [];
+        if (!messages.length) {
+          throw new Error(bn ? 'এই কথোপকথনে কোনো বার্তা নেই।' : 'This conversation has no messages to export.');
+        }
+        const result = await downloadChatPdf({
+          title: data.session?.title || session.title,
+          messages,
+          language,
+        });
+        notify(
+          bn
+            ? `PDF ডাউনলোড হয়েছে (${result.pageCount} পৃষ্ঠা)`
+            : `PDF downloaded (${result.pageCount} page${result.pageCount === 1 ? '' : 's'})`,
+          'success',
+        );
+      } catch (err) {
+        notify(err?.message || (bn ? 'PDF তৈরি করা যায়নি।' : 'Could not create the PDF.'), 'error');
+      } finally {
+        setExportingId(null);
+      }
+    },
+    [bn, exportingId, language, notify],
+  );
+
   const hasConversation = thread.length > 0 || asking || loadingThread;
 
   return (
@@ -722,19 +780,45 @@ export default function ChatPage({ route }) {
               : 'Every question and answer stays here, newest at the bottom, like a chat.'
           }
           actions={
-            <Button
-              variant="ghost"
-              size="sm"
-              icon="plus"
-              onClick={() => {
-                setThread([]);
-                setSessionId(null);
-                setQuestion('');
-                setError(null);
-              }}
-            >
-              {bn ? 'নতুন কথোপকথন' : 'New chat'}
-            </Button>
+            <div className="chat__thread-actions">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="download"
+                disabled={asking || loadingThread || !thread.length || exportingId === 'current'}
+                onClick={downloadCurrentPdf}
+                title={
+                  asking || loadingThread
+                    ? bn
+                      ? 'উত্তর শেষ হলে PDF ডাউনলোড করা যাবে'
+                      : 'You can download the PDF when the answer finishes'
+                    : bn
+                      ? 'পুরো কথোপকথন PDF হিসেবে ডাউনলোড করুন'
+                      : 'Download this whole conversation as a PDF'
+                }
+              >
+                {exportingId === 'current'
+                  ? bn
+                    ? 'PDF তৈরি হচ্ছে…'
+                    : 'Preparing PDF…'
+                  : bn
+                    ? 'PDF ডাউনলোড'
+                    : 'Download PDF'}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="plus"
+                onClick={() => {
+                  setThread([]);
+                  setSessionId(null);
+                  setQuestion('');
+                  setError(null);
+                }}
+              >
+                {bn ? 'নতুন কথোপকথন' : 'New chat'}
+              </Button>
+            </div>
           }
         >
           {loadingThread && thread.length === 0 ? (
@@ -1173,6 +1257,17 @@ export default function ChatPage({ route }) {
                     {formatRelative(session.updatedAt)}
                   </span>
                 </a>
+                <button
+                  type="button"
+                  className="session__download"
+                  disabled={Boolean(exportingId)}
+                  aria-label={bn ? `PDF ডাউনলোড: ${session.title}` : `Download PDF: ${session.title}`}
+                  title={bn ? 'এই কথোপকথন PDF হিসেবে ডাউনলোড করুন' : 'Download this conversation as a PDF'}
+                  onClick={() => downloadSessionPdf(session)}
+                >
+                  <Icon name="download" size={13} />
+                  <span>{exportingId === session.id ? '…' : 'PDF'}</span>
+                </button>
                 <button
                   type="button"
                   className="session__rename"

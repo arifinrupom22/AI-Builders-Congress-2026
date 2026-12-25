@@ -32,7 +32,9 @@ export function systemRouter({ store, retrieval, teacher, config, startedAt = Da
     // header is the documented (non-security) identity. Before this gate, a
     // signed-out caller could name any account id in `X-Learner-Id` and read
     // its material, passage and attempt counts from this public route.
-    const scoped = config.auth.mode === 'local' || req.auth?.authenticated === true;
+    const verifiedAccount = req.auth?.authenticated === true;
+    const localProfile = config.auth.mode === 'local' && !verifiedAccount;
+    const scoped = config.auth.mode === 'local' || verifiedAccount;
     const [storeStats, retrievalStats] = scoped
       ? await Promise.all([
           store.stats(req.learnerId).catch(() => null),
@@ -70,18 +72,25 @@ export function systemRouter({ store, retrieval, teacher, config, startedAt = Da
         // a credential; the point is to stop the id being treated as a handle
         // for another account's data on a public route.
         id: scoped ? req.learnerId : null,
-        scopingNote:
-          config.auth.mode === 'local'
-            ? 'The study profile is asserted by the browser and only scopes data ownership. It is not authentication; use AUTH_MODE=required with an account before exposing this deployment.'
+        scopingNote: localProfile
+          ? 'The study profile is asserted by the browser and only scopes data ownership. It is not authentication; use AUTH_MODE=required with an account before exposing this deployment.'
+          : verifiedAccount && config.auth.mode === 'local'
+            ? 'The study profile is the signed-in account id, verified on the server from a Firebase ID token.'
             : 'The study profile is the signed-in account id, verified on the server from an HttpOnly session cookie.',
       },
       store: storeStats,
       retrieval: retrievalStats,
-      notes:
-        config.auth.mode === 'local'
+      notes: localProfile
+        ? [
+            'Authentication is off (AUTH_MODE=local): data is scoped by a browser-asserted study profile, which is a demo mode, not access control.',
+            'Storage is local disk, not multi-tenant cloud storage.',
+          ]
+        : verifiedAccount && config.auth.mode === 'local'
           ? [
-              'Authentication is off (AUTH_MODE=local): data is scoped by a browser-asserted study profile, which is a demo mode, not access control.',
-              'Storage is local disk, not multi-tenant cloud storage.',
+              'Signed in with a verified Firebase account: data is scoped to that account on the server.',
+              config.supabase?.configured
+                ? 'Storage is Supabase PostgreSQL, with uploaded originals in a private object bucket.'
+                : 'Storage is local disk, not multi-tenant cloud storage.',
             ]
           : [
               'Accounts are required (AUTH_MODE=required): every /api route except health, config and auth needs a verified identity.',

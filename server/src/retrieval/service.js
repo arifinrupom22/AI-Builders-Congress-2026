@@ -22,7 +22,7 @@
  * is exhausted, search silently stays on BM25 and says so in `retrievalMode`.
  * BM25 behaviour and its acceptance threshold are unchanged.
  */
-import { buildIndex, searchIndex, buildSnippet } from './bm25.js';
+import { buildIndex, searchIndex, buildSnippet, isGenericQueryTerm, isParticleLike, isComparisonQuery } from './bm25.js';
 import {
   contentTokens,
   expandQuery,
@@ -240,6 +240,9 @@ export function createRetrievalService({ store, config, logger, embedder = null 
               vocabularyOk: true,
               reason: 'empty_index',
               maxBm25: 0,
+              relatedTerms: [],
+              unresolvedTerms: [],
+              blockingTerms: [],
             }
           : searchIndex(cache.index, effectiveQuery, {
               topK: materialIds?.length ? Math.max(k * 4, k) : Math.max(k, 8),
@@ -286,10 +289,19 @@ export function createRetrievalService({ store, config, logger, embedder = null 
 
       // Vector-only hits. The threshold is deliberately high: this path can add
       // a passage that BM25 did not accept, so a near miss must not slip in.
+      //
+      // A meaningful word the material has never seen ("choke" in "choke input
+      // filter") is not a paraphrase gap: no passage in the library can cover
+      // that concept. Vector similarity between two different filters is high,
+      // so a semantic-only hit is refused while a key concept is missing.
+      // Without this, enabling embeddings brought the Capacitor Filter passage
+      // back for a Choke Input Filter question.
+      const missingConcept = (pool.blockingTerms ?? []).length > 0;
       if (semanticUsed) {
         const semanticGate = config.embeddings?.minSimilarity ?? 0.65;
         for (const [ref, score] of similarity) {
           if (score < semanticGate || entries.has(ref)) continue;
+          if (missingConcept) continue;
           const passage = cache.byId.get(ref);
           if (!passage) continue;
           if (allowed && !allowed.has(passage.materialId)) continue;
@@ -332,7 +344,53 @@ export function createRetrievalService({ store, config, logger, embedder = null 
           (b.semantic ?? 0) - (a.semantic ?? 0),
       );
 
-      const results = ranked.slice(0, k).map((entry) => {
+      // Distinctive-topic anchor: when the question contains a rare topic word
+      // ("choke" in "choke input filter"), a passage that matches only the common
+      // domain words (filter, input, output, dc) is about a different concept.
+      // Keep keyword passages only when they match at least one of the rarest
+      // non-generic query terms. Vector-only hits keep their own gate above.
+      // An unindexed source-script spelling can be a known alias for a corpus
+      // term (for example অ্যাকচুয়েটর -> actuator). Its synthetic OOV IDF is
+      // high by definition, but it cannot anchor a passage whose matchedTerms
+      // use the indexed spelling. Blocking unknown concepts are already rejected
+      // by searchIndex; the ranking anchor should use only corpus-visible terms
+      // and derivational matches.
+      // Only tokens the corpus actually contains can anchor the ranking. A
+      // derivational/alias match has no corpus IDF; using its synthetic OOV IDF
+      // made that one word the sole "rarest term" and dropped the passage that
+      // actually carried the matched word (the five closed-loop elements).
+      const nonGeneric = [...new Set(pool.queryTerms ?? [])].filter(
+        (token) =>
+          !isParticleLike(token) &&
+          !isGenericQueryTerm(token) &&
+          cache.index.df.has(token),
+      );
+      const idfOf = (token) => cache.index.idf.get(token) ?? 0;
+      const maxTopicIdf = nonGeneric.reduce((max, token) => Math.max(max, idfOf(token)), 0);
+      const anchors = new Set(
+        nonGeneric.filter((token) => maxTopicIdf > 0 && idfOf(token) >= maxTopicIdf * 0.75),
+      );
+      // A comparison ("open-loop vs closed-loop") needs the passage for each
+      // side. Requiring the single rarest term drops the passage that covers
+      // only the other side, so the anchor rule is skipped for comparisons.
+      const comparison = isComparisonQuery(query);
+      const focused = ranked.filter((entry) => {
+        if (!entry.keyword) return true;
+        if (anchors.size === 0 || comparison) return true;
+        return (entry.matchedTerms ?? []).some((token) => anchors.has(token));
+      });
+
+      // Duplicate passages can enter the index twice (overlapping chunks or a
+      // re-upload). Never show the same evidence twice or spend context on it.
+      const seenText = new Set();
+      const uniqueRanked = focused.filter((entry) => {
+        const key = String(entry.passage.text ?? '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 180);
+        if (seenText.has(key)) return false;
+        seenText.add(key);
+        return true;
+      });
+
+      const results = uniqueRanked.slice(0, k).map((entry) => {
         const { passage } = entry;
         return {
           passageId: passage.id,
@@ -369,6 +427,9 @@ export function createRetrievalService({ store, config, logger, embedder = null 
         // Terms the corpus has never seen. Reported so the UI can honestly say
         // "your material never uses the word X" when a question is refused.
         unknownTerms: pool.unknownTerms ?? [],
+        relatedTerms: pool.relatedTerms ?? [],
+        unresolvedTerms: pool.unresolvedTerms ?? [],
+        blockingTerms: pool.blockingTerms ?? [],
         knownTerms: pool.knownTerms ?? 0,
         vocabularyOk: pool.vocabularyOk ?? true,
         // Why the material was judged insufficient: empty_index,

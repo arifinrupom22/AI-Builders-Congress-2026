@@ -54,10 +54,10 @@ const SPA_CSP = [
   "font-src 'self' https://fonts.gstatic.com",
   // The citation viewer shows the stored original (a PDF) from a blob: URL.
   "frame-src 'self' blob:",
-  // Firebase Authentication and Supabase are the only cross-origin calls the
-  // app itself makes. Anything else (a provider key, an arbitrary host) stays
-  // blocked.
-  "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://*.firebaseapp.com https://*.supabase.co https://*.supabase.in",
+  // Firebase Authentication, Supabase and Web3Forms (Settings feedback email)
+  // are the only cross-origin calls the app itself makes. Anything else (a
+  // provider key, an arbitrary host) stays blocked.
+  "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://*.firebaseapp.com https://*.supabase.co https://*.supabase.in https://api.web3forms.com",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",

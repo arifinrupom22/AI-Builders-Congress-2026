@@ -19,6 +19,7 @@
  */
 import { contentTokens } from '../retrieval/tokenize.js';
 import { extractKeyTerms } from '../ai/keyterms.js';
+import { extractDefinitions } from '../quiz/generator.js';
 import { preparePassages, screenPassage } from '../ai/grounding.js';
 import { buildPathMessages } from '../ai/prompts.js';
 import {
@@ -148,23 +149,48 @@ export function buildLocalSteps(passages, signals, { language = 'en', topic = ''
     text: p.text,
   }));
 
-  // Repeated terms first; a short document may only mention a concept once, so
-  // relax the threshold rather than returning an empty path for a real text.
-  let terms = extractKeyTerms(termSource, { limit: MAX_PATH_STEPS * 2, minCount: 2 });
-  if (terms.length < MIN_PATH_STEPS) {
-    terms = extractKeyTerms(termSource, { limit: MAX_PATH_STEPS * 2, minCount: 1 });
-  }
-
   const topicStems = new Set(contentTokens(topic));
-  const usable = terms.filter((t) => topicStems.has(t.stem) || !STRUCTURE_WORD_RE.test(t.stem));
-
   const firstIndex = new Map();
   entries.forEach((entry, index) => {
     for (const stem of entry.stems) if (!firstIndex.has(stem)) firstIndex.set(stem, index);
   });
 
-  const fullText = passages.map((p) => p.text).join('\n');
-  const concepts = mergePhrases(usable, fullText, firstIndex);
+  // Concepts the material actually defines come first, in the order the source
+  // introduces them ("transaction", "Atomicity", "Consistency", ...). Recurring
+  // word counting alone produced path titles like "read" or "prevents", which
+  // are verbs, not things to learn. Recurring terms only fill in when the
+  // document has almost no definition-style sentences.
+  const definedConcepts = [];
+  const seenConceptKeys = new Set();
+  const definitionSource = termSource.map((p) => ({ ...p, passageId: p.id }));
+  for (const definition of extractDefinitions(definitionSource)) {
+    const term = String(definition.term ?? '').replace(/\s+/g, ' ').trim();
+    const stems = [...new Set(contentTokens(term))];
+    if (!term || term.length < 3 || stems.length === 0) continue;
+    const key = stems.join('|');
+    if (seenConceptKeys.has(key)) continue;
+    const everyAt = entries.findIndex((e) => stems.every((s) => e.stems.has(s)));
+    const at = everyAt >= 0 ? everyAt : entries.findIndex((e) => stems.some((s) => e.stems.has(s)));
+    if (at < 0) continue;
+    seenConceptKeys.add(key);
+    definedConcepts.push({ term, stems, first: at });
+    if (definedConcepts.length >= MAX_PATH_STEPS * 2) break;
+  }
+
+  let concepts;
+  if (definedConcepts.length >= MIN_PATH_STEPS) {
+    concepts = definedConcepts;
+  } else {
+    // Repeated terms first; a short document may only mention a concept once, so
+    // relax the threshold rather than returning an empty path for a real text.
+    let terms = extractKeyTerms(termSource, { limit: MAX_PATH_STEPS * 2, minCount: 2 });
+    if (terms.length < MIN_PATH_STEPS) {
+      terms = extractKeyTerms(termSource, { limit: MAX_PATH_STEPS * 2, minCount: 1 });
+    }
+    const usable = terms.filter((t) => topicStems.has(t.stem) || !STRUCTURE_WORD_RE.test(t.stem));
+    const fullText = passages.map((p) => p.text).join('\n');
+    concepts = mergePhrases(usable, fullText, firstIndex);
+  }
   const isTopic = (c) => c.stems.some((s) => topicStems.has(s));
 
   // The learner's own topic always makes the path - key-term ranking can push

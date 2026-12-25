@@ -25,7 +25,34 @@ const USER_AGENT = 'LearnSphereAI/0.1 (AI teacher live lookup; educational proje
 const NEWS_ENDPOINT = 'https://news.google.com/rss/search';
 const WIKI_ENDPOINT = 'https://{lang}.wikipedia.org/w/api.php';
 const WIKI_SUMMARY_ENDPOINT = 'https://{lang}.wikipedia.org/api/rest_v1/page/summary/{title}';
+const FX_ENDPOINT = 'https://open.er-api.com/v6/latest';
+const GEOCODING_ENDPOINT = 'https://geocoding-api.open-meteo.com/v1/search';
+const WEATHER_ENDPOINT = 'https://api.open-meteo.com/v1/forecast';
 const MAX_SNIPPET_CHARS = 280;
+
+const CURRENCY_ALIASES = {
+  USD: /\bUSD\b|\bUS dollars?\b|\bAmerican dollars?\b|\bdollars?\b|\$/i,
+  BDT: /\bBDT\b|\bBangladeshi taka\b|\btaka\b|\bTk\b|৳/i,
+};
+
+const WEATHER_CODES = {
+  0: 'clear sky', 1: 'mainly clear', 2: 'partly cloudy', 3: 'overcast',
+  45: 'fog', 48: 'depositing rime fog', 51: 'light drizzle', 53: 'moderate drizzle',
+  55: 'dense drizzle', 56: 'light freezing drizzle', 57: 'dense freezing drizzle',
+  61: 'light rain', 63: 'moderate rain', 65: 'heavy rain', 66: 'light freezing rain',
+  67: 'heavy freezing rain', 71: 'light snow', 73: 'moderate snow', 75: 'heavy snow',
+  77: 'snow grains', 80: 'light rain showers', 81: 'moderate rain showers',
+  82: 'heavy rain showers', 85: 'light snow showers', 86: 'heavy snow showers',
+  95: 'thunderstorm', 96: 'thunderstorm with light hail', 99: 'thunderstorm with heavy hail',
+};
+const WEATHER_CODES_BN = {
+  0: 'পরিষ্কার আকাশ', 1: 'প্রধানত পরিষ্কার', 2: 'আংশিক মেঘলা', 3: 'মেঘাচ্ছন্ন',
+  45: 'কুয়াশা', 48: 'ঘন কুয়াশা', 51: 'হালকা গুঁড়ি গুঁড়ি বৃষ্টি', 53: 'মাঝারি গুঁড়ি গুঁড়ি বৃষ্টি',
+  55: 'ঘন গুঁড়ি গুঁড়ি বৃষ্টি', 61: 'হালকা বৃষ্টি', 63: 'মাঝারি বৃষ্টি', 65: 'ভারী বৃষ্টি',
+  71: 'হালকা তুষারপাত', 73: 'মাঝারি তুষারপাত', 75: 'ভারী তুষারপাত',
+  80: 'হালকা বৃষ্টির ঝাপটা', 81: 'মাঝারি বৃষ্টির ঝাপটা', 82: 'ভারী বৃষ্টির ঝাপটা',
+  95: 'বজ্রঝড়', 96: 'শিলাসহ বজ্রঝড়', 99: 'ভারী শিলাসহ বজ্রঝড়',
+};
 
 /**
  * Questions about who currently holds an office.
@@ -97,6 +124,111 @@ function asksWhoHoldsOffice(text) {
 }
 
 /**
+ * A statement that someone holds an office right now, rather than a question
+ * about what the office-holder did. A student correcting an earlier answer
+ * ("ekhn bangladesh er prime minister tareq rahman") names no "who", so the
+ * old check skipped the office article and fed unrelated headlines to the
+ * model. The office article is the source that settles the claim.
+ */
+export function assertsOfficeHolder(question) {
+  const text = String(question ?? '');
+  if (!officeFor(text)) return false;
+  if (
+    !/(?:\b(?:is|are|was|were|be|became|become|elected|selected|serves?|serving|hocche|hoyeche|holo|hoy|ekhn|akhon|currently|current|now|today|aj|ajke)\b|\u098f\u0996\u09a8|\u09ac\u09b0\u09cd\u09a4\u09ae\u09be\u09a8|\u09b9\u09df\u09c7\u099b\u09c7|\u09b9\u099a\u09cd\u099b\u09c7|\u09b9\u09b2\u09cb|\u0986\u099c)/i.test(
+      text,
+    )
+  ) {
+    return false;
+  }
+  // "What did the president say today?" is about an action, not the holder.
+  if (/\b(?:what|why|how|when|where|which)\b/i.test(text) && !/\b(?:is|are)\b/i.test(text)) return false;
+  return true;
+}
+
+const NON_PERSON_NAME =
+  /\b(?:pm|prime\s+minister|president|chief\s+adviser|chief\s+justice|minister|ceo|chief\s+executive|governor|mayor|speaker|leader|head|champion|captain|coach|winner|founder|owner|company|country|city|state|planet|book|movie|film|song)\b|প্রধানমন্ত্রী|রাষ্ট্রপতি|মন্ত্রী/i;
+const NOT_A_NAME =
+  /^(?:this|that|it|he|she|they|there|to|going|coming|responsible|wrong|right|you|me|us|a|an|the|then|and|so)\b/i;
+
+/**
+ * The person a "who is X" / "X ke?" question asks about, or null.
+ * Office questions are left to the office article path.
+ */
+export function extractPersonName(query) {
+  const text = String(query ?? '').replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  // The student may ask for a person's background without using "who is".
+  // Canonical names also avoid the Tarique/Tareq spelling being treated as a
+  // misspelling of the engineering term "torque" by any downstream search.
+  if (/\b(?:sheikh\s+hasina|hasina)\b|\u09b6\u09c7\u0996\s*\u09b9\u09be\u09b8\u09bf\u09a8\u09be/iu.test(text)) return 'Sheikh Hasina';
+  if (/\b(?:tarique|tareq)\s+rahman\b|\u09a4\u09be\u09b0\u09c7\u0995\s*\u09b0\u09b9\u09ae\u09be\u09a8/iu.test(text)) return 'Tarique Rahman';
+  let name = null;
+  const english = /\bwho\s+(?:is|was|are|were)\s+(?:the\s+)?(.+?)\s*\??$/i.exec(text);
+  if (english) name = english[1];
+  if (!name) {
+    const bangla = /([^?।!]+?)\s+\u0995\u09c7\s*[?\u0964]?\s*$/u.exec(text);
+    if (bangla) name = bangla[1];
+  }
+  if (!name) {
+    const banglish = /^(?:then\s+|and\s+|so\s+)?(.+?)\s+(?:ke|kaun)\s*\??$/i.exec(text);
+    if (banglish) name = banglish[1];
+  }
+  if (!name) return null;
+  name = name
+    .replace(/^(?:the|a|an|current|present|now)\s+/i, '')
+    .replace(/[?.!,;:\u0964]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!name || name.length > 80) return null;
+  if (NOT_A_NAME.test(name) || NON_PERSON_NAME.test(name)) return null;
+  return name;
+}
+
+function nameTokens(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+/** Transliteration-tolerant token match: Tareq and Tarique share a prefix. */
+function tokenSimilarity(a, b) {
+  if (a === b) return 1;
+  if (a.length >= 4 && b.length >= 4) {
+    let prefix = 0;
+    while (prefix < Math.min(a.length, b.length) && a[prefix] === b[prefix]) prefix += 1;
+    if (prefix >= Math.min(3, Math.min(a.length, b.length) - 1)) return 0.7;
+  }
+  return 0;
+}
+
+function rankPersonRow(row, wantedTokens) {
+  const title = String(row?.title ?? '').trim();
+  if (!title) return -1;
+  if (/^(?:list of|disambiguation|the political thought)\b/i.test(title) || /\(disambiguation\)/i.test(title)) return -1;
+  if (/\b(?:film|song|album|book|award|university|party|ministry|family)\b/i.test(title)) return -1;
+  const tokens = nameTokens(title);
+  if (tokens.length === 0 || tokens.length > 5) return -1;
+  let matched = 0;
+  let score = 0;
+  for (const wanted of wantedTokens) {
+    let best = 0;
+    for (const candidate of tokens) {
+      const similarity = tokenSimilarity(wanted, candidate);
+      if (similarity > best) best = similarity;
+    }
+    if (best >= 0.7) matched += 1;
+    score += best;
+  }
+  const required = Math.min(wantedTokens.length, 2);
+  if (matched < required) return -1;
+  return score + (tokens.join(' ') === wantedTokens.join(' ') ? 2 : 0);
+}
+
+/**
  * Search strings for the office article, most specific first.
  *
  * The full question is a poor encyclopedia query: "bolto ekhon Bangladesher
@@ -117,7 +249,7 @@ function officeSearchQueries(query, label) {
       if (lower.includes(label.toLowerCase())) return false;
       return true;
     })
-    .slice(0, 3);
+    .slice(0, 12);
   // "bangladesher" needs the possessive removed, but only as a second try:
   // stripping the suffix unconditionally turned a real name such as "Niger"
   // into "nig". The original words are searched first.
@@ -127,8 +259,16 @@ function officeSearchQueries(query, label) {
   if (trimmed.length > 0 && trimmed.join(' ') !== rawSubject.join(' ')) {
     queries.push(`${trimmed.join(' ')} ${label}`);
   }
+  // A conversational claim can carry many words besides the subject. Try the
+  // longest subject-like words one by one ("bangladesh Prime Minister") so the
+  // country or organisation is not buried by the surrounding sentence.
+  const prioritized = [...rawSubject].sort((a, b) => b.length - a.length).slice(0, 4);
+  for (const term of prioritized) {
+    if (term.length >= 4 && !rawSubject.join(' ').includes(term)) continue;
+    if (term.length >= 4) queries.push(`${term} ${label}`);
+  }
   queries.push(label);
-  return [...new Set(queries)];
+  return [...new Set(queries)].slice(0, 7);
 }
 
 /**
@@ -143,7 +283,10 @@ function officeSearchQueries(query, label) {
 function officeSubjectTerms(query, label) {
   const labelTokens = label.toLowerCase().split(/\s+/);
   const officeWords = new Set(['pm', 'prime', 'minister', 'prodhanmontri', 'prodhan', 'montri', 'pradhanmantri']);
-  return relevanceTerms(buildLiveQuery(query, 8)).filter(
+  // Read the whole sentence: "... Ekhn bangladesh er prime minister tareq rahman"
+  // names Bangladesh after the first eight words, and cutting them off made the
+  // office lookup fall back to unrelated headlines.
+  return relevanceTerms(buildLiveQuery(query, 24)).filter(
     (term) =>
       !QUERY_NOISE.has(term) &&
       !officeWords.has(term) &&
@@ -292,7 +435,8 @@ const QUERY_NOISE = new Set([
   'onek', 'dhore', 'dekhini', 'dekhi', 'janina', 'jani', 'update', 'ekhonkar',
   'ekhono', 'kothin', 'bhalo', 'valo', 'dorkar', 'lagbe', 'hobe', 'hoy', 'chilo',
   'vabe', 'vhabe', 'bhabe', 'hoi', 'holo', 'chole', 'bole', 'mone',
-  'me', 'about', 'what', 'which', 'who', 'whom', 'ke', 'kaun', 'kake', 'is', 'are', 'was', 'were',
+  'me', 'you', 'your', 'about', 'what', 'which', 'who', 'whom', 'ke', 'kaun', 'kake', 'is', 'are', 'was', 'were',
+  'wrong', 'totally', 'right', 'correct', 'paliye', 'gecilo', 'gecito', 'smy', 'samoy', 'somoy',
   'of', 'in', 'on', 'at', 'to', 'for', 'and', 'or', 'a', 'an', 'the', 'do', 'does', 'did',
   'explain', 'describe', 'say', 'give', 'now', 'today', 'current', 'currently',
   'how', 'much', 'many', 'cost', 'name', 'boltoh',
@@ -436,6 +580,131 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
     return { used: false, reason, provider: null, retrievedAt: null, results: [] };
   }
 
+  /** Get an exact current value from a structured source before searching news. */
+  async function structuredContext(query, edition, retrievedAt) {
+    const text = String(query ?? '');
+    const currencyQuestion = /\b(?:exchange\s+rate|currency|forex|convert(?:er|ing)?|conversion|how many)\b|\b(?:USD|BDT)\s*(?:to|in|\/)\s*(?:USD|BDT)\b|\b[A-Z]{3}\s*(?:to|in|\/)\s*[A-Z]{3}\s*(?:rate|conversion)?\b|\b(?:dollars?|taka)\s+(?:to|in)\s+(?:dollars?|taka)\b/i.test(text);
+    if (currencyQuestion) {
+      const codes = [...text.matchAll(/\b([A-Z]{3})\b/g)].map((match) => match[1]);
+      const aliasMentions = Object.entries(CURRENCY_ALIASES)
+        .flatMap(([code, pattern]) => {
+          const match = pattern.exec(text);
+          return match ? [{ code, index: match.index }] : [];
+        })
+        .sort((a, b) => a.index - b.index);
+      const from = codes[0] ?? aliasMentions[0]?.code ?? null;
+      const to = codes[1] ?? aliasMentions.find((mention) => mention.code !== from)?.code ?? null;
+      if (from && to && from !== to) {
+        const data = await safeFetch(`${FX_ENDPOINT}/${encodeURIComponent(from)}`, {
+          as: 'json', timeoutMs, fetchImpl,
+        });
+        const rate = Number(data?.rates?.[to]);
+        if (data?.result === 'success' && Number.isFinite(rate) && rate > 0) {
+          const updated = data.time_last_update_utc ?? data.time_last_update_unix;
+          const fact = `1 ${from} = ${new Intl.NumberFormat('en', { maximumSignificantDigits: 7 }).format(rate)} ${to}`;
+          const updateText = updated ? ` Rate data updated ${updated}.` : '';
+          return {
+            used: true,
+            structured: true,
+            reason: null,
+            provider: 'ExchangeRate-API',
+            retrievedAt,
+            results: [{
+              id: 'W1',
+              title: `${from} to ${to} exchange rate`,
+              url: 'https://www.exchangerate-api.com/docs/free',
+              source: 'ExchangeRate-API (daily reference rate)',
+              publishedAt: Number.isFinite(Number(data.time_last_update_unix))
+                ? new Date(Number(data.time_last_update_unix) * 1000).toISOString()
+                : retrievedAt,
+              snippet: `${fact}.${updateText}`,
+              fact: `${fact}.${updateText}`,
+              factBn: `${fact}।${updated ? ` রেটের তথ্য হালনাগাদ: ${updated}।` : ''}`,
+            }],
+          };
+        }
+      }
+      // A rate query must not fall through to headlines that merely mention a
+      // currency. An unavailable pair is safer as unverified than as a guess.
+      return empty('structured_source_unavailable');
+    }
+
+    const weatherQuestion = /\b(?:weather|temperature|forecast|rain(?:fall)?|humidity|wind)\b|\b(?:abohawa|tapmatra|bristi)\b|\u0986\u09ac\u09b9\u09be\u0993\u09af\u09bc\u09be|\u09a4\u09be\u09aa\u09ae\u09be\u09a4\u09cd\u09b0\u09be|\u09ac\u09c3\u09b7\u09cd\u099f\u09bf|\u0986\u09b0\u09cd\u09a6\u09cd\u09b0\u09a4\u09be|\u09ac\u09be\u09a4\u09be\u09b8/i.test(text);
+    if (!weatherQuestion) return null;
+
+    const locationMatch =
+      /\b(?:weather|temperature|forecast|rain(?:fall)?|humidity|wind)\b.{0,45}?\b(?:in|at|for)\s+([\p{L}][\p{L}\s.'-]{1,45}?)(?=\s+(?:right\s+now|now|today|currently|tonight|tomorrow)|[?.!,]|$)/iu.exec(text) ??
+      /\b(?:in|at|for)\s+([\p{L}][\p{L}\s.'-]{1,45}?)\s+\b(?:weather|temperature|forecast|rain(?:fall)?|humidity|wind)\b/iu.exec(text) ??
+      /\b([\p{L}][\p{L}.'-]{1,35})\s+(?:te|e)\s+(?:weather|temperature|forecast|rain|abohawa|tapmatra|bristi)\b/iu.exec(text);
+    const banglaLocation = /([\u0980-\u09ff]{2,}(?:\u09af\u09bc|\u09b0|\u09a4\u09c7)?)(?:\s+\u098f\u0996\u09a8)?\s+(?:\u0986\u09ac\u09b9\u09be\u0993\u09af\u09bc\u09be|\u09a4\u09be\u09aa\u09ae\u09be\u09a4\u09cd\u09b0\u09be|\u09ac\u09c3\u09b7\u09cd\u099f\u09bf)/u.exec(text);
+    let location = (locationMatch?.[1] ?? banglaLocation?.[1])?.trim().replace(/\s+/g, ' ');
+    if (location && /[\u0980-\u09ff]/.test(location)) {
+      location = location.replace(/(?:\u09af\u09bc|\u09b0|\u09a4\u09c7)$/u, '');
+    }
+    // Never assume a city: the student may be travelling or asking about a
+    // place other than their profile location.
+    if (!location) return empty('location_required');
+
+    const geoParams = new URLSearchParams({
+      name: location,
+      count: '8',
+      language: edition === 'bn' ? 'bn' : 'en',
+      format: 'json',
+    });
+    const geo = await safeFetch(`${GEOCODING_ENDPOINT}?${geoParams}`, {
+      as: 'json', timeoutMs, fetchImpl,
+    });
+    const places = Array.isArray(geo?.results) ? geo.results : [];
+    const place = places.find((item) => item.country_code === 'BD') ?? places[0];
+    if (!place || !Number.isFinite(Number(place.latitude)) || !Number.isFinite(Number(place.longitude))) {
+      return empty('location_not_found');
+    }
+
+    const weatherParams = new URLSearchParams({
+      latitude: String(place.latitude),
+      longitude: String(place.longitude),
+      current: 'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,showers,weather_code,wind_speed_10m',
+      timezone: 'auto',
+    });
+    const weather = await safeFetch(`${WEATHER_ENDPOINT}?${weatherParams}`, {
+      as: 'json', timeoutMs, fetchImpl,
+    });
+    const current = weather?.current;
+    if (!current || !Number.isFinite(Number(current.temperature_2m))) {
+      return empty('structured_source_unavailable');
+    }
+    const condition = WEATHER_CODES[current.weather_code] ?? 'current conditions';
+    const temperature = `${current.temperature_2m} ${weather.current_units?.temperature_2m ?? '°C'}`;
+    const feelsLike = Number.isFinite(Number(current.apparent_temperature))
+      ? `, feels like ${current.apparent_temperature} ${weather.current_units?.apparent_temperature ?? '°C'}`
+      : '';
+    const humidity = Number.isFinite(Number(current.relative_humidity_2m))
+      ? `, humidity ${current.relative_humidity_2m}${weather.current_units?.relative_humidity_2m ?? '%'}`
+      : '';
+    const wind = Number.isFinite(Number(current.wind_speed_10m))
+      ? `, wind ${current.wind_speed_10m} ${weather.current_units?.wind_speed_10m ?? 'km/h'}`
+      : '';
+    const fact = `In ${place.name}, current conditions are ${condition}: ${temperature}${feelsLike}${humidity}${wind} (local time ${current.time ?? 'just now'}).`;
+    const factBn = `${place.name}: এখন ${WEATHER_CODES_BN[current.weather_code] ?? 'বর্তমান আবহাওয়া'}: ${temperature}${feelsLike ? ` (অনুভূত ${current.apparent_temperature} ${weather.current_units?.apparent_temperature ?? '°C'})` : ''}${humidity ? `, আর্দ্রতা ${current.relative_humidity_2m}${weather.current_units?.relative_humidity_2m ?? '%'}` : ''}${wind ? `, বাতাস ${current.wind_speed_10m} ${weather.current_units?.wind_speed_10m ?? 'km/h'}` : ''} (স্থানীয় সময় ${current.time ?? 'এখন'}).`;
+    return {
+      used: true,
+      structured: true,
+      reason: null,
+      provider: 'Open-Meteo',
+      retrievedAt,
+      results: [{
+        id: 'W1',
+        title: `Current weather in ${place.name}`,
+        url: 'https://open-meteo.com/en/docs',
+        source: 'Open-Meteo (current conditions)',
+        publishedAt: retrievedAt,
+        snippet: fact,
+        fact,
+        factBn,
+      }],
+    };
+  }
+
   async function newsLookup(query, edition, limit, window = '') {
     if (limit <= 0) return [];
     const params = new URLSearchParams({
@@ -572,6 +841,64 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
     return json ? parseWikipediaSearch(json, { max: limit, lang: edition }) : [];
   }
 
+  /**
+   * The encyclopedic summary for a "who is X" question.
+   *
+   * Wikipedia search handles transliteration ("Tareq Rahman" finds "Tarique
+   * Rahman"), and the lead paragraph carries the current role and spelling. A
+   * model's memory may still call a former office-holder current, so this dated
+   * summary is supplied as the authority for the role.
+   */
+  async function biographyContext(query, lookupEdition) {
+    const name = extractPersonName(query);
+    if (!name) return null;
+    const wanted = nameTokens(name);
+    if (wanted.length === 0) return null;
+    const langs = lookupEdition === 'bn' ? ['bn', 'en'] : ['en'];
+    let chosen = null;
+    let chosenLang = lookupEdition;
+    for (const lang of langs) {
+      const rows = await wikiLookup(name, lang, 6);
+      let best = null;
+      let bestScore = 0;
+      for (const row of rows) {
+        const score = rankPersonRow(row, wanted);
+        if (score > bestScore) {
+          bestScore = score;
+          best = row;
+        }
+      }
+      if (best) {
+        chosen = best;
+        chosenLang = lang;
+        break;
+      }
+    }
+    if (!chosen) return null;
+    const summary = await safeFetch(
+      WIKI_SUMMARY_ENDPOINT.replace('{lang}', chosenLang).replace(
+        '{title}',
+        encodeURIComponent(chosen.title.replace(/\s+/g, '_')),
+      ),
+      { as: 'json', timeoutMs, fetchImpl },
+    );
+    const extract = cleanText(summary?.extract, 900);
+    if (!extract) return null;
+    const sentences = extract.match(/[^.!?]+[.!?]+(?:\s|$)/g) ?? [extract];
+    const fact = cleanText(sentences.slice(0, 2).join(' '), 380);
+    const title = summary?.title ?? chosen.title;
+    return {
+      title,
+      url: summary?.content_urls?.desktop?.page ?? chosen.url,
+      source: 'Wikipedia (biography)',
+      publishedAt: toIsoDate(summary?.timestamp),
+      snippet: extract,
+      fact,
+      // The title spelling (e.g. Tarique Rahman) is the one the answer must use.
+      person: title,
+    };
+  }
+
   return {
     enabled,
 
@@ -581,15 +908,20 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
      * @param {{query:string, timeSensitive?:boolean}} input
      * @returns {Promise<{used:boolean, reason:string|null, provider:string|null, retrievedAt:string|null, results:object[]}>}
      */
-    async search({ query, timeSensitive = false } = {}) {
+    async search({ query, timeSensitive = false, language = null } = {}) {
       const text = String(query ?? '').replace(/\s+/g, ' ').trim();
       if (!enabled) return empty('disabled');
       if (text.length < 3) return empty('empty_query');
 
       const startedAt = Date.now();
-      const edition = editionFor(text);
+      const edition = language === 'bn' ? 'bn' : editionFor(text);
       const retrievedAt = new Date().toISOString();
       const todayNews = wantsTodayNews(text);
+
+      // Exact measurements and rates need a data feed, not a news headline that
+      // happens to share a word like "Dhaka", "dollar" or "BDT".
+      const structured = await structuredContext(text, edition, retrievedAt);
+      if (structured) return structured;
 
       /** Keep the distinct results that share a term with the query. */
       const collect = (results, query) => {
@@ -623,6 +955,93 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
       // consulted after the matching edition returns no results.
       const editions = edition === 'bn' ? ['bn', 'en'] : ['en'];
 
+      // These two names must not be conflated, and both have a current/former
+      // political role that a model's memory can get wrong. Look up each person
+      // separately instead of searching the whole comparison as one topic.
+      const comparesHasinaAndTarique =
+        (/\b(?:sheikh\s+hasina|hasina)\b|\u09b6\u09c7\u0996\s*\u09b9\u09be\u09b8\u09bf\u09a8\u09be/iu.test(text) &&
+          /\b(?:tarique|tareq)\s+rahman\b|\u09a4\u09be\u09b0\u09c7\u0995\s*\u09b0\u09b9\u09ae\u09be\u09a8/iu.test(text) &&
+          /\b(?:difference|different|compare|comparison|versus|vs\.?)\b|\bparthokko\b|\u09aa\u09be\u09b0\u09cd\u09a5\u0995\u09cd\u09af|\u09a4\u09ab\u09be\u09a4/iu.test(text));
+      if (comparesHasinaAndTarique) {
+        const biographies = await Promise.all(
+          ['Sheikh Hasina', 'Tarique Rahman'].map(async (name) => {
+            for (const lookupEdition of editions) {
+              const biography = await biographyContext(`Who is ${name}?`, lookupEdition);
+              if (biography) return biography;
+            }
+            return null;
+          }),
+        );
+        if (biographies.every(Boolean)) {
+          const results = biographies.map((biography, index) => ({
+            id: `W${index + 1}`,
+            ...biography,
+          }));
+          logger?.info('live political comparison biographies retrieved', {
+            results: results.length,
+            edition,
+            ms: Date.now() - startedAt,
+          });
+          return {
+            used: true,
+            comparison: 'people',
+            reason: null,
+            provider: [...new Set(results.map((result) => result.source).filter(Boolean))].join(', '),
+            retrievedAt,
+            results,
+          };
+        }
+        // Never fill the missing person's current status from model memory.
+        return empty('people_comparison_incomplete');
+      }
+
+      // "Who is X?" gets a dated biography summary even when no "now" word is
+      // present: a person's role can change while the model's memory stays old.
+      // Office questions stay on the office-article path below.
+      if (!officeFor(text) && extractPersonName(text)) {
+        let bio = null;
+        let bioEdition = edition;
+        for (const lookupEdition of editions) {
+          bio = await biographyContext(text, lookupEdition);
+          if (bio) {
+            bioEdition = lookupEdition;
+            break;
+          }
+        }
+        if (bio) {
+          const extras = [];
+          if (timeSensitive && maxResults > 1) {
+            try {
+              const news = await newsLookup(buildLiveQuery(text, 4), bioEdition, maxResults - 1, '');
+              const wanted = relevanceWanted(relevanceTerms(text));
+              for (const item of news) {
+                if (!isRelevant(item, wanted)) continue;
+                if (extras.some((existing) => existing.title === item.title)) continue;
+                extras.push(item);
+                if (extras.length >= maxResults - 1) break;
+              }
+            } catch {
+              /* the biography alone is still a sourced answer */
+            }
+          }
+          const unique = [bio, ...extras].slice(0, maxResults);
+          logger?.info('live biography context retrieved', {
+            results: unique.length,
+            timeSensitive,
+            edition,
+            ms: Date.now() - startedAt,
+          });
+          return {
+            used: true,
+            reason: null,
+            provider:
+              [...new Set(unique.map((result) => result.source).filter(Boolean))].join(', ') || 'Live web',
+            retrievedAt,
+            results: unique.map((result, index) => ({ id: `W${index + 1}`, ...result })),
+          };
+        }
+      }
+
       const lookup = async (query, lookupEdition) => {
         try {
           if (timeSensitive) {
@@ -652,6 +1071,13 @@ export function createLiveWeb({ config, logger, fetchImpl = globalThis.fetch } =
             // when no headline was found at all.
             const office = await officeContext(query, lookupEdition, officeFor(text));
             if (office && asksWhoHoldsOffice(text)) return [office];
+            // A correction such as "ekhn bangladesh er prime minister tareq
+            // rahman" is an assertion about the office, not a question. Include
+            // the office article first so the model checks the claim against
+            // the incumbent instead of denying it from unrelated headlines.
+            if (office && assertsOfficeHolder(text)) {
+              return [office, ...news].slice(0, maxResults);
+            }
             return news.length > 0 ? news : office ? [office] : news;
           }
           return await wikiLookup(query, lookupEdition, maxResults);

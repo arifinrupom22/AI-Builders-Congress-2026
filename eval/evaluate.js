@@ -16,6 +16,7 @@
  * invents an answer is worse than one that says "your notes do not cover this".
  */
 import { DOCUMENTS, ALL_ROWS, GROUPS } from './dataset.js';
+import { splitMultiPartQuestion, mergeMultiPartSearches } from '../server/src/ai/multiPart.js';
 import { ingestMaterial } from '../server/src/documents/ingest.js';
 import { makePdf } from '../scripts/lib/minimal-pdf.mjs';
 import { makeBanglaPdf } from '../scripts/lib/bangla-pdf.mjs';
@@ -107,11 +108,39 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
 
     // Independent retrieval check, separate from whatever the teacher cited.
     // Top-K = 5 is the recall@5 figure reported in the audit; the teacher's
-    // own top-K stays whatever the configuration says.
+    // own top-K stays whatever the configuration says. For citation precision,
+    // independently reproduce the teacher's multi-part retrieval plan as well:
+    // a source returned for one supported sub-question is valid evidence even
+    // when it falls outside the full-question top five.
     const retrievalStarted = performance.now();
     const search = await retrieval.search({ learnerId, query: item.question, topK: 5 });
     const retrievalMs = Number((performance.now() - retrievalStarted).toFixed(2));
     const retrievedDocuments = [...new Set(search.results.map((r) => r.documentName))];
+    let citationSearch = await retrieval.search({
+      learnerId,
+      query: item.question,
+      topK: config.retrieval.topK,
+    });
+    const decomposition = splitMultiPartQuestion(item.question);
+    if (decomposition.isMultiPart) {
+      const partSearches = [];
+      for (const part of decomposition.parts) {
+        partSearches.push({
+          query: part,
+          search: await retrieval.search({
+            learnerId,
+            query: part,
+            topK: config.retrieval.topK,
+          }),
+        });
+      }
+      citationSearch = mergeMultiPartSearches({
+        full: citationSearch,
+        partSearches,
+        topK: citationSearch.topK,
+      });
+    }
+    const citationDocuments = new Set(citationSearch.results.map((r) => r.documentName));
 
     // Verify every citation against what is actually stored on disk.
     let citationsResolve = true;
@@ -131,7 +160,7 @@ export async function runEvaluation({ store, retrieval, teacher, quizService, co
       const resolves = Boolean(match && match.pageNumber === citation.pageNumber && match.documentName === citation.documentName);
       if (!resolves) citationsResolve = false;
       else resolvingCitations += 1;
-      if (resolves && retrievedDocuments.includes(citation.documentName)) retrievedCitations += 1;
+      if (resolves && citationDocuments.has(citation.documentName)) retrievedCitations += 1;
       if (resolves && expected && citation.documentName === expected.document) expectedDocumentCitations += 1;
       // A citation id in the answer (S1...) maps to the full stored passage
       // text, so claim-level checks do not depend on the short snippet.

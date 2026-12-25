@@ -178,8 +178,10 @@ const en = {
   'settings.appearanceHint': 'Saved in this browser and, when signed in, on your account.',
   'settings.profile': 'Study profile details',
   'settings.export': 'Export my data',
-  'settings.exportHint': 'Download your material list, passages, quizzes, flashcards, progress and plans as JSON.',
+  'settings.exportHint': 'Download your material list, passages, quizzes, flashcards, progress, plans and chats as JSON or as a readable PDF.',
   'settings.exportButton': 'Download JSON',
+  'settings.exportPdfButton': 'Download PDF',
+  'settings.exportPdfHint': 'The PDF puts every exported record, chat and passage into clean, readable pages with Bangla support.',
   'settings.deleteTitle': 'Delete my account and data',
   'settings.deleteHint':
     'This removes every material, extracted passage, chat, quiz, attempt, flashcard, visual, learning path and plan, then deletes the account. It cannot be undone.',
@@ -362,8 +364,10 @@ const bn = {
   'settings.appearanceHint': 'এই ব্রাউজারে এবং সাইন ইন থাকলে অ্যাকাউন্টেও সংরক্ষিত।',
   'settings.profile': 'পড়ার প্রোফাইলের তথ্য',
   'settings.export': 'আমার ডেটা এক্সপোর্ট',
-  'settings.exportHint': 'উপকরণের তালিকা, প্যাসেজ, কুইজ, ফ্ল্যাশকার্ড, অগ্রগতি ও পরিকল্পনা JSON হিসেবে ডাউনলোড করুন।',
+  'settings.exportHint': 'উপকরণের তালিকা, প্যাসেজ, কুইজ, ফ্ল্যাশকার্ড, অগ্রগতি, পরিকল্পনা ও চ্যাট JSON অথবা পড়ার মতো PDF হিসেবে ডাউনলোড করুন।',
   'settings.exportButton': 'JSON ডাউনলোড',
+  'settings.exportPdfButton': 'PDF ডাউনলোড',
+  'settings.exportPdfHint': 'PDF-এ এক্সপোর্টের প্রতিটি রেকর্ড, চ্যাট ও প্যাসেজ পরিষ্কার পৃষ্ঠায় বাংলাসহ সাজানো থাকে।',
   'settings.deleteTitle': 'আমার অ্যাকাউন্ট ও ডেটা মুছে ফেলুন',
   'settings.deleteHint':
     'এটি সব উপকরণ, প্যাসেজ, চ্যাট, কুইজ, প্রচেষ্টা, ফ্ল্যাশকার্ড, ভিজ্যুয়াল, শেখার পথ ও পরিকল্পনা মুছে অ্যাকাউন্টও মুছে ফেলবে। ফেরানো যাবে না।',

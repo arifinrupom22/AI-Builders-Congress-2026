@@ -132,6 +132,18 @@ export function normaliseCitationMarkers(answerText) {
 }
 
 /**
+ * Canonical text used by the sentence checks.
+ *
+ * Citation markers are normalised and a marker written after the full stop is
+ * attached to its sentence. Callers that remove a flagged sentence must use the
+ * same canonical text, otherwise the flagged string is not a substring of the
+ * displayed answer and the unsupported sentence survives removal.
+ */
+export function prepareClaimSource(answerText) {
+  return attachTrailingCitations(normaliseCitationMarkers(answerText));
+}
+
+/**
  * Keep only citations that point at passages we actually retrieved.
  * @returns {{citations:object[], invalidIds:string[], citedIds:string[]}}
  */
@@ -247,6 +259,35 @@ export function isCrossLanguage(sentence, passageText) {
   return hasBanglaScript(sentence) !== hasBanglaScript(passageText);
 }
 
+const NEGATION_EN_RE =
+  /\b(?:not|no|never|none|neither|nor|cannot|can't|couldn't|doesn't|don't|didn't|isn't|aren't|wasn't|weren't|without)\b/i;
+// Bangla has no ASCII word boundary, and "না" appears inside ordinary words
+// such as "জানা" (to know) or "মানা" (to obey). Only standalone negative words
+// count as a negation cue; matching the substring anywhere would mark a normal
+// Bangla sentence as negated and could delete a correct cited claim.
+const NEGATION_BN_RE =
+  /(?:^|[^\u0980-\u09FF])(?:\u09A8\u09BE|(?:\u09A8\u09AF\u09BC|\u09A8\u09DF)|\u09A8\u09C7\u0987|\u09AC\u09CD\u09AF\u09A4\u09C0\u09A4|\u099B\u09BE\u09DC\u09BE)(?=$|[^\u0980-\u09FF])/i;
+
+/** Does the text negate its claim? Used to catch polarity flips. */
+export function hasNegation(text) {
+  const source = String(text ?? '');
+  return NEGATION_EN_RE.test(source) || NEGATION_BN_RE.test(source);
+}
+
+/**
+ * A negative claim citing a passage that never negates is a contradiction, not
+ * support. Lexical overlap alone accepted "An index never adds write cost"
+ * from a passage saying it does, because every content word matched.
+ *
+ * The check is one-way on purpose: a whole passage may contain an unrelated
+ * sentence with "no"/"not" ("leave no effect"), so a positive sentence quoting
+ * that passage is not a contradiction. Only a negated claim against a passage
+ * with no negation at all is rejected.
+ */
+export function hasNegationMismatch(sentence, passageText) {
+  return hasNegation(sentence) && !hasNegation(passageText);
+}
+
 export function supportCoverage(sentence, passageText) {
   const tokens = [...new Set(contentTokens(sentence))];
   if (tokens.length < SUPPORT_MIN_TOKENS) return null;
@@ -273,7 +314,7 @@ export function supportCoverage(sentence, passageText) {
  */
 export function findUnsupportedClaims(answerText, passages) {
   const byId = new Map((passages ?? []).map((p) => [p.id, p]));
-  const source = attachTrailingCitations(normaliseCitationMarkers(answerText));
+  const source = prepareClaimSource(answerText);
   const problems = [];
 
   for (const rawSentence of source.split(/(?<=[.!?।])\s+|\n+/)) {
@@ -287,12 +328,18 @@ export function findUnsupportedClaims(answerText, passages) {
     const unsupported = numbersIn(sentence).filter((number) => !hasNumber(supporting, number));
     const coverage = supportCoverage(sentence, supporting);
     const unsupportedWording = coverage !== null && coverage < SUPPORT_MIN_COVERAGE;
-    if (unsupported.length > 0 || unsupportedWording) {
+    const negationMismatch = hasNegationMismatch(sentence, supporting);
+    if (unsupported.length > 0 || unsupportedWording || negationMismatch) {
       problems.push({
         text: sentence,
         citations: valid,
         unsupported,
-        reason: unsupported.length > 0 ? 'unsupported_number' : 'unsupported_wording',
+        reason:
+          unsupported.length > 0
+            ? 'unsupported_number'
+            : negationMismatch
+              ? 'negation_mismatch'
+              : 'unsupported_wording',
         coverage,
       });
     }
@@ -311,26 +358,69 @@ export function findUnsupportedClaims(answerText, passages) {
  *
  * @returns {{text:string}[]}
  */
+/**
+ * Sentences inside an explicitly labelled general-explanation block are not
+ * document claims: the answer already says they do not come from the material.
+ * Skipping them stops a correct "General explanation (not from your material)"
+ * block from being reported as uncited material evidence.
+ */
+const GENERAL_EXPLANATION_RE =
+  /general\s+(?:explanation|knowledge)|not\s+from\s+(?:your|the)\s+(?:material|notes|sources?)|outside\s+(?:your|the)\s+(?:material|notes)|beyond\s+(?:your|the)\s+material|সাধারণ\s+(?:ব্যাখ্যা|জ্ঞান)|উপকরণের\s+বাইরে|নোটের\s+বাইরে/i;
+
+function isGeneralExplanationBlock(block) {
+  const first = String(block ?? '')
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .find(Boolean) ?? '';
+  return GENERAL_EXPLANATION_RE.test(first) || /^\((?:general|সাধারণ)/i.test(first);
+}
+
+const TABLE_SEPARATOR_RE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/;
+
+/**
+ * Markdown table header and separator rows are labels, not factual claims.
+ * "| Feature | Precision | Recall |" has no [S#] because it states no fact; a
+ * checker that counted it as an uncited sentence deleted the header from a
+ * comparison table and left an unreadable table behind.
+ */
+function tableLabelLines(lines) {
+  const skip = new Set();
+  for (let i = 0; i < lines.length; i += 1) {
+    if (!TABLE_SEPARATOR_RE.test(lines[i].trim())) continue;
+    skip.add(i);
+    if (i > 0 && lines[i - 1].trim().startsWith('|')) skip.add(i - 1);
+  }
+  return skip;
+}
+
 export function findUncitedClaims(answerText, passages) {
   const byId = new Map((passages ?? []).map((p) => [p.id, p]));
-  const source = attachTrailingCitations(normaliseCitationMarkers(answerText));
+  const source = prepareClaimSource(answerText);
   const problems = [];
 
-  for (const rawLine of source.split(/\n+/)) {
-    const line = rawLine.trim();
-    if (!line || /^#{1,6}\s/.test(line)) continue;
-    // A bold-only label such as **Short answer** is structure, not a claim.
-    if (/^\*\*[^*]+\*\*:?$/.test(line)) continue;
-    for (const rawSentence of line.split(/(?<=[.!?।])\s+/)) {
-      const sentence = rawSentence.trim();
-      if (!sentence) continue;
-      if (/[?\u061F]\s*$/.test(sentence)) continue;
-      // Quoted material and short list markers are not standalone claims.
-      const citations = [...sentence.matchAll(CITATION_RE)].map((match) => `S${match[1]}`);
-      if (citations.some((id) => byId.has(id))) continue;
-      if (contentTokens(sentence).length < SUPPORT_MIN_TOKENS) continue;
-      if (!/[\p{L}\p{M}]/u.test(sentence)) continue;
-      problems.push({ text: sentence });
+  for (const block of source.split(/\n\s*\n/)) {
+    const generalBlock = isGeneralExplanationBlock(block);
+    const lines = block.split(/\n+/);
+    const skipTableLabels = tableLabelLines(lines);
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+      if (skipTableLabels.has(lineIndex)) continue;
+      const line = lines[lineIndex].trim();
+      if (!line || /^#{1,6}\s/.test(line)) continue;
+      // A bold-only label such as **Short answer** is structure, not a claim.
+      if (/^\*\*[^*]+\*\*:?$/.test(line)) continue;
+      if (generalBlock) continue;
+      for (const rawSentence of line.split(/(?<=[.!?।])\s+/)) {
+        const sentence = rawSentence.trim();
+        if (!sentence) continue;
+        if (/[?\u061F]\s*$/.test(sentence)) continue;
+        if (GENERAL_EXPLANATION_RE.test(sentence)) continue;
+        // Quoted material and short list markers are not standalone claims.
+        const citations = [...sentence.matchAll(CITATION_RE)].map((match) => `S${match[1]}`);
+        if (citations.some((id) => byId.has(id))) continue;
+        if (contentTokens(sentence).length < SUPPORT_MIN_TOKENS) continue;
+        if (!/[\p{L}\p{M}]/u.test(sentence)) continue;
+        problems.push({ text: sentence });
+      }
     }
   }
 
@@ -352,46 +442,55 @@ export function findUncitedClaims(answerText, passages) {
  */
 export function verifyClaimSupport(answerText, passages) {
   const byId = new Map((passages ?? []).map((p) => [p.id, p]));
-  const source = attachTrailingCitations(normaliseCitationMarkers(answerText));
+  const source = prepareClaimSource(answerText);
   const claims = [];
 
-  for (const rawLine of source.split(/\n+/)) {
-    const line = rawLine.trim();
-    if (!line || /^#{1,6}\s/.test(line)) continue;
-    if (/^\*\*[^*]+\*\*:?$/.test(line)) continue;
-    for (const rawSentence of line.split(/(?<=[.!?।])\s+/)) {
-      const sentence = rawSentence.trim();
-      if (!sentence) continue;
-      if (/[?\u061F]\s*$/.test(sentence)) continue;
-      const citations = [...sentence.matchAll(CITATION_RE)].map((match) => `S${match[1]}`);
-      const valid = citations.filter((id) => byId.has(id));
-      const short = contentTokens(sentence).length < SUPPORT_MIN_TOKENS;
+  for (const block of source.split(/\n\s*\n/)) {
+    const generalBlock = isGeneralExplanationBlock(block);
+    const lines = block.split(/\n+/);
+    const skipTableLabels = tableLabelLines(lines);
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+      if (skipTableLabels.has(lineIndex)) continue;
+      const line = lines[lineIndex].trim();
+      if (!line || /^#{1,6}\s/.test(line)) continue;
+      if (/^\*\*[^*]+\*\*:?$/.test(line)) continue;
+      if (generalBlock) continue;
+      for (const rawSentence of line.split(/(?<=[.!?।])\s+/)) {
+        const sentence = rawSentence.trim();
+        if (!sentence) continue;
+        if (/[?\u061F]\s*$/.test(sentence)) continue;
+        if (GENERAL_EXPLANATION_RE.test(sentence)) continue;
+        const citations = [...sentence.matchAll(CITATION_RE)].map((match) => `S${match[1]}`);
+        const valid = citations.filter((id) => byId.has(id));
+        const short = contentTokens(sentence).length < SUPPORT_MIN_TOKENS;
 
-      if (valid.length === 0) {
-        if (short) continue;
-        if (!/[\p{L}\p{M}]/u.test(sentence)) continue;
-        claims.push({ text: sentence, status: 'uncited', citations: [], reasons: ['no_citation'] });
-        continue;
+        if (valid.length === 0) {
+          if (short) continue;
+          if (!/[\p{L}\p{M}]/u.test(sentence)) continue;
+          claims.push({ text: sentence, status: 'uncited', citations: [], reasons: ['no_citation'] });
+          continue;
+        }
+
+        const supporting = valid.map((id) => byId.get(id).text).join('\n');
+        const reasons = [];
+        const unsupportedNumbers = numbersIn(sentence).filter((number) => !hasNumber(supporting, number));
+        if (unsupportedNumbers.length > 0) reasons.push('unsupported_number');
+        if (isCrossLanguage(sentence, supporting)) reasons.push('cross_language');
+        else if (hasNegationMismatch(sentence, supporting)) reasons.push('negation_mismatch');
+        const coverage = supportCoverage(sentence, supporting);
+
+        let status;
+        if (reasons.includes('unsupported_number') || reasons.includes('negation_mismatch')) status = 'unsupported';
+        else if (reasons.includes('cross_language')) status = 'cannot_judge';
+        else if (coverage === null) status = 'cannot_judge';
+        else if (coverage >= SUPPORT_MIN_COVERAGE) status = 'verified';
+        else {
+          status = 'unsupported';
+          reasons.push('unsupported_wording');
+        }
+
+        claims.push({ text: sentence, status, citations: valid, reasons, coverage });
       }
-
-      const supporting = valid.map((id) => byId.get(id).text).join('\n');
-      const reasons = [];
-      const unsupportedNumbers = numbersIn(sentence).filter((number) => !hasNumber(supporting, number));
-      if (unsupportedNumbers.length > 0) reasons.push('unsupported_number');
-      if (isCrossLanguage(sentence, supporting)) reasons.push('cross_language');
-      const coverage = supportCoverage(sentence, supporting);
-
-      let status;
-      if (reasons.includes('unsupported_number')) status = 'unsupported';
-      else if (reasons.includes('cross_language')) status = 'cannot_judge';
-      else if (coverage === null) status = 'cannot_judge';
-      else if (coverage >= SUPPORT_MIN_COVERAGE) status = 'verified';
-      else {
-        status = 'unsupported';
-        reasons.push('unsupported_wording');
-      }
-
-      claims.push({ text: sentence, status, citations: valid, reasons, coverage });
     }
   }
 

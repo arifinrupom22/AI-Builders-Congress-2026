@@ -11,9 +11,13 @@
  *   3. Option order is shuffled with a seeded PRNG derived from the quiz id, so
  *      generation is reproducible and testable while still not being fixed.
  *
- * A pattern-B question ("which statement appears in <doc>?") is used when too
- * few definitions are available; its distractors are real sentences from other
- * documents, and its explanation cites them.
+ *   3. When more questions are needed, or in challenge mode, reverse definition
+ *      questions (definition -> term) and conceptual true/false questions are
+ *      built from the same real terms. A false true/false statement swaps one
+ *      concept's term into another concept's definition.
+ *
+ * Questions never mention a file name, page number or "which sentence appears
+ * in the document". Source metadata is kept only for citation and explanation.
  *
  * The AI path asks for strict JSON, then validates it with a schema and maps
  * every `sourceIds` entry back to a passage that was actually retrieved. Any
@@ -25,11 +29,18 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { splitSentences, detectLanguage } from '../ai/extractive-utils.js';
 import { buildQuizMessages } from '../ai/prompts.js';
+import { extractKeyTerms } from '../ai/keyterms.js';
 import { screenPassage } from '../ai/grounding.js';
 import { parseModelJson } from '../ai/modelJson.js';
 import { GENERAL_TOPIC, topicLabelFor } from './topics.js';
 
 const MIN_OPTIONS = 4;
+const BANGLA_SCRIPT_RE = /[\u0980-\u09FF]/;
+
+/** Script of a term or sentence, so answer options in one question share one script. */
+function scriptOf(text) {
+  return BANGLA_SCRIPT_RE.test(String(text ?? '')) ? 'bn' : 'en';
+}
 
 const AiQuizSchema = z.object({
   questions: z
@@ -44,6 +55,58 @@ const AiQuizSchema = z.object({
     )
     .min(1),
 });
+
+// A quiz question must test the lesson, not the file. These patterns catch
+// questions that ask about a file name, a page number or "what appears in the
+// PDF" so such a question is never shown to a student.
+const SOURCE_FILE_RE = /\.(?:pdf|txt|md|markdown|docx?|docm|rtf|odt)\b/i;
+const SOURCE_PAGE_RE = /\bpages?\s+\d+/i;
+const SOURCE_PHRASE_RE =
+  /\b(?:according to|as (?:stated|written|mentioned) in|appears? in|appear in|is written in|in the (?:passage|document|text|pdf|file)|from the (?:passage|document|text|pdf|file)|the (?:passage|document|text|pdf|file) (?:says|states|mentions))\b/i;
+
+function mentionsSource(text, passages) {
+  const value = String(text ?? '');
+  if (SOURCE_FILE_RE.test(value) || SOURCE_PAGE_RE.test(value) || SOURCE_PHRASE_RE.test(value)) return true;
+  const lower = value.toLowerCase();
+  for (const passage of passages ?? []) {
+    const name = String(passage?.documentName ?? '').trim().toLowerCase();
+    if (!name) continue;
+    if (name.length >= 4 && lower.includes(name)) return true;
+    const base = name.replace(/\.[a-z0-9]+$/i, '');
+    if (base.length >= 6 && lower.includes(base)) return true;
+  }
+  return false;
+}
+
+/** Keep explanations about the idea; replace source file names with "your material". */
+function cleanExplanation(text, passages) {
+  let out = String(text ?? '');
+  const names = [];
+  for (const passage of passages ?? []) {
+    const name = String(passage?.documentName ?? '').trim();
+    if (!name) continue;
+    names.push(name);
+    const base = name.replace(/\.[a-z0-9]+$/i, '');
+    if (base.length >= 6) names.push(base);
+  }
+  names.sort((a, b) => b.length - a.length);
+  for (const name of names) {
+    out = out.split(`"${name}"`).join('your material');
+    out = out.split(`'${name}'`).join('your material');
+    out = out.split(name).join('your material');
+  }
+  return out.replace(/your material\s+your material/gi, 'your material').replace(/[ \t]{2,}/g, ' ').trim();
+}
+
+/** Shuffle AI-written options so the correct answer is not always in position 0. */
+function shuffleQuizOptions(options, answerIndex) {
+  const indexed = options.map((text, i) => ({ text, correct: i === answerIndex }));
+  for (let i = indexed.length - 1; i > 0; i -= 1) {
+    const j = crypto.randomInt(i + 1);
+    [indexed[i], indexed[j]] = [indexed[j], indexed[i]];
+  }
+  return { options: indexed.map((o) => o.text), answerIndex: indexed.findIndex((o) => o.correct) };
+}
 
 /** Deterministic PRNG (mulberry32) so shuffles are reproducible per quiz. */
 function mulberry32(seed) {
@@ -107,7 +170,7 @@ function dropLeadHeadings(raw) {
 }
 
 const DEFINITION_RE =
-  /^(?<term>[A-Z][\w\s\-'()/]{2,68}?|[a-z][a-z\s\-']{3,48}?)\s+(?:is|are|was|were|refers to|refer to|means|is defined as|are defined as|describes|denotes|guarantees|ensures|permits|allows|prevents|requires|states|determines|specifies|represents)\s+(?<def>.{25,})$/;
+  /^(?<term>[A-Z][\w\s\-'()/]{2,68}?|[a-z][a-z\s\-']{3,48}?)\s+(?:is|are|was|were|refers to|refer to|means|is defined as|are defined as|describes|denotes|guarantees|ensures|permits|allows|prevents|requires|states|determines|specifies|represents|measures|converts|transmits|stores|generates|integrates|connects|controls|produces)\s+(?<def>.{25,})$/;
 
 /**
  * The Bangla form of the same pattern: "ক্লোরোফিল হলো সবুজ পাতায় পাওয়া রঞ্জক...".
@@ -125,7 +188,7 @@ export function matchDefinition(sentence) {
   const match = sentence.match(DEFINITION_RE) ?? sentence.match(BANGLA_DEFINITION_RE);
   if (!match?.groups?.term) return null;
   let term = match.groups.term.trim();
-  term = term.replace(/^(the|a|an)\s+/i, '');
+  term = term.replace(/^(the|a|an)\s+/i, '').replace(/^term\s+/i, '');
   // "মাইটোকন্ড্রিয়াকে বলে ..." defines মাইটোকন্ড্রিয়া, not "...কে".
   if (term.length > 3 && term.endsWith('কে')) term = term.slice(0, -2).trim();
   return { term, definition: match.groups.def };
@@ -171,8 +234,19 @@ export function extractDefinitions(passages) {
         if (rest.length >= 45) sentence = rest;
       }
       if (sentence.length < 45 || sentence.length > 420) continue;
+      // "The term X was coined by ..." is etymology, not a definition of X.
+      // Asking "What does X mean?" with that sentence as the answer taught the
+      // wrong thing, and "The term X" also produced the awkward stem "What is
+      // term X?".
+      if (/^the\s+term\b/i.test(sentence)) continue;
       const match = matchDefinition(sentence);
       if (!match) continue;
+      // "A washing machine is an example of an open-loop control system" is an
+      // example, not a definition of "washing machine". Using it produced the
+      // weak question "What does washing machine mean?" with an "example of"
+      // option. Keep real definitions and functional descriptions only.
+      if (/^(?:an?\s+)?(?:common\s+|typical\s+|classic\s+|well[- ]known\s+|good\s+|simple\s+|familiar\s+)?examples?\s+of\b/i.test(match.definition)) continue;
+      if (/^(?:one\s+of|a\s+type\s+of|a\s+kind\s+of|used\s+(?:as|to|for|in))\b/i.test(match.definition)) continue;
       const term = match.term;
       if (term.length < 3 || term.length > 60) continue;
       if (/^(it|this|that|these|those|there|they|he|she|we|you|i)$/i.test(term)) continue;
@@ -198,16 +272,20 @@ export function extractDefinitions(passages) {
   return found;
 }
 
+// Questions test the concept itself. A file name or page number in the question
+// stem makes a quiz read like a document lookup instead of a lesson test, and
+// students do not want that. The source is still recorded in `source` for the
+// citation link and the explanation.
 const QUESTION_TEMPLATES = {
   en: [
-    (term, doc) => `According to "${doc}", what does ${term} mean?`,
-    (term, doc) => `In "${doc}", what is ${term}?`,
-    (term, doc) => `Which option best defines ${term} as it is used in "${doc}"?`,
+    (term) => `What does ${term} mean?`,
+    (term) => `What is ${term}?`,
+    (term) => `Which option best defines ${term}?`,
   ],
   bn: [
-    (term, doc) => `"${doc}" অনুযায়ী ${term} বলতে কী বোঝায়?`,
-    (term, doc) => `"${doc}" ফাইলে ${term} কী?`,
-    (term, doc) => `"${doc}"-এ ব্যবহৃত অর্থ অনুযায়ী ${term}-এর সবচেয়ে উপযুক্ত সংজ্ঞা কোনটি?`,
+    (term) => `${term} বলতে কী বোঝায়?`,
+    (term) => `${term} কী?`,
+    (term) => `${term}-এর সবচেয়ে উপযুক্ত সংজ্ঞা কোনটি?`,
   ],
 };
 
@@ -216,7 +294,12 @@ function buildDefinitionQuestion({ candidate, pool, index, rng, language = 'en' 
   const sameTerm = (a) => a.term.toLowerCase() === candidate.term.toLowerCase();
   // Prefer distractors from other documents: they read as plausible while being
   // clearly distinguishable by source.
-  const others = pool.filter((c) => !sameTerm(c) && c.definition !== candidate.definition);
+  const others = pool.filter(
+    (c) =>
+      !sameTerm(c) &&
+      c.definition !== candidate.definition &&
+      scriptOf(c.definition) === scriptOf(candidate.definition),
+  );
   const crossDoc = others.filter((c) => c.documentName !== candidate.documentName);
   const ordered = [...crossDoc, ...others];
   const seenText = new Set([candidate.definition]);
@@ -243,14 +326,14 @@ function buildDefinitionQuestion({ candidate, pool, index, rng, language = 'en' 
   const explanation =
     language === 'bn'
       ? [
-          `আপনার উপকরণে "${candidate.documentName}"-এর ${candidate.pageNumber} নম্বর পৃষ্ঠায় বলা হয়েছে: "${clip(
+          `আপনার উপকরণে ${candidate.pageNumber} নম্বর পৃষ্ঠায় বলা হয়েছে: "${clip(
             candidate.definition,
             200,
           )}"`,
           `অন্য বিকল্পগুলো ${distractors.map((d) => d.term).join(', ')} সম্পর্কে বলে।`,
         ].join(' ')
       : [
-          `Your material states, on page ${candidate.pageNumber} of "${candidate.documentName}": "${clip(
+          `Your material states, on page ${candidate.pageNumber}: "${clip(
             candidate.definition,
             200,
           )}"`,
@@ -259,7 +342,7 @@ function buildDefinitionQuestion({ candidate, pool, index, rng, language = 'en' 
 
   return {
     type: 'mcq',
-    prompt: template(candidate.term, candidate.documentName),
+    prompt: template(candidate.term),
     options: options.map((o) => o.text),
     answerIndex: options.findIndex((o) => o.correct),
     explanation,
@@ -276,105 +359,221 @@ function buildDefinitionQuestion({ candidate, pool, index, rng, language = 'en' 
   };
 }
 
-/** Pattern B: the correct option is a real sentence, distractors real sentences from elsewhere. */
-function buildSentenceQuestion({ passage, pool, index, rng, language = 'en' }) {
-  const mySentences = splitSentences(passage.text)
-    .map((s) => s.replace(/\s+/g, ' ').trim())
-    .filter((s) => s.length >= 50 && s.length <= 300);
-  if (mySentences.length === 0) return null;
-
-  const target = mySentences[index % mySentences.length];
-  const foreign = pool
-    .filter((p) => p.documentName !== passage.documentName)
-    .flatMap((p) => splitSentences(p.text).map((s) => ({ text: s.replace(/\s+/g, ' ').trim(), passage: p })))
-    .filter((s) => s.text.length >= 50 && s.text.length <= 300 && s.text !== target);
-
-  const seen = new Set([target]);
-  const distractors = [];
-  for (const f of foreign) {
-    if (seen.has(f.text)) continue;
-    seen.add(f.text);
-    distractors.push(f);
-    if (distractors.length === MIN_OPTIONS - 1) break;
+/** Distinct distractor terms from other concepts in the same material. */
+function pickTermDistractors({ candidate, pool, count = MIN_OPTIONS - 1 }) {
+  const seen = new Set([candidate.term.toLowerCase()]);
+  const terms = [];
+  for (const other of pool) {
+    const key = other.term.toLowerCase();
+    if (seen.has(key)) continue;
+    if (other.term.trim().length < 2) continue;
+    if (scriptOf(other.term) !== scriptOf(candidate.term)) continue;
+    seen.add(key);
+    terms.push(other.term.trim());
+    if (terms.length === count) break;
   }
-  if (distractors.length < MIN_OPTIONS - 1) return null;
+  return terms;
+}
 
+/**
+ * The reverse of a definition MCQ: show the definition and ask for the term.
+ * The distractors are other real terms from the material, never invented names.
+ */
+function buildTermQuestion({ candidate, pool, index, rng, language = 'en' }) {
+  const distractors = pickTermDistractors({ candidate, pool });
+  if (distractors.length < MIN_OPTIONS - 1) return null;
   const options = shuffled(
     [
-      { text: clip(target, 260), correct: true },
-      ...distractors.map((d) => ({ text: clip(d.text, 260), correct: false })),
+      { text: candidate.term, correct: true },
+      ...distractors.map((term) => ({ text: term, correct: false })),
     ],
     rng,
   );
-
+  const prompt =
+    language === 'bn'
+      ? index % 2 === 0
+        ? `নিচের বর্ণনাটির সঙ্গে কোন পরিভাষাটি মেলে? "${clip(candidate.definition, 220)}"`
+        : `"${clip(candidate.definition, 220)}" — এটি কোন পরিভাষার সংজ্ঞা?`
+      : index % 2 === 0
+        ? `Which term matches this description? "${clip(candidate.definition, 220)}"`
+        : `Which term is described by this statement? "${clip(candidate.definition, 220)}"`;
   return {
     type: 'mcq',
-    prompt:
-      language === 'bn'
-        ? `"${passage.documentName}" নামক উপকরণে নিচের কোন বাক্যটি সত্যিই আছে?`
-        : `Which of these statements actually appears in "${passage.documentName}"?`,
+    prompt,
     options: options.map((o) => o.text),
     answerIndex: options.findIndex((o) => o.correct),
     explanation:
       language === 'bn'
-        ? `সঠিক বিকল্পটি "${passage.documentName}"-এর ${passage.pageNumber} নম্বর পৃষ্ঠায় পাওয়া যায়। বাকি বাক্যগুলো আপনার লাইব্রেরির অন্য নথি থেকে নেওয়া, তাই সেগুলো অন্য জায়গায় সত্য হলেও এই নথিতে নেই।`
-        : `The correct option appears on page ${passage.pageNumber} of "${passage.documentName}". The other statements are real sentences from other documents in your library, so they are true elsewhere but not here.`,
-    topic: topicLabelFor(passage.heading),
+        ? `সঠিক উত্তর "${candidate.term}"। আপনার উপকরণে ${candidate.pageNumber} নম্বর পৃষ্ঠায় বলা হয়েছে: "${clip(candidate.definition, 180)}"`
+        : `The term is "${candidate.term}". Your material states, on page ${candidate.pageNumber}: "${clip(candidate.definition, 180)}"`,
+    topic: topicLabelFor(candidate.heading),
     source: {
-      materialId: passage.materialId,
-      documentName: passage.documentName,
-      pageNumber: passage.pageNumber,
-      passageId: passage.passageId ?? passage.id,
+      materialId: candidate.materialId,
+      documentName: candidate.documentName,
+      pageNumber: candidate.pageNumber,
+      passageId: candidate.passageId,
     },
     generationMode: 'demo',
   };
 }
 
-/** A true/false question about whether a real sentence appears in a document. */
-function buildTrueFalseQuestion({ passage, pool, index, rng, language = 'en' }) {
-  const sentences = splitSentences(passage.text)
-    .map((s) => s.replace(/\s+/g, ' ').trim())
-    .filter((s) => s.length >= 50 && s.length <= 300);
-  if (sentences.length === 0) return null;
-  const target = sentences[index % sentences.length];
-  const targetText = pool
-    .filter((p) => p.documentName === passage.documentName)
-    .map((p) => p.text)
-    .join(' ')
-    .replace(/\s+/g, ' ');
-  const foreign = pool
-    .filter((p) => p.documentName !== passage.documentName)
-    .flatMap((p) =>
-      splitSentences(p.text)
-        .map((text) => ({ text: text.replace(/\s+/g, ' ').trim(), passage: p }))
-        .filter((entry) => entry.text.length >= 50 && entry.text.length <= 300),
-    )
-    .filter((entry) => entry.text !== target && !targetText.includes(entry.text));
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
-  // Half true, half false when a genuine foreign sentence exists. A false
-  // statement is always a real sentence from another document, and we check it
-  // does not occur in this document, so the answer is verifiable.
-  const makeFalse = foreign.length > 0 && rng() < 0.5;
-  const statement = makeFalse ? foreign[0].text : target;
-  const sourcePassage = makeFalse ? foreign[0].passage : passage;
+function articleFor(term) {
+  return /^[aeiou]/i.test(String(term ?? '').trim()) ? 'an' : 'a';
+}
+
+/** Swap one concept's term into another concept's definition to build a false statement. */
+function swapTermInDefinition(definition, fromTerm, toTerm) {
+  const from = String(fromTerm ?? '').trim();
+  const to = String(toTerm ?? '').trim();
+  if (!from || !to) return null;
+  const escaped = escapeRegExp(from);
+  const articlePattern = new RegExp(`\\b(a|an|the)\\s+${escaped}\\b`, 'i');
+  if (articlePattern.test(definition)) {
+    // Abstract concept names take no article: "Atomicity is a sequence ...",
+    // never "An Atomicity is a sequence ..." or "A Durability is ...".
+    const abstractConcept = /(?:ity|ness|tion|sion|ment|ance|ence|ship|ism|hood|dom)$/i.test(to);
+    return definition.replace(articlePattern, (match, article) => {
+      const capitalised = `${to[0].toUpperCase()}${to.slice(1)}`;
+      if (abstractConcept) return /^[A-Z]/.test(article) ? capitalised : to;
+      const word = articleFor(to);
+      return /^[A-Z]/.test(article) ? `${word[0].toUpperCase()}${word.slice(1)} ${capitalised}` : `${word} ${to}`;
+    });
+  }
+  const plain = new RegExp(escaped, 'i');
+  if (!plain.test(definition)) return null;
+  return definition.replace(plain, to);
+}
+
+/**
+ * A true/false question about a real concept, not about whether a sentence is
+ * on a page. A true statement states a definition from the material; a false
+ * statement swaps in another concept's term, so the mistake is a real
+ * conceptual mismatch ("An index is a unit of work that is committed in full
+ * or rolled back entirely" - false, that describes a transaction).
+ */
+function buildTrueFalseQuestion({ candidate, pool, index, rng, language = 'en' }) {
+  const others = pool.filter(
+    (other) =>
+      other.term.toLowerCase() !== candidate.term.toLowerCase() &&
+      other.definition !== candidate.definition &&
+      scriptOf(other.term) === scriptOf(candidate.term) &&
+      scriptOf(other.definition) === scriptOf(candidate.definition) &&
+      other.definition.toLowerCase().includes(other.term.toLowerCase()),
+  );
+  let falseStatement = null;
+  let swappedFrom = null;
+  for (const other of others) {
+    const swapped = swapTermInDefinition(other.definition, other.term, candidate.term);
+    if (!swapped) continue;
+    if (swapped.toLowerCase() === candidate.definition.toLowerCase()) continue;
+    if (!swapped.toLowerCase().includes(candidate.term.toLowerCase())) continue;
+    falseStatement = swapped;
+    swappedFrom = other;
+    break;
+  }
+
+  const makeFalse = Boolean(falseStatement) && index % 2 === 1;
+  const statement = makeFalse ? falseStatement : candidate.definition;
   const labels = language === 'bn' ? ['সত্য', 'মিথ্যা'] : ['True', 'False'];
-
   return {
     type: 'true_false',
     prompt:
       language === 'bn'
-        ? `সত্য না মিথ্যা — এই বাক্যটি কি "${passage.documentName}" নথিতে আছে? "${clip(statement, 260)}"`
-        : `True or false — does this statement appear in "${passage.documentName}"? "${clip(statement, 260)}"`,
+        ? `সত্য না মিথ্যা: "${clip(statement, 260)}"`
+        : `True or false: "${clip(statement, 260)}"`,
     options: labels,
     answerIndex: makeFalse ? 1 : 0,
     explanation: makeFalse
       ? language === 'bn'
-        ? `এই বাক্যটি "${sourcePassage.documentName}"-এর ${sourcePassage.pageNumber} নম্বর পৃষ্ঠা থেকে নেওয়া, তাই এটি "${passage.documentName}" নথিতে নেই।`
-        : `That sentence is quoted from page ${sourcePassage.pageNumber} of "${sourcePassage.documentName}", so it is not in "${passage.documentName}".`
+        ? `এটি মিথ্যা। "${candidate.term}" আসলে যা বোঝায়: "${clip(candidate.definition, 200)}" (${candidate.pageNumber} নম্বর পৃষ্ঠা)। উপরের বাক্যটি ${swappedFrom.term}-এর ধারণার সঙ্গে মিলিয়ে বলা হয়েছে।`
+        : `This is false. ${candidate.term} is actually described as: "${clip(candidate.definition, 200)}" (page ${candidate.pageNumber}). The statement mixes in the idea of ${swappedFrom.term}.`
       : language === 'bn'
-        ? `বাক্যটি "${passage.documentName}"-এর ${passage.pageNumber} নম্বর পৃষ্ঠায় পাওয়া যায়।`
-        : `The sentence appears on page ${passage.pageNumber} of "${passage.documentName}".`,
-    topic: topicLabelFor(passage.heading),
+        ? `এটি সত্য। আপনার উপকরণে ${candidate.pageNumber} নম্বর পৃষ্ঠায় বলা হয়েছে: "${clip(candidate.definition, 200)}"`
+        : `This is true. Your material states, on page ${candidate.pageNumber}: "${clip(candidate.definition, 200)}"`,
+    topic: topicLabelFor(candidate.heading),
+    source: {
+      materialId: candidate.materialId,
+      documentName: candidate.documentName,
+      pageNumber: candidate.pageNumber,
+      passageId: candidate.passageId,
+    },
+    generationMode: 'demo',
+  };
+}
+
+/**
+ * Fill-in-the-blank concept question used when a document has too few
+ * definition sentences. The blank hides a real key term in a real sentence,
+ * and the options are other real terms from the same material. No file name or
+ * page is mentioned in the question.
+ */
+function buildClozeQuestion({ passage, pool, index, rng, language = 'en', keyTerms = null }) {
+  const terms =
+    keyTerms ??
+    extractKeyTerms(pool, { limit: 24, minCount: 1, maxSpread: 1 })
+      .map((t) => t.term)
+      .filter(Boolean);
+  const seenTerms = new Set();
+  const cleanTerms = [];
+  for (const raw of terms) {
+    const term = String(raw ?? '').trim();
+    if (term.length < 3) continue;
+    const key = term.toLowerCase();
+    if (seenTerms.has(key)) continue;
+    seenTerms.add(key);
+    cleanTerms.push(term);
+  }
+  if (cleanTerms.length < MIN_OPTIONS) return null;
+
+  const candidates = [];
+  for (const p of pool) {
+    const text = String(p.text ?? '');
+    for (const raw of splitSentences(text)) {
+      const sentence = raw.replace(/\s+/g, ' ').trim();
+      if (sentence.length < 45 || sentence.length > 280) continue;
+      if (screenPassage(sentence).suspicious) continue;
+      for (const term of cleanTerms) {
+        const pattern = new RegExp(`(?<![\\p{L}\\p{M}])${escapeRegExp(term)}(?![\\p{L}\\p{M}])`, 'iu');
+        if (pattern.test(sentence)) {
+          candidates.push({ sentence, term, passage: p });
+          break;
+        }
+      }
+    }
+  }
+  if (candidates.length === 0) return null;
+  const pick = candidates[index % candidates.length];
+  const pattern = new RegExp(`(?<![\\p{L}\\p{M}])${escapeRegExp(pick.term)}(?![\\p{L}\\p{M}])`, 'iu');
+  const cloze = pick.sentence.replace(pattern, '_____');
+  const distractors = cleanTerms.filter(
+    (t) =>
+      t.toLowerCase() !== pick.term.toLowerCase() &&
+      scriptOf(t) === scriptOf(pick.term),
+  );
+  if (distractors.length < MIN_OPTIONS - 1) return null;
+  const chosen = shuffled(distractors, rng).slice(0, MIN_OPTIONS - 1);
+  const options = shuffled(
+    [{ text: pick.term, correct: true }, ...chosen.map((t) => ({ text: t, correct: false }))],
+    rng,
+  );
+  const sourcePassage = pick.passage;
+  return {
+    type: 'mcq',
+    prompt:
+      language === 'bn'
+        ? `নিচের বাক্যটির শূন্যস্থানে সঠিক পরিভাষাটি বসাও: "${cloze}"`
+        : `Choose the correct term to complete the statement: "${cloze}"`,
+    options: options.map((o) => o.text),
+    answerIndex: options.findIndex((o) => o.correct),
+    explanation:
+      language === 'bn'
+        ? `সঠিক উত্তর "${pick.term}"। পূর্ণ বাক্যটি হলো: "${clip(pick.sentence, 240)}" আপনার উপকরণে ${sourcePassage.pageNumber} নম্বর পৃষ্ঠায় এটি বলা হয়েছে।`
+        : `The correct term is "${pick.term}". The complete statement reads: "${clip(pick.sentence, 240)}" Your material states this, on page ${sourcePassage.pageNumber}.`,
+    topic: topicLabelFor(sourcePassage.heading),
     source: {
       materialId: sourcePassage.materialId,
       documentName: sourcePassage.documentName,
@@ -391,21 +590,15 @@ function buildShortAnswerQuestion({ candidate, language = 'en' }) {
     type: 'short_answer',
     prompt:
       language === 'bn'
-        ? `"${candidate.documentName}"-এর ${candidate.pageNumber} নম্বর পৃষ্ঠায় কোন শব্দটি এভাবে সংজ্ঞায়িত হয়েছে? "${clip(
-            candidate.definition,
-            220,
-          )}"`
-        : `Which term is defined this way on page ${candidate.pageNumber} of "${candidate.documentName}"? "${clip(
-            candidate.definition,
-            220,
-          )}"`,
+        ? `নিচের সংজ্ঞার সঙ্গে মেলে এমন পরিভাষাটি লেখো: "${clip(candidate.definition, 220)}"`
+        : `Write the term that matches this definition: "${clip(candidate.definition, 220)}"`,
     options: [],
     answerIndex: null,
     acceptedAnswers: [candidate.term],
     explanation:
       language === 'bn'
-        ? `সঠিক উত্তর: "${candidate.term}"। আপনার উপকরণে বলা হয়েছে: "${clip(candidate.definition, 200)}"`
-        : `The term is "${candidate.term}". Your material states: "${clip(candidate.definition, 200)}"`,
+        ? `সঠিক উত্তর: "${candidate.term}"। আপনার উপকরণে ${candidate.pageNumber} নম্বর পৃষ্ঠায় বলা হয়েছে: "${clip(candidate.definition, 200)}"`
+        : `The term is "${candidate.term}". Your material states, on page ${candidate.pageNumber}: "${clip(candidate.definition, 200)}"`,
     topic: topicLabelFor(candidate.heading),
     source: {
       materialId: candidate.materialId,
@@ -445,6 +638,7 @@ export function buildDeterministicQuiz({
   const rng = mulberry32(seedFrom(seedText));
   const definitions = extractDefinitions(passages);
   let questions = [];
+  const mcqCandidates = [];
 
   // Only definitions whose sentence is not itself injection-like.
   const safeDefinitions = definitions.filter((d) => !screenPassage(d.definition).suspicious);
@@ -478,22 +672,51 @@ export function buildDeterministicQuiz({
         rng,
         language,
       });
-      if (question) questions.push(question);
+      if (question) {
+        questions.push(question);
+        mcqCandidates.push(candidate);
+      }
     }
   }
 
-  // Top up with sentence-recognition questions if definitions ran out. A
-  // recall drill deliberately stops at definitions so the learner meets the
-  // concept again before anything that asks them to recognise source text.
+  // Top up with reverse definition questions (definition -> term) when there
+  // are more concepts than the first pass used. Still concept questions, still
+  // four options from the material, and no source-file trivia.
   if (style !== 'recall' && questions.length < questionCount) {
-    const usable = passages.filter((p) => !screenPassage(p.text).suspicious);
-    for (let i = 0; i < usable.length && questions.length < questionCount; i += 1) {
-      const question = buildSentenceQuestion({
-        passage: usable[i],
-        pool: passages,
+    for (let i = 0; i < safeDefinitions.length && questions.length < questionCount; i += 1) {
+      const question = buildTermQuestion({
+        candidate: safeDefinitions[i],
+        pool: safeDefinitions,
         index: i,
         rng,
         language,
+      });
+      if (!question) continue;
+      if (questions.some((q) => q.prompt === question.prompt)) continue;
+      questions.push(question);
+    }
+  }
+
+  // Still short (for example, short office files with no definition-style
+  // sentences): use a fill-in-the-blank concept question built from a real
+  // sentence and real key terms from the selected material.
+  if (style !== 'recall' && questions.length < questionCount) {
+    const usable = passages.filter((p) => !screenPassage(p.text).suspicious);
+    const clozeTerms = extractKeyTerms(passages, { limit: 24, minCount: 2, maxSpread: 1 })
+      .map((t) => t.term)
+      .filter((t) => String(t).trim().length >= 3);
+    const termPool =
+      new Set(clozeTerms).size >= MIN_OPTIONS
+        ? clozeTerms
+        : extractKeyTerms(passages, { limit: 24, minCount: 1, maxSpread: 1 }).map((t) => t.term);
+    for (let i = 0; questions.length < questionCount && i < usable.length * 3; i += 1) {
+      const question = buildClozeQuestion({
+        passage: usable[i % usable.length],
+        pool: usable,
+        index: i,
+        rng,
+        language,
+        keyTerms: termPool,
       });
       if (!question) continue;
       if (questions.some((q) => q.prompt === question.prompt)) continue;
@@ -505,29 +728,54 @@ export function buildDeterministicQuiz({
   // stay four-option MCQs, so existing practice behaviour is unchanged unless
   // the learner has earned (or explicitly asked for) the harder format.
   if (difficulty === 'challenge' && questions.length >= 3) {
-    const usable = passages.filter((p) => !screenPassage(p.text).suspicious);
-    const trueFalse = [];
-    const shortAnswer = [];
-    for (let i = 0; i < usable.length; i += 1) {
-      const tf = buildTrueFalseQuestion({ passage: usable[i], pool: passages, index: i, rng, language });
-      if (tf) trueFalse.push(tf);
-    }
-    for (const candidate of safeDefinitions) {
-      shortAnswer.push(buildShortAnswerQuestion({ candidate, language }));
-    }
+    // One concept, one question. The old builder drew every format from the
+    // same candidate list in the same order, so the first concept appeared as
+    // an MCQ, a true/false and a short answer in one set. Each format now takes
+    // the next unused candidate, round-robin across the three formats.
+    const mcqPool = mcqCandidates.map((candidate, index) => ({
+      candidate,
+      question: questions[index],
+    }));
+    const tfPool = [];
+    const shortPool = [];
+    safeDefinitions.forEach((candidate, i) => {
+      const tf = buildTrueFalseQuestion({ candidate, pool: safeDefinitions, index: i, rng, language });
+      if (tf) tfPool.push({ candidate, question: tf });
+      shortPool.push({ candidate, question: buildShortAnswerQuestion({ candidate, language }) });
+    });
+    const usedTerms = new Set();
+    const nextFrom = (pool, allowUsedTerm = false) => {
+      for (const entry of pool) {
+        if (!entry.question || entry.question.taken) continue;
+        const key = entry.candidate.term.toLowerCase();
+        if (!allowUsedTerm && usedTerms.has(key)) continue;
+        entry.question.taken = true;
+        usedTerms.add(key);
+        return entry.question;
+      }
+      return null;
+    };
     const sequence = [];
-    let mcqIndex = 0;
-    let tfIndex = 0;
-    let shortIndex = 0;
-    for (let i = 0; i < questionCount; i += 1) {
-      const wanted = i % 3 === 1 ? 'true_false' : i % 3 === 2 ? 'short_answer' : 'mcq';
-      if (wanted === 'true_false' && tfIndex < trueFalse.length) sequence.push(trueFalse[tfIndex++]);
-      else if (wanted === 'short_answer' && shortIndex < shortAnswer.length) sequence.push(shortAnswer[shortIndex++]);
-      else if (mcqIndex < questions.length) sequence.push(questions[mcqIndex++]);
-      else if (tfIndex < trueFalse.length) sequence.push(trueFalse[tfIndex++]);
-      else if (shortIndex < shortAnswer.length) sequence.push(shortAnswer[shortIndex++]);
-      else break;
+    let guard = 0;
+    while (sequence.length < questionCount && guard < questionCount * 6) {
+      guard += 1;
+      const wanted = sequence.length % 3 === 1 ? tfPool : sequence.length % 3 === 2 ? shortPool : mcqPool;
+      // First pass: every concept appears once. Only after every concept has
+      // had its turn may a format also test a concept already used above.
+      const pick =
+        nextFrom(wanted) ??
+        nextFrom(mcqPool) ??
+        nextFrom(tfPool) ??
+        nextFrom(shortPool) ??
+        nextFrom(wanted, true) ??
+        nextFrom(mcqPool, true) ??
+        nextFrom(tfPool, true) ??
+        nextFrom(shortPool, true);
+      if (!pick) break;
+      sequence.push(pick);
     }
+    for (const q of sequence) delete q.taken;
+    for (const q of questions) delete q.taken;
     // Do not silently drop questions in favour of a shorter set; only use the
     // reordered set when it still reaches the requested count.
     if (sequence.length >= questionCount) questions = sequence.slice(0, questionCount);
@@ -759,19 +1007,25 @@ export function createQuizService({ retrieval, provider, config, logger, store, 
         if (validated?.success) {
           const kept = [];
           let dropped = 0;
+          let droppedForSource = 0;
           for (const raw of validated.data.questions) {
             const sourceId = raw.sourceIds.find((id) => idToPassage.has(id));
             if (!sourceId) {
               dropped += 1;
               continue;
             }
+            if (mentionsSource(raw.prompt, contextPassages)) {
+              droppedForSource += 1;
+              continue;
+            }
             const source = idToPassage.get(sourceId);
+            const arranged = shuffleQuizOptions(raw.options, raw.answerIndex);
             kept.push({
               id: `q${kept.length + 1}`,
               prompt: raw.prompt,
-              options: raw.options,
-              answerIndex: raw.answerIndex,
-              explanation: raw.explanation,
+              options: arranged.options,
+              answerIndex: arranged.answerIndex,
+              explanation: cleanExplanation(raw.explanation, contextPassages),
               topic: topicLabelFor(source.heading),
               source: {
                 materialId: source.materialId ?? null,
@@ -789,6 +1043,12 @@ export function createQuizService({ retrieval, provider, config, logger, store, 
               warnings.push({
                 code: 'unsupported_questions_dropped',
                 message: `${dropped} generated question(s) were dropped because they did not cite a passage that was actually retrieved.`,
+              });
+            }
+            if (droppedForSource > 0) {
+              warnings.push({
+                code: 'source_reference_questions_dropped',
+                message: `${droppedForSource} generated question(s) were dropped because they asked about a file name or page instead of the concept.`,
               });
             }
           } else {

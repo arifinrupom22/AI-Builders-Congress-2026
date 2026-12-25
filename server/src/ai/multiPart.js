@@ -26,6 +26,35 @@ const CONJUNCTION = /\s+(?:এবং|ও|আর)\s+|\s+(?:and|&|plus)\s+|\s+(?:a
 
 const MAX_PARTS = 3;
 
+// A trailing instruction ("simple kore bujhao", "explain more") is not a second
+// question. Treating it as one produced a partial-coverage warning claiming the
+// material did not cover the instruction itself.
+const INSTRUCTION_ONLY =
+  /^(?:(?:please|pls|ektu|aktu|just|only)\s+)*(?:(?:in\s+)?(?:simple|easy|short|brief|details?|detail|more|aro|abaro)(?:\s+\w+){0,2}\s+)*(?:explain|describe|say|tell|write|bujhao|bujha|bujhe|bolo|dao|likho|likhe)\b/i;
+const ASKS_SOMETHING =
+  /\b(?:what|why|how|when|where|which|who|whose|define|definition|list|compare|difference|mean|means|ki|keno|kivabe|kibhabe|mane|kon|kothay|kobe)\b|(?:কী|কি|কেন|কীভাবে|কিভাবে|কোথায়|কখন|কোন|বলতে|বোঝায়|মানেই)/i;
+const INSTRUCTION_WORD =
+  /^(?:please|pls|ektu|aktu|just|only|in|simple|simply|easy|short|brief|details?|more|aro|abaro|onek|bhalo|bhal|valo|val|explain|describe|say|tell|write|bujhao|bujha|bujhe|bujhiye|bolo|bol|dao|de|likho|likhe|kore|koro|kor|ta|e|ew)$/;
+const BANGLA_INSTRUCTION_ONLY =
+  /^(?:(?:একটু|শুধু|প্লিজ)\s+)*(?:(?:সহজ|সহজভাবে|সংক্ষেপে|আরও|বেশি|ভালো|ভাল|করে|কিছু)\s+)*(?:ব্যাখ্যা|বুঝিয়ে|বুঝাও|বলো|বল|লেখো|দাও|করো|কর)(?:\s+(?:করো|বলো|দাও|দেও|দেখাও))*$/u;
+
+function isInstructionOnlySegment(text) {
+  const value = String(text ?? '').trim();
+  if (!value) return true;
+  if (ASKS_SOMETHING.test(value)) return false;
+  if (BANGLA_INSTRUCTION_ONLY.test(value)) return true;
+  if (!INSTRUCTION_ONLY.test(value)) return false;
+  // A segment that still names a subject ("explain photosynthesis") is a real
+  // request, not an instruction. Only bare instructions are dropped.
+  const residual = value
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .filter((word) => !INSTRUCTION_WORD.test(word));
+  return residual.length === 0;
+}
+
 function hasCue(text) {
   return QUESTION_CUES.some((re) => re.test(text));
 }
@@ -57,15 +86,20 @@ export function splitMultiPartQuestion(question) {
   const original = clean(question);
   if (!original) return { isMultiPart: false, parts: [] };
 
-  let segments = original.split(CONJUNCTION).map(clean).filter(Boolean);
-
-  // Two questions in one message: "What is X? Why does Y happen?"
-  if (segments.length < 2 && /[?।]\s+/.test(original)) {
+  // Sentence-separated questions come first: "What is X? Who introduced the
+  // term and in which year?" is two questions, not three. Splitting on the
+  // "and" inside the second question produced a broken fragment like "in which
+  // year?" and left both questions in one part, so neither matched.
+  let segments = [];
+  if (/[?।]\s+/.test(original)) {
     const bySentence = original
       .split(/(?<=[?।])\s+/)
       .map(clean)
       .filter(Boolean);
     if (bySentence.length >= 2 && bySentence.length <= MAX_PARTS) segments = bySentence;
+  }
+  if (segments.length === 0) {
+    segments = original.split(CONJUNCTION).map(clean).filter(Boolean);
   }
 
   // Semicolon-separated questions also count when both sides are questions.
@@ -73,6 +107,7 @@ export function splitMultiPartQuestion(question) {
     segments = original.split(/\s*;\s*/).map(clean).filter(Boolean);
   }
 
+  segments = segments.filter((segment) => !isInstructionOnlySegment(segment));
   if (segments.length < 2 || segments.length > MAX_PARTS) {
     return { isMultiPart: false, parts: [] };
   }
@@ -163,4 +198,33 @@ function stripSearch(part) {
   };
 }
 
-export default { splitMultiPartQuestion, mergeMultiPartSearches };
+/**
+ * Supported sub-parts that a finished answer never addressed.
+ *
+ * A model can ignore the second half of a compound question even when both
+ * passages are in CONTEXT (for example answering the second law of
+ * thermodynamics but never defining enthalpy). A part counts as covered when
+ * the answer mentions one of its content terms OR cites the part's own top
+ * passage. The second route handles answers in another language or with a
+ * different wording, while the citation requirement keeps a page cited for a
+ * different fact from masking an omitted part.
+ *
+ * @param {{answerText:string, parts:object[], citedPassageIds?:string[]}} input
+ * @returns {{query:string, terms:string[]}[]}
+ */
+export function findMissingMultiPartParts({ answerText, parts = [], citedPassageIds = [] }) {
+  const answerTokens = new Set(contentTokens(String(answerText ?? '')));
+  const cited = new Set((citedPassageIds ?? []).filter(Boolean));
+  const missing = [];
+  for (const part of parts ?? []) {
+    if (!part?.supported) continue;
+    const terms = contentTokens(part.query ?? '');
+    const mentioned = terms.some((term) => answerTokens.has(term));
+    const topPassageId = part.topPassageIds?.[0];
+    const citedTop = Boolean(topPassageId && cited.has(topPassageId));
+    if (!mentioned && !citedTop) missing.push({ query: part.query, terms });
+  }
+  return missing;
+}
+
+export default { splitMultiPartQuestion, mergeMultiPartSearches, findMissingMultiPartParts };

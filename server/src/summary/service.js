@@ -14,8 +14,10 @@ import {
 import { buildSummaryMessages, SUMMARY_LENGTHS, SUMMARY_STYLES } from '../ai/prompts.js';
 import { presentProfile, describeEducation, educationSummary } from '../learning/service.js';
 import { defaultSummaryLength } from '../curriculum/catalogue.js';
-import { extractKeyTerms } from '../ai/keyterms.js';
+import { extractKeyTerms, isUsefulKeyTerm } from '../ai/keyterms.js';
 import { restoreMaterialSpelling } from '../ai/spelling.js';
+import { cleanMarkdownForQuoting, extractMarkdownHeadings } from '../ai/extractive-utils.js';
+import { extractDefinitions } from '../quiz/generator.js';
 
 const LABELS = {
   en: {
@@ -267,6 +269,107 @@ export function selectSpread(passages, budget) {
  * of a section can start with the heading glued on ("Photosynthesis - lecture
  * notes Photosynthesis is the process…"). Drop that prefix before quoting.
  */
+function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function clipLocal(text, max = 200) {
+  const value = String(text ?? '').replace(/\s+/g, ' ').trim();
+  return value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
+}
+
+const SUMMARY_TERM_NOISE = new Set([
+  'prevents', 'applied', 'applies', 'another', 'operation', 'operations', 'level', 'levels',
+  'read', 'reads', 'state', 'states', 'guarantees', 'determines', 'allows', 'permits',
+  'contains', 'requires', 'produces', 'converts', 'releases', 'stores', 'uses', 'using',
+  'called', 'means', 'form', 'forms', 'type', 'types', 'part', 'parts', 'example', 'examples',
+  'main', 'basic', 'either', 'every', 'each', 'other', 'same', 'such', 'first', 'second',
+  'third', 'next', 'last', 'many', 'more', 'most', 'some', 'all', 'both', 'one', 'two',
+  'three', 'four', 'five', 'chapter', 'section', 'figure', 'table', 'page', 'note', 'notes',
+  'database', 'databases', 'document', 'documents', 'material', 'materials',
+]);
+
+function isUsefulSummaryTerm(raw) {
+  const term = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  if (term.length < 3 || term.length > 60) return false;
+  if ((term.match(/\p{L}/gu) ?? []).length < 2) return false;
+  if (/^\d+$/.test(term)) return false;
+  if (SUMMARY_TERM_NOISE.has(term.toLowerCase())) return false;
+  return isUsefulKeyTerm(term) || /\p{N}/u.test(term);
+}
+
+/**
+ * Key terms a student can actually revise.
+ *
+ * Recurring-word counting alone surfaced verbs and sentence fragments ("read",
+ * "prevents", "applied") instead of the ideas being defined. Definition
+ * subjects from the material ("Atomicity", "Durability", "Precision") come
+ * first; recurring terms only fill the list when the document has almost no
+ * definitions.
+ */
+export function buildSummaryKeyTerms(passages, limit = 10) {
+  const source = (passages ?? []).map((p) => ({
+    ...p,
+    passageId: p.passageId ?? p.id ?? p.idHint,
+  }));
+  const out = [];
+  const seen = new Set();
+  for (const definition of extractDefinitions(source)) {
+    const term = String(definition.term ?? '').replace(/\s+/g, ' ').trim();
+    if (!isUsefulSummaryTerm(term)) continue;
+    const key = term.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      term,
+      documentName: definition.documentName ?? source[0]?.documentName ?? null,
+      pageNumber: definition.pageNumber ?? null,
+      materialId: definition.materialId ?? source[0]?.materialId ?? null,
+    });
+    if (out.length >= limit) break;
+  }
+  if (out.length >= 3) return out;
+  for (const candidate of extractKeyTerms(source, { limit: limit * 2 })) {
+    const term = String(candidate.term ?? '').replace(/\s+/g, ' ').trim();
+    if (!isUsefulSummaryTerm(term)) continue;
+    const key = term.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      term,
+      documentName: candidate.documentName ?? source[0]?.documentName ?? null,
+      pageNumber: candidate.pageNumber ?? null,
+      materialId: candidate.materialId ?? source[0]?.materialId ?? null,
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** One-line definition for a local key term, taken from a real sentence in the material. */
+function definitionForTerm(term, passages) {
+  const value = String(term ?? '').trim();
+  if (!value) return null;
+  const pattern = new RegExp(`(?<![\\p{L}\\p{M}])${escapeRegExp(value)}(?![\\p{L}\\p{M}])`, 'iu');
+  const startsWith = new RegExp(`^(?:a|an|the)\\s+${escapeRegExp(value)}(?![\\p{L}\\p{M}])`, 'iu');
+  for (const passage of passages) {
+    const cleaned = cleanMarkdownForQuoting(
+      passage?.source === 'ocr' ? cleanOcrText(passage.text ?? '') : String(passage.text ?? ''),
+    );
+    const found = sentences(cleaned)
+      .map((sentence) => sentence.replace(/\s+/g, ' ').trim())
+      .filter((sentence) => sentence.length >= 30 && sentence.length <= 340 && pattern.test(sentence));
+    if (found.length === 0) continue;
+    const preferred =
+      found.find((sentence) => startsWith.test(sentence) && DEFINITION_HINTS.some((re) => re.test(sentence))) ??
+      found.find((sentence) => startsWith.test(sentence)) ??
+      found.find((sentence) => DEFINITION_HINTS.some((re) => re.test(sentence))) ??
+      found[0];
+    return { text: clipLocal(preferred, 200), passage };
+  }
+  return null;
+}
+
 function stripLeadingHeading(text, passage) {
   const heading = String(passage.heading ?? '').trim();
   if (!heading) return text;
@@ -287,7 +390,7 @@ function rankSentences(passages) {
   // to survive into the summary, where it split the sentence in two and made
   // claim verification compare two fragments instead of the real claim.
   const perPassage = passages.map((passage) =>
-    sentences(passage.text)
+    sentences(cleanMarkdownForQuoting(passage?.source === 'ocr' ? cleanOcrText(passage.text ?? '') : passage.text))
       .map((sentence) => stripLeadingHeading(sentence, passage).replace(/\s+/g, ' ').trim())
       .filter((s) => s.length >= 40),
   );
@@ -327,7 +430,16 @@ function rankSentences(passages) {
   });
 
   scored.sort((a, b) => b.score - a.score);
-  return scored;
+  // The same sentence can appear on both sides of a page break; quote it once.
+  const unique = [];
+  const seen = new Set();
+  for (const item of scored) {
+    const key = item.text.toLowerCase().replace(/\s+/g, ' ');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(item);
+  }
+  return unique;
 }
 
 /** Keep at most a couple of sentences per passage so one long passage cannot dominate. */
@@ -376,39 +488,61 @@ export function buildLocalSummary({ passages, length, language, keyTerms = [], d
     };
   }
 
-  // The first picked sentence usually states the subject; lead with it, and
-  // never repeat that same sentence as a bullet underneath itself.
-  const overviewSource = picked[0] ?? null;
-  // The overview already states the first picked sentence. Listing it again as
-  // a bullet made a short document repeat itself. With one picked sentence the
-  // key-point list is empty, which is honest: there is only one fact.
-  const pointSources = picked.length > 1 ? picked.slice(1) : [];
-  const points = pointSources.map(
-    (item) => `- ${item.text} [${item.passage.idHint ?? item.passage.id ?? 'S1'}]`,
-  );
+  // The overview gives a student the subject in one or two sentences, then
+  // the remaining picked facts become key points. Nothing is repeated as a
+  // bullet under itself.
+  const overviewCount = picked.length >= 3 ? 2 : 1;
+  const overviewSources = picked.slice(0, overviewCount);
+  const overviewSource = overviewSources[0] ?? null;
+  const pointSources = picked.slice(overviewCount);
+  const cite = (item) => `[${item.passage.idHint ?? item.passage.id ?? 'S1'}]`;
+  const points = pointSources.map((item) => `- ${item.text} ${cite(item)}`);
   const terms = keyTerms.slice(0, def.terms).map((term) => {
-    const where = term.pageNumber ? ` (${term.documentName} p.${term.pageNumber})` : '';
-    return `- **${term.term}**${where}`;
+    const found = definitionForTerm(term.term, passages);
+    if (!found) return `- **${term.term}**`;
+    const sourceId = found.passage.idHint ?? found.passage.id;
+    return `- **${term.term}** — ${found.text}${sourceId ? ` [${sourceId}]` : ''}`;
   });
 
   const headings = [];
   for (const passage of passages) {
-    const heading = String(passage.heading ?? '').trim();
-    if (!heading || headings.includes(heading)) continue;
-    headings.push(heading);
+    const candidates = [passage.heading, ...extractMarkdownHeadings(passage.text)];
+    for (const raw of candidates) {
+      const heading = String(raw ?? '').replace(/^#+\s*/, '').replace(/\s+/g, ' ').trim();
+      if (!heading || heading.length < 3) continue;
+      if (headings.some((existing) => existing.toLowerCase() === heading.toLowerCase())) continue;
+      headings.push(heading);
+      if (headings.length >= 8) break;
+    }
     if (headings.length >= 8) break;
   }
-  const order =
-    headings.length > 0
-      ? headings.map((heading, index) => `${index + 1}. ${heading}`).join('\n')
-      : documents
-          .slice(0, 8)
-          .map((name, index) => `${index + 1}. ${name}`)
-          .join('\n');
+  let order = '';
+  if (headings.length > 0) {
+    order = headings.map((heading, index) => `${index + 1}. ${heading}`).join('\n');
+  } else if (keyTerms.length > 0) {
+    const names = keyTerms.slice(0, 3).map((term) => term.term).join(', ');
+    order =
+      language === 'bn'
+        ? [
+            `1. প্রথমে মূল পরিভাষাগুলো ভালোভাবে বুঝে নাও: ${names}।`,
+            '2. পুরো উপকরণ পড়ে মূল বিষয়গুলোর মধ্যে সম্পর্ক গুছিয়ে নাও।',
+            '3. নিজে সংক্ষিপ্ত উত্তর লিখে বা প্রশ্ন করে যাচাই করো।',
+          ].join('\n')
+        : [
+            `1. Start with the key terms: ${names}.`,
+            '2. Read the whole material and connect the key points.',
+            '3. Check yourself by explaining each term and key point from memory.',
+          ].join('\n');
+  } else {
+    order = documents
+      .slice(0, 8)
+      .map((name, index) => `${index + 1}. ${name}`)
+      .join('\n');
+  }
 
   let overview;
   if (overviewSource) {
-    overview = `${overviewSource.text} [${overviewSource.passage.idHint ?? overviewSource.passage.id ?? 'S1'}]`;
+    overview = overviewSources.map((item) => `${item.text} ${cite(item)}`).join(' ');
   } else if (documents.length > 0) {
     const firstDoc = documents[0];
     const firstPage = 1;
@@ -674,7 +808,7 @@ export function createSummaryService({ store, retrieval, provider, config, logge
       });
     }
 
-    const keyTerms = extractKeyTerms(ordered, { limit: safeLength === 'detailed' ? 16 : 10 });
+    const keyTerms = buildSummaryKeyTerms(ordered, safeLength === 'detailed' ? 16 : 10);
 
     const notes = [];
     const unsupportedQuotes = [];
@@ -765,11 +899,12 @@ export function createSummaryService({ store, retrieval, provider, config, logge
       }
 
       if (chunkText === null) {
+        const localPassages = passages.map((p) => ({ ...p, idHint: p.id }));
         const local = buildLocalSummary({
-          passages: passages.map((p) => ({ ...p, idHint: p.id })),
+          passages: localPassages,
           length: safeLength,
           language: chunkLanguage,
-          keyTerms: [],
+          keyTerms: buildSummaryKeyTerms(localPassages, safeLength === 'detailed' ? 12 : safeLength === 'brief' ? 6 : 10),
           documents: [documentName],
         });
         chunkText = local.markdown;

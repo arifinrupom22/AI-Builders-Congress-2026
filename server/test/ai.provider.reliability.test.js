@@ -29,6 +29,12 @@ function answer(content) {
   });
 }
 
+function truncated(content) {
+  return jsonResponse({
+    choices: [{ message: { role: 'assistant', content }, finish_reason: 'length' }],
+  });
+}
+
 function primaryConfig(overrides = {}) {
   return {
     configured: true,
@@ -145,6 +151,22 @@ test('an empty response is retried, then the fallback answers', async (t) => {
   const reply = await provider.chat({ messages });
   assert.equal(reply.content, 'from the fallback after empty responses');
   assert.ok(calls.filter((c) => c.url.startsWith('https://primary.test')).length >= 2);
+});
+
+test('an incomplete fragment after every retry is rejected and the fallback answers', async (t) => {
+  const calls = stubFetch(t, (call) =>
+    call.url.startsWith('https://primary.test')
+      ? truncated('In')
+      : answer('A choke input filter uses a series inductor to smooth current changes.'),
+  );
+  const provider = createProvider(primaryConfig());
+
+  const reply = await provider.chat({ messages, maxTokens: 40 });
+  assert.equal(reply.providerId, 'gemini');
+  assert.match(reply.content, /^A choke input filter/);
+  assert.doesNotMatch(reply.content, /^In$/);
+  assert.equal(calls.filter((call) => call.url.startsWith('https://primary.test')).length, 3);
+  assert.equal(calls.filter((call) => call.url.startsWith('https://fallback.test')).length, 1);
 });
 
 test('when every provider fails the caller gets an honest, key-free error', async (t) => {

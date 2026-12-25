@@ -438,6 +438,19 @@ function AnswerMeta({ message }) {
               ? 'উপকরণ থেকে নেওয়া উত্তর'
               : 'Local extractive answer'}
       </Badge>
+      {message.verification?.citationsVerified ? (
+        <Badge tone="success" icon="check">
+          {bn
+            ? `উদ্ধৃতি যাচাই করা (${message.verification.citationCount ?? message.citations?.length ?? 0})`
+            : `Citations verified (${message.verification.citationCount ?? message.citations?.length ?? 0})`}
+        </Badge>
+      ) : null}
+      {(message.verification?.evidence?.uncited ?? 0) > 0 ||
+      (message.verification?.evidence?.unsupported ?? 0) > 0 ? (
+        <Badge tone="warning" icon="shield">
+          {bn ? 'কিছু দাবি যাচাই করা যায়নি' : 'Some claims not verified'}
+        </Badge>
+      ) : null}
       {message.mode ? (
         <span className="msg__mode">
           {bilingual(

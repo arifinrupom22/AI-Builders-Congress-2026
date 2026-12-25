@@ -17,15 +17,17 @@ test('lexical claim proxy calibration reports its known behaviour and limits', (
   assert.equal(result.verifiedRecall, 1, 'every curated supported claim should be recognised by lexical overlap');
 
   const byId = Object.fromEntries(result.rows.map((row) => [row.id, row]));
+  assert.equal(byId.c04.lexicalPrediction, 'unsupported', 'an explicit negation cue against a positive passage must be rejected');
   assert.equal(byId.c05.lexicalPrediction, 'unsupported', 'a changed number must never be marked verified');
   assert.equal(byId.c07.lexicalPrediction, 'cannot_judge', 'cross-language claims must stay cannot_judge');
   assert.equal(byId.c08.lexicalPrediction, 'verified', 'same-language Bangla claim should be verified');
   assert.equal(byId.c09.lexicalPrediction, 'uncited', 'a claim without a citation marker is uncited');
 
-  // Known limitation, documented rather than hidden: lexical overlap cannot
-  // reliably see negation or a subject/predicate swap.
-  assert.ok(result.falseVerified.includes('c04'));
-  assert.ok(result.falseVerified.includes('c06'));
+  // Explicit negation is now rejected. The remaining known limitation is a
+  // subject/predicate swap built from words the passage contains, which a
+  // lexical proxy still cannot see; it stays visible in the report.
+  assert.equal(result.falseVerified.includes('c04'), false, 'explicit negation is caught');
+  assert.ok(result.falseVerified.includes('c06'), 'the subject/predicate swap stays a documented limitation');
   assert.match(result.note, /Not an independent human evaluation/);
   assert.match(result.note, /not semantic entailment/i);
 

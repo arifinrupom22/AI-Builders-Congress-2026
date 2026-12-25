@@ -84,7 +84,10 @@ export function trimIncompleteTail(text) {
     trimmed.lastIndexOf('? '),
     trimmed.lastIndexOf('\n'),
   );
-  if (lastStop <= 0) return trimmed;
+  // If the provider stopped before completing its first sentence, there is no
+  // safe answer to salvage. Returning a fragment such as "In" makes a failed
+  // completion look successful and prevents the chain from trying its fallback.
+  if (lastStop <= 0) return '';
   return trimmed.slice(0, lastStop + 1).trimEnd();
 }
 
@@ -448,7 +451,14 @@ function createSingleProvider(slot, logger) {
       // Still cut short after every attempt: return a clean answer that stops at
       // a whole sentence rather than a broken word.
       if (cutShort) {
-        return { ...cutShort, content: trimIncompleteTail(cutShort.content) };
+        const content = trimIncompleteTail(cutShort.content);
+        if (content) return { ...cutShort, content };
+        throw new AiProviderError('The AI provider returned only an incomplete answer.', {
+          status: 502,
+          code: 'ai_incomplete_response',
+          retryable: true,
+          providerId,
+        });
       }
 
       throw lastError instanceof AiProviderError

@@ -307,6 +307,7 @@ on the server.
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | — | enables the Supabase data store (server-side only) |
 | `SUPABASE_STORAGE_BUCKET` | `materials` | private bucket for uploaded originals |
 | `VITE_FIREBASE_*` | — | build-time Firebase web config (public) |
+| `VITE_WEB3FORMS_ACCESS_KEY` | — | build-time Web3Forms access key for Settings feedback email (public by design; rebuild after changing) |
 | `TRUST_PROXY` | `0` | reverse-proxy hops to trust for `req.ip` |
 | `CORS_ALLOWED_ORIGINS` | — | comma-separated origins allowed to call the API; the preflight allows `Authorization` for Firebase bearer tokens |
 | `LEARNSPHERE_DATA_DIR` | `server/data` | storage directory |
@@ -427,6 +428,7 @@ is only ever the Firebase UID that signed up for it.
 | Value | Where it lives | Never |
 | --- | --- | --- |
 | `VITE_FIREBASE_*` | build-time web config (public by design) | — |
+| `VITE_WEB3FORMS_ACCESS_KEY` | build-time web config (public by design) | — |
 | `FIREBASE_PROJECT_ID` / `FIREBASE_CLIENT_EMAIL` / `FIREBASE_PRIVATE_KEY` | server environment | browser, repository |
 | `SUPABASE_URL` | server environment | — (public, but only used server-side) |
 | `SUPABASE_SERVICE_ROLE_KEY` | server environment | browser, repository, logs |
@@ -800,6 +802,7 @@ be answered with `index.html`.
 | `SUPABASE_SERVICE_ROLE_KEY` | service-role key | **Server-side only.** Never put it in a `VITE_` variable. |
 | `SUPABASE_STORAGE_BUCKET` | `materials` | Optional; defaults to `materials`. |
 | `CORS_ALLOWED_ORIGINS` | e.g. `https://<site>` | Optional now that the SPA is same-origin. |
+| `VITE_WEB3FORMS_ACCESS_KEY` | Web3Forms access key | Public by design; inlined into the frontend at build time for Settings feedback email. Rebuild or redeploy after changing it. |
 | `LEARNSPHERE_AI_PROVIDER`, `LEARNSPHERE_AI_API_KEY`, `LEARNSPHERE_AI_MODEL` | `groq`, the key, `openai/gpt-oss-20b` | Optional; without them the app runs in local demo mode. |
 | `OCR`, `OCR_LANGUAGES`, `OCR_MAX_PAGES`, `OCR_CACHE_DIR`, `OCR_LANG_PATH` | `on`, `eng+ben`, `20`, OS temp, — | Local OCR. First use downloads the language model; `OCR_LANG_PATH` points at a bundled `tessdata` for offline deployments. |
 

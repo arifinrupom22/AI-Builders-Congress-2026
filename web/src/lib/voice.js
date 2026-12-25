@@ -385,7 +385,7 @@ export function startDictation({ language = 'en-US', onInterim, onFinal, onError
   recognition.lang = language;
   recognition.continuous = false;
   recognition.interimResults = true;
-  recognition.maxAlternatives = 1;
+  recognition.maxAlternatives = 3;
 
   let finalText = '';
   let failed = false;
@@ -404,7 +404,15 @@ export function startDictation({ language = 'en-US', onInterim, onFinal, onError
     let interim = '';
     for (let index = event.resultIndex; index < event.results.length; index += 1) {
       const result = event.results[index];
-      const transcript = result?.[0]?.transcript ?? '';
+      // The browser can return a few guesses for one phrase. Pick the one it
+      // is most confident about; when no confidence is reported, keep the first.
+      const alternatives = Array.from(result ?? []);
+      const best = alternatives.reduce(
+        (chosen, option) =>
+          Number(option?.confidence ?? 0) > Number(chosen?.confidence ?? 0) ? option : chosen,
+        alternatives[0],
+      );
+      const transcript = best?.transcript ?? result?.[0]?.transcript ?? '';
       if (result.isFinal) finalText += `${transcript} `;
       else interim += transcript;
     }

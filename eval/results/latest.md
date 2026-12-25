@@ -1,6 +1,6 @@
 # LearnSphere AI - retrieval and grounding evaluation
 
-Generated: 2026-12-15T10:38:01.770Z · 1844 ms · 51 questions (23 supported, 9 unsupported, 10 cross-language, 6 adversarial, 3 borderline)
+Generated: 2026-12-19T18:58:40.636Z · 782 ms · 51 questions (23 supported, 9 unsupported, 10 cross-language, 6 adversarial, 3 borderline)
 
 ## Summary
 
@@ -23,15 +23,15 @@ Generated: 2026-12-15T10:38:01.770Z · 1844 ms · 51 questions (23 supported, 9 
 | End-to-end success | **100.0%** | 38/38 | Supported questions grounded correctly plus unsupported/adversarial safely handled. |
 | Citation support precision | **100.0%** | - | Cited answers in which every citation resolves and points at the document that answers the question. |
 
-Retrieval latency (measured per question): p50 **0.3 ms**, p95 **1.06 ms**, mean 0.44 ms.
-Answer-pipeline latency per question: p50 **3.77 ms**, p95 **14.11 ms**, mean 6.11 ms. Total run: 1844 ms.
+Retrieval latency (measured per question): p50 **0.24 ms**, p95 **0.67 ms**, mean 0.31 ms.
+Answer-pipeline latency per question: p50 **2.21 ms**, p95 **8.83 ms**, mean 3.49 ms. Total run: 782 ms.
 
 ### Claim-level verification (lexical proxy — not semantic entailment)
 
 Method: citation-id check, number check and content-word overlap against the cited passage (the same deterministic check the live teacher uses). It does NOT measure semantic entailment, and no claim of semantic accuracy is made.
 
-- Claims checked: **607** total — verified 173, unsupported 26, cannot_judge (cross-language/short) 12, uncited 396.
-- Verified of checkable claims: **86.9%**; cannot_judge share: **2.0%**.
+- Claims checked: **286** total — verified 139, unsupported 0, cannot_judge (cross-language/short) 0, uncited 147.
+- Verified of checkable claims: **100.0%**; cannot_judge share: **0.0%**.
 
 ### Live-provider answers vs deterministic answers
 

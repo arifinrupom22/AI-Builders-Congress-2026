@@ -240,12 +240,12 @@ const CARD_PROMPTS = {
     en: [
       (c) => ({ question: `What does ${c.term} mean?`, answer: c.definition }),
       (c) => ({ question: `Define ${c.term}.`, answer: c.definition }),
-      (c) => ({ question: `In "${c.documentName}", what is ${c.term}?`, answer: c.definition }),
+      (c) => ({ question: `Which statement best describes ${c.term}?`, answer: c.definition }),
     ],
     bn: [
       (c) => ({ question: `"${c.term}" বলতে কী বোঝায়?`, answer: c.definition }),
       (c) => ({ question: `${c.term} কী?`, answer: c.definition }),
-      (c) => ({ question: `"${c.documentName}" ফাইলে ${c.term} কী?`, answer: c.definition }),
+      (c) => ({ question: `${c.term} সম্পর্কে সবচেয়ে সঠিক বর্ণনা কোনটি?`, answer: c.definition }),
     ],
   },
   challenge: {
@@ -254,18 +254,18 @@ const CARD_PROMPTS = {
         const rest = definitionWithoutTerm(c.definition, c.term);
         return rest
           ? { question: `Which term means: “${rest}”?`, answer: c.term }
-          : { question: `In "${c.documentName}", what is ${c.term}?`, answer: c.definition };
+          : { question: `Which term matches this description: “${c.definition}”?`, answer: c.term };
       },
-      (c) => ({ question: `In "${c.documentName}", what is ${c.term}?`, answer: c.definition }),
+      (c) => ({ question: `Explain ${c.term} in one sentence.`, answer: c.definition }),
     ],
     bn: [
       (c) => {
         const rest = definitionWithoutTerm(c.definition, c.term);
         return rest
           ? { question: `কোন পরিভাষাটি বোঝায়: “${rest}”?`, answer: c.term }
-          : { question: `"${c.documentName}" ফাইলে ${c.term} কী?`, answer: c.definition };
+          : { question: `কোন পরিভাষাটি এই বর্ণনার সঙ্গে মেলে: “${c.definition}”?`, answer: c.term };
       },
-      (c) => ({ question: `"${c.documentName}" ফাইলে ${c.term} কী?`, answer: c.definition }),
+      (c) => ({ question: `${c.term} এক বাক্যে ব্যাখ্যা করো।`, answer: c.definition }),
     ],
   },
 };
@@ -450,6 +450,7 @@ export function createFlashcardService({ store, retrieval, provider, config, log
         if (validated?.success) {
           const kept = [];
           let untraceable = 0;
+          let sourceMentioned = 0;
           for (const raw of validated.data.cards) {
             const cited = raw.sourceIds.map((id) => idToPassage.get(id)).filter(Boolean);
             if (cited.length === 0) {
@@ -462,7 +463,23 @@ export function createFlashcardService({ store, retrieval, provider, config, log
               untraceable += 1;
               continue;
             }
+            // A card asks about the concept, never about a file. Anything that
+            // names the source file or page is dropped instead of shown to a
+            // student as "In database-transactions.md, what is ...?".
             const source = cited[0];
+            const sourceNames = cited
+              .map((p) => String(p.documentName ?? '').trim().toLowerCase())
+              .flatMap((name) => (name ? [name, name.replace(/\.[^.]+$/, '')] : []))
+              .filter((name) => name.length >= 4);
+            const questionLower = raw.question.toLowerCase();
+            const mentionsSource =
+              /\b(?:file|files|filename|pdf|docx|document|uploaded|passage|notes\s+file|page\s*\d+|slide\s*\d+)\b|(?:ফাইল|নথি|পৃষ্ঠা|পাতা|ডকুমেন্ট)/i.test(
+                raw.question,
+              ) || sourceNames.some((name) => questionLower.includes(name));
+            if (mentionsSource) {
+              sourceMentioned += 1;
+              continue;
+            }
             kept.push({
               id: `c${kept.length + 1}`,
               question: raw.question,
@@ -483,6 +500,12 @@ export function createFlashcardService({ store, retrieval, provider, config, log
               warnings.push({
                 code: 'untraceable_cards_dropped',
                 message: `${untraceable} generated card${untraceable === 1 ? ' was' : 's were'} dropped because the answer could not be found in the cited passage. Nothing unverified was kept.`,
+              });
+            }
+            if (sourceMentioned > 0) {
+              warnings.push({
+                code: 'source_mention_cards_dropped',
+                message: `${sourceMentioned} generated card${sourceMentioned === 1 ? ' asked' : 's asked'} about the file instead of the concept, so ${sourceMentioned === 1 ? 'it was' : 'they were'} dropped.`,
               });
             }
           } else {

@@ -288,19 +288,20 @@ test('supabase: a vector backfill upserts rows and never deletes the passage set
   assert.deepEqual(calls.upserts[0].data.embedding, [1, 2, 3]);
 });
 
-test('hybrid: a Banglish question with no shared keyword is resolved by the vector, an unrelated one is not', async (t) => {
+test('hybrid: a Banglish question is resolved by keyword and vector evidence, an unrelated one is not', async (t) => {
   const embedder = makeFakeEmbedder();
   const core = await createCore({ embedder });
   t.after(() => core.close());
   await seed(core, 'student-a', 'biology.txt', BIOLOGY);
 
-  // The fake embedder maps "chlorophyll" into the biology dimension even when
-  // the word gate flags the romanised words as unknown.
+  // Banglish particles are filtered from the vocabulary check, leaving the
+  // known biology term. The exact biology keyword ranks alongside the semantic
+  // score, while the romanised particles do not count as unknown concepts.
   const banglish = await core.retrieval.search({ learnerId: 'student-a', query: 'chlorophyll er kaj ki' });
-  assert.equal(banglish.vocabularyOk, false, 'the keyword vocabulary still flags the romanised words');
+  assert.equal(banglish.vocabularyOk, true, 'known topic plus filtered Banglish particles is valid vocabulary');
   assert.equal(banglish.retrievalMode, 'hybrid');
-  assert.ok(banglish.results.length > 0, 'the vector score is the clearance');
-  assert.equal(banglish.results[0].match, 'semantic');
+  assert.ok(banglish.results.length > 0, 'the hybrid score clears the relevance gate');
+  assert.equal(banglish.results[0].match, 'both');
 
   // A question outside the material stays below the similarity gate.
   const unknown = await core.retrieval.search({

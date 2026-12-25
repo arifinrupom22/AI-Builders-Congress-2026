@@ -21,6 +21,7 @@ export const ROMANISED_BANGLA_WORDS = Object.freeze([
   'mane', 'bolo', 'bolun', 'dao', 'din', 'koro', 'korbo', 'kore', 'kora', 'korte', 'korle',
   'ache', 'aache', 'achhe', 'hoy', 'hoi', 'hobe', 'holo', 'chilo', 'theke', 'jonno', 'jonyo',
   'sathe', 'moddhe', 'upor', 'niche', 'ami', 'amra', 'apni', 'tumi', 'tara', 'nei', 'nai',
+  'er', 'ar', 'gulo', 'guli',
   'bujhao', 'bujha', 'bujhte', 'bujhbo', 'likho', 'likhun', 'kothay', 'kothae', 'ktota', 'koto',
   'somporke', 'bisoye', 'proyojon', 'dorkar', 'chai', 'lagbe', 'dekhao', 'dekhaw',
   // Time words. "Ajk nki lockdown chilo?" is Banglish, but it contains only one
@@ -60,6 +61,16 @@ const STOPWORDS = new Set([
   'কে', 'কেন', 'কিভাবে', 'কীভাবে', 'কোন', 'কোনটি', 'থেকে', 'জন্য', 'সাথে', 'মধ্যে', 'উপর', 'নিচে', 'আর', 'তার', 'আমি', 'আমরা',
   'আপনি', 'তুমি', 'সে', 'তারা', 'নয়', 'না', 'ব্যাখ্যা', 'কর', 'করা', 'করো', 'দাও', 'বলো',
   'এটি', 'সেটি', 'ওটি', 'করে', 'করি', 'দিয়ে', 'হচ্ছে', 'হয়েছে', 'কেমন', 'কতটা',
+  'ও', 'কাকে', 'বলে', 'গুলো', 'গুলি',
+  // Common Bangla postpositions, pronouns and quantifiers. A missing one used
+  // to become a “missing key concept” and block a passage that answers
+  // the question (for example “এর” in “সালোকসংশ্লেষণ কী এবং এর দুটি ধাপ”).
+  'এর', 'ওর', 'এদের', 'ওদের', 'দুটি', 'দুটো', 'তিনটি', 'কয়েকটি',
+  'প্রতি', 'প্রতিটি', 'দ্বারা', 'মাধ্যমে', 'তাই',
+  'এখানে', 'সেখানে', 'কোথায়', 'কখন', 'কোনো', 'কোনও', 'যেমন', 'অর্থাৎ', 'অথবা',
+  // Postpositions and time words common in questions but absent from notes.
+  'আগে', 'পরে', 'পর', 'দিকে', 'হিসেবে', 'সম্পর্কে', 'বিষয়ে', 'ব্যাপারে', 'ক্ষেত্রে',
+  'মতো', 'মত', 'প্রায়', 'শুধু', 'শুধুমাত্র', 'আবার', 'এখন', 'তখন',
   // Banglish (Bangla written in Latin letters). These are question/function
   // words, not content: leaving them in a query lowers passage coverage and
   // makes an answer the material DOES support look unsupported.
@@ -167,10 +178,14 @@ export function isStopword(token) {
   return stopwordSet().has(token);
 }
 
-/** Sentence split that also honours the Bangla danda. */
+/**
+ * Sentence split that also honours the Bangla danda and numbered list
+ * headings. A newline before "3. Sensors" starts a new sentence; the period
+ * after the number is not treated as the end of the previous sentence.
+ */
 export function sentences(text) {
   return String(text)
-    .split(/(?<=[.!?।])\s+/)
+    .split(/(?<=[.!?।])\s+|\n(?=[ \t]*\d{1,2}\.\s)/)
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 }
@@ -335,6 +350,22 @@ export const BILINGUAL_TERM_ALIASES = [
   ['energy', ['শক্তি']],
   ['force', ['বল']],
   ['robot arm', ['রোবট আর্ম']],
+  // --- biology and Banglish study words used in Bangla-script notes --------
+  ['osteoporosis', ['অস্টিওপোরোসিস']],
+  ['tendon', ['টেনডন']],
+  ['ligament', ['লিগামেন্ট']],
+  ['joint', ['অস্থিসন্ধি']],
+  ['skeleton', ['কঙ্কালতন্ত্র', 'কঙ্কাল']],
+  ['bone', ['অস্থি']],
+  ['muscle', ['পেশি']],
+  ['heart', ['হৃৎপিণ্ড']],
+  ['kidney', ['বৃক্ক']],
+  ['nephron', ['নেফ্রন']],
+  ['photosynthesis', ['সালোকসংশ্লেষণ']],
+  ['karon', ['কারণ']],
+  ['lokkhon', ['লক্ষণ']],
+  ['prokar', ['প্রকার']],
+  ['upokar', ['উপকার']],
 ];
 
 /**

@@ -20,6 +20,8 @@
 import { randomUUID } from 'node:crypto';
 import { contentTokens, sentences, detectQuestionLanguage } from '../retrieval/tokenize.js';
 import { extractKeyTerms } from '../ai/keyterms.js';
+import { extractDefinitions } from '../quiz/generator.js';
+import { cleanMarkdownForQuoting } from '../ai/extractive-utils.js';
 import { preparePassages, screenPassage } from '../ai/grounding.js';
 import { cleanOcrText } from '../documents/ocr.js';
 import { buildVisualMessages } from '../ai/prompts.js';
@@ -145,6 +147,8 @@ const GENERIC_TERMS = new Set([
   'defines', 'shows', 'gives', 'moves', 'changes', 'increases', 'decreases', 'reduces',
   'improves', 'protects', 'supports', 'walks', 'survives', 'organises', 'organizes',
   'minimises', 'minimizes', 'enforces', 'rejects', 'points', 'means',
+  'prevents', 'applied', 'applies', 'guarantees', 'determines', 'allows', 'permits',
+  'read', 'reads', 'operation', 'operations', 'state', 'states', 'level', 'levels',
 ]);
 
 function toAsciiDigits(text) {
@@ -184,6 +188,7 @@ function clip(text, max) {
  */
 function cleanSubject(name) {
   return String(name ?? '')
+    .replace(/^#+\s*/, '')
     .replace(/\.[^.]+$/, '')
     .replace(/[_]+/g, ' ')
     .replace(/\b\d{3,}\b/g, ' ')
@@ -238,7 +243,10 @@ export function detectSignals(passages) {
   /** Flat sentence view with its owning passage, in document order. */
   const all = [];
   for (const passage of passages) {
-    for (const sentence of sentences(passage.text)) {
+    const cleaned = cleanMarkdownForQuoting(
+      passage?.source === 'ocr' ? cleanOcrText(passage.text ?? '') : String(passage.text ?? ''),
+    );
+    for (const sentence of sentences(cleaned)) {
       const text = stripLeadingHeading(sentence.trim(), passage);
       if (text.length < 25) continue;
       if (screenPassage(text).suspicious) continue;
@@ -290,14 +298,47 @@ export function detectSignals(passages) {
   /** A whole-word position, so "key" does not match inside "non-key". */
   const wordIndex = (text, word) => {
     const escaped = String(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const match = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'iu').exec(text);
+    // A plural mention ("transactions") still names the singular concept
+    // ("transaction") in a definition sentence.
+    const match = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}s?(?![\\p{L}\\p{N}])`, 'iu').exec(text);
     return match ? match.index : -1;
   };
-  const nodeTerms = keyTerms
+  const recurringTerms = keyTerms
     .filter((term) => term.term.length >= 3 && !isGeneric(term))
     .slice(0, MAX_NODES);
 
-  // --- relations between recurring terms -----------------------------------
+  // Definition subjects are the clearest concepts a document has. Without them
+  // a notes page whose key words appear once each (Atomicity, Consistency,
+  // Isolation, Durability) had almost no nodes, so the studio refused every
+  // visual kind. Defined terms come first, then recurring terms fill any space.
+  const definitionNodes = [];
+  const seenNodeStems = new Set();
+  for (const passage of passages) {
+    const cleaned = cleanMarkdownForQuoting(
+      passage?.source === 'ocr' ? cleanOcrText(passage.text ?? '') : String(passage.text ?? ''),
+    );
+    for (const definition of extractDefinitions([{ ...passage, text: cleaned, passageId: passage.passageId ?? passage.id }])) {
+      const term = String(definition.term ?? '').replace(/\s+/g, ' ').trim();
+      if (term.length < 3 || GENERIC_TERMS.has(term.toLowerCase())) continue;
+      const tokens = [...new Set(contentTokens(term))];
+      if (tokens.length === 0) continue;
+      const stem = tokens.find((token) => !seenNodeStems.has(token));
+      if (!stem || seenNodeStems.has(stem)) continue;
+      seenNodeStems.add(stem);
+      definitionNodes.push({ term, stem });
+      if (definitionNodes.length >= MAX_NODES) break;
+    }
+    if (definitionNodes.length >= MAX_NODES) break;
+  }
+  const nodeTerms = [...definitionNodes];
+  for (const term of recurringTerms) {
+    if (nodeTerms.length >= MAX_NODES) break;
+    if (seenNodeStems.has(term.stem)) continue;
+    seenNodeStems.add(term.stem);
+    nodeTerms.push(term);
+  }
+
+  // --- relations between concepts ------------------------------------------
   // A link must be stated, and it must run in the direction the sentence runs:
   // the first concept sits before the relation verb, the second after it. The
   // old code joined the first two terms it found in a sentence, which produced
@@ -327,6 +368,32 @@ export function detectSignals(passages) {
     const after = positions.filter((p) => p.at > cueMatch.at).sort((a, b) => a.at - b.at)[0];
     if (!before || !after || before.stem === after.stem) continue;
     relations.push({ ...entry, fromStem: before.stem, toStem: after.stem, cue: cueMatch.text });
+  }
+
+  // Definition sentences connect the defined concept to the other concept they
+  // name: "Atomicity guarantees that all operations in the transaction ..."
+  // states Atomicity -> transaction. These links use the definition verb as the
+  // cue, so a notes page of definitions earns a concept map honestly.
+  const DEFINITION_VERB =
+    /\b(guarantees|ensures|means|refers to|determines|states|describes|defines|represents|allows|permits|prevents|requires|converts|produces|stores|measures|depends on|is part of|is a type of|consists of)\b/i;
+  for (const entry of all) {
+    if (!DEFINITION_HINTS.some((re) => re.test(entry.text)) && !DEFINITION_VERB.test(entry.text)) continue;
+    const present = nodeTerms
+      .map((term) => ({ stem: term.stem, at: wordIndex(entry.text, term.term) }))
+      .filter((item) => item.at >= 0)
+      .sort((a, b) => a.at - b.at);
+    if (present.length < 2) continue;
+    const subject = present[0];
+    const others = present.filter((item) => item.stem !== subject.stem && item.at > subject.at);
+    if (others.length === 0) continue;
+    const verb = DEFINITION_VERB.exec(entry.text);
+    const cue = verb ? verb[0] : 'relates to';
+    for (const other of others.slice(0, 2)) {
+      if (relations.some((r) => r.fromStem === subject.stem && r.toStem === other.stem && r.passage === entry.passage)) {
+        continue;
+      }
+      relations.push({ ...entry, fromStem: subject.stem, toStem: other.stem, cue });
+    }
   }
 
   // --- comparison language -------------------------------------------------
@@ -393,17 +460,21 @@ export function signalSummary(signals) {
   };
 }
 
-/** Pick the strongest supported visual; null when nothing qualifies. */
-export function chooseKind(signals) {
+/** Supported visual kinds, strongest first, for auto mode and local fallback. */
+export function rankedKinds(signals) {
   const scored = [
     { kind: 'timeline', score: signals.timelineEvents.length },
     { kind: 'flowchart', score: signals.sequenceSteps.length },
     { kind: 'comparison', score: signals.fullComparisonRows * 2 },
     { kind: 'concept-map', score: signals.relations.length },
   ].filter((c) => kindSupport(c.kind, signals));
-  if (scored.length === 0) return null;
   scored.sort((a, b) => b.score - a.score);
-  return scored[0].kind;
+  return scored.map((c) => c.kind);
+}
+
+/** Pick the strongest supported visual; null when nothing qualifies. */
+export function chooseKind(signals) {
+  return rankedKinds(signals)[0] ?? null;
 }
 
 // --- local (extractive) builders --------------------------------------------
@@ -413,11 +484,27 @@ export function chooseKind(signals) {
  * Two nodes quoting the same sentence read as a copy-paste error, which is what
  * a map of "tables", "columns" and "database" used to look like.
  */
-function findTermSentence(stem, entries, usedTexts) {
-  // Prefer a sentence that defines the term over a passing mention.
+const CONNECTION_VERB =
+  /\b(guarantees|ensures|means|refers to|determines|states|describes|defines|represents|allows|permits|prevents|requires|converts|produces|stores|measures|consists of)\b/i;
+
+function escapeForRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function findTermSentence(term, entries, usedTexts) {
+  // Prefer a sentence that defines the term over a passing mention, and for a
+  // multi-word term ("Read committed") prefer a sentence that names the whole
+  // term, so the node never quotes a different isolation level's sentence.
+  const stem = typeof term === 'string' ? term : term.stem;
+  const phrase = typeof term === 'string' ? '' : String(term.term ?? '').trim();
+  const phraseRe = phrase
+    ? new RegExp(`(?<![\\p{L}\\p{N}])${escapeForRegExp(phrase)}(?![\\p{L}\\p{N}])`, 'iu')
+    : null;
   const mentioning = entries.filter((e) => e.stems.has(stem) && e.text.length >= 30);
-  const defining = mentioning.filter((e) => DEFINITION_HINTS.some((re) => re.test(e.text)));
-  const pool = [...defining, ...mentioning];
+  const phrased = phraseRe ? mentioning.filter((e) => phraseRe.test(e.text)) : mentioning;
+  const base = phrased.length > 0 ? phrased : mentioning;
+  const defining = base.filter((e) => DEFINITION_HINTS.some((re) => re.test(e.text)) || CONNECTION_VERB.test(e.text));
+  const pool = [...defining, ...base, ...mentioning];
   return pool.find((e) => !usedTexts.has(e.text.toLowerCase())) ?? null;
 }
 
@@ -434,7 +521,7 @@ export function buildLocalConceptMap({ signals }) {
   const stemToId = new Map();
   const usedTexts = new Set();
   for (const term of signals.nodeTerms) {
-    const source = findTermSentence(term.stem, entries, usedTexts);
+    const source = findTermSentence(term, entries, usedTexts);
     if (!source) continue;
     usedTexts.add(source.text.toLowerCase());
     const id = nodeId('concept-map', nodes.length);
@@ -472,7 +559,29 @@ export function buildLocalConceptMap({ signals }) {
   }
   if (edges.length < MIN_MAP_EDGES) return null;
 
-  return { kind: 'concept-map', nodes, edges };
+  // Drop isolated terms from other documents: a concept map titled after one
+  // topic should not show an unconnected node from an unrelated file.
+  const connected = new Set();
+  for (const edge of edges) {
+    connected.add(edge.from);
+    connected.add(edge.to);
+  }
+  const idMap = new Map();
+  const keptNodes = [];
+  for (const node of nodes) {
+    if (!connected.has(node.id)) continue;
+    const nextId = nodeId('concept-map', keptNodes.length);
+    idMap.set(node.id, nextId);
+    keptNodes.push({ ...node, id: nextId });
+  }
+  if (keptNodes.length < MIN_MAP_NODES) return null;
+  const keptEdges = edges.map((edge) => ({
+    ...edge,
+    from: idMap.get(edge.from),
+    to: idMap.get(edge.to),
+  }));
+
+  return { kind: 'concept-map', nodes: keptNodes, edges: keptEdges };
 }
 
 /** Flowchart: ordered-step sentences, in the order the source gives them. */
@@ -687,15 +796,17 @@ export function normaliseAiVisual(raw, kind, passages) {
         dropped += 1;
         continue;
       }
-      if (edge?.label && !labelIsInSources(edge.label, sourceIds)) {
-        dropped += 1;
-        continue;
-      }
+      // An edge label is decoration. Keep the link when both ends are named
+      // in the same cited passage, but show a label only when the passage
+      // contains it; otherwise one invented verb throws away a correct map.
+      const edgeLabel = edge?.label && labelIsInSources(edge.label, sourceIds)
+        ? clip(edge.label, 40)
+        : null;
       const pair = [from, to].sort().join('|');
       if (seen.has(pair)) continue;
       seen.add(pair);
       sourceIds.forEach((s) => used.add(s));
-      edges.push({ from, to, label: edge?.label ? clip(edge.label, 40) : null, sourceIds });
+      edges.push({ from, to, label: edgeLabel, sourceIds });
     }
     if (nodes.length < MIN_MAP_NODES || edges.length < MIN_MAP_EDGES) return { visual: null, dropped };
     return { visual: { kind, nodes, edges }, dropped };
@@ -1062,7 +1173,10 @@ export function createVisualsService({ retrieval, provider, config, logger, stor
     let fallback = null;
     let aiExplanation = null;
     let aiTitle = '';
-    const usedKindLabel = KIND_LABEL[resolvedKind];
+    let usedKindLabel = KIND_LABEL[resolvedKind];
+    const localAlternatives = requestedKind
+      ? []
+      : rankedKinds(signals).filter((kind) => kind !== resolvedKind);
 
     if (provider) {
       try {
@@ -1163,6 +1277,27 @@ export function createVisualsService({ retrieval, provider, config, logger, stor
 
     if (visual === null) {
       visual = buildLocal();
+      if (visual === null && localAlternatives.length > 0) {
+        // Auto mode picked the strongest signal, but the strict local builder
+        // can be harder to satisfy than the cheap support check. Try the other
+        // supported shapes instead of refusing the whole request.
+        for (const kind of localAlternatives) {
+          const alternative = LOCAL_BUILDERS[kind]({ passages, signals });
+          if (!alternative) continue;
+          warnings.push({
+            code: 'visual_kind_fallback',
+            message: `A ${usedKindLabel.toLowerCase()} could not be built with every part cited from your material, so a ${KIND_LABEL[kind].toLowerCase()} was built instead.`,
+          });
+          visual = alternative;
+          resolvedKind = kind;
+          usedKindLabel = KIND_LABEL[kind];
+          // The model's explanation and title described the old kind.
+          aiExplanation = null;
+          aiTitle = '';
+          fallback = null;
+          break;
+        }
+      }
       if (visual === null) {
         // The AI picture was unusable AND the local thresholds are not met
         // either.
@@ -1173,6 +1308,7 @@ export function createVisualsService({ retrieval, provider, config, logger, stor
           details: { found, supported, requested: requestedKind },
         };
       }
+      visual.kind = resolvedKind;
     }
 
     // --- the teaching layer --------------------------------------------------

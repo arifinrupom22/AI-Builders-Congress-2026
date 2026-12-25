@@ -28,3 +28,7 @@ services:
       # The SPA served by this service is same-origin, so it is not required.
       - key: CORS_ALLOWED_ORIGINS
         sync: false
+      # Public Web3Forms access key for Settings feedback email. Inlined into
+      # the frontend at build time; set it in the Render dashboard.
+      - key: VITE_WEB3FORMS_ACCESS_KEY
+        sync: false

@@ -20,8 +20,13 @@ import { ANSWER_MODES, ANSWER_LENGTHS, DEFAULT_MODE, DEFAULT_LENGTH } from '../a
 import { presentProfile, describeEducation } from '../learning/service.js';
 import { assertQuestionQuota, recordQuestionUsage } from '../entitlements/index.js';
 
+// Invisible format characters (zero-width spaces, bidi marks, BOM, soft
+// hyphen) make a blank question pass the length check.
+const cleanQuestion = (value) =>
+  typeof value === 'string' ? value.replace(/\p{Cf}/gu, '').trim() : value;
+
 const askSchema = z.object({
-  question: z.string().trim().min(2, 'Type a question first.').max(2000),
+  question: z.preprocess(cleanQuestion, z.string().min(2, 'Type a question first.').max(2000)),
   mode: z.enum(ANSWER_MODES.map((m) => m.id)).default(DEFAULT_MODE),
   length: z.enum(ANSWER_LENGTHS.map((l) => l.id)).default(DEFAULT_LENGTH),
   materialIds: z.array(z.string().trim()).max(50).nullable().optional(),
@@ -170,6 +175,8 @@ export function chatRouter({ store, teacher, config }) {
           materialIds,
           generationMode: result.generationMode,
           kind: result.kind,
+          answerBasis: result.answerBasis ?? null,
+          verification: result.verification ?? null,
           // A generated practice set is stored with its answer so the review
           // page survives a reload. Quiz mode keeps that answer hidden in the UI.
           practice: result.practice ?? null,

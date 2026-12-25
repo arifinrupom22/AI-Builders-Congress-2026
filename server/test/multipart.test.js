@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCore } from './helpers/harness.js';
 import { ingestMaterial } from '../src/documents/ingest.js';
-import { splitMultiPartQuestion } from '../src/ai/multiPart.js';
+import { splitMultiPartQuestion, findMissingMultiPartParts } from '../src/ai/multiPart.js';
 
 async function seed(core, learnerId, name, text) {
   const result = await ingestMaterial({
@@ -61,6 +61,34 @@ test('multi-part splitter: splits compound questions in Bangla, English and Bang
     splitMultiPartQuestion('Process ki ar deadlock keno hoy?').parts,
     ['Process ki?', 'deadlock keno hoy?'],
   );
+});
+
+test('missing-part check notices an unanswered component, including when it cites the other passage', () => {
+  const parts = [
+    { query: 'What is a process?', supported: true, topPassageIds: ['p-process'] },
+    { query: 'why does deadlock happen?', supported: true, topPassageIds: ['p-deadlock'] },
+  ];
+  const partial = findMissingMultiPartParts({
+    answerText: 'A process is a running program that owns its own memory [S1].',
+    parts,
+    citedPassageIds: ['p-process'],
+  });
+  assert.deepEqual(partial.map((part) => part.query), ['why does deadlock happen?']);
+
+  const complete = findMissingMultiPartParts({
+    answerText: 'A process is a running program. A deadlock happens when processes wait forever.',
+    parts,
+    citedPassageIds: ['p-process', 'p-deadlock'],
+  });
+  assert.equal(complete.length, 0);
+
+  // A translated answer can cover a part by citing that part's own top passage.
+  const translated = findMissingMultiPartParts({
+    answerText: 'একটি প্রসেস হলো চলমান প্রোগ্রাম।',
+    parts,
+    citedPassageIds: ['p-process', 'p-deadlock'],
+  });
+  assert.equal(translated.length, 0);
 });
 
 test('multi-part splitter: leaves single-clause questions intact', () => {

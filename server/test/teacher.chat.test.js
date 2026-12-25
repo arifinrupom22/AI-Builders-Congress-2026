@@ -27,6 +27,7 @@ import {
   buildConversationMessages,
   comparisonFormatBlock,
   normaliseAnswerFormat,
+  isMathQuestion,
 } from '../src/ai/prompts.js';
 
 const passage = {
@@ -316,7 +317,17 @@ test('follow-ups are recognised so they continue the previous topic', () => {
   for (const text of ['aro bolo', 'eta bujhlam na', 'example dao', 'why?', 'explain more', 'aro', 'এই আলোক শক্তি পরে কোথায় লাগে?']) {
     assert.equal(isFollowUp(text), true, `${text} should be a follow-up`);
   }
-  for (const text of ['what is photosynthesis', 'algorithm ki', 'explain time complexity with an example']) {
+  for (const text of [
+    'what is photosynthesis',
+    'algorithm ki',
+    'explain time complexity with an example',
+    'Why is the sky blue?',
+    'Why does photosynthesis need light?',
+    'Example of Newton second law',
+    'More about DNA',
+    'Again explain osmosis',
+    'Next question: what is mitosis?',
+  ]) {
     assert.equal(isFollowUp(text), false, `${text} names its own topic`);
   }
 });
@@ -382,6 +393,64 @@ test('LaTeX maths becomes readable symbols, including multi-character powers', (
   assert.match(formatted, /\(A\+B\)\u00b2 = A\u00b2 \+ 2AB \+ B\u00b2/);
   assert.match(formatted, /x\u00b9\u00b2 \+ y\u2082 = \u221a\(9\) = 3 \u00d7 3/);
   assert.doesNotMatch(formatted, /\\times|\\sqrt|\^2/);
+});
+
+test('display commands, dfrac, sizing and nested fractions become readable maths', () => {
+  const raw = String.raw`**Derivative:** \dfrac{d}{dx}\bigl(x^3+2x\bigr)=3x^2+2, and \displaystyle x=\frac{-b \pm \sqrt{b^2-4ac}}{2a}. Nested \frac{\frac{1}{2}}{3}, \boxed{x^{2a}}, \left(x+1\right), 90^{\circ}.`;
+  const formatted = normaliseAnswerFormat(raw, 'en');
+  assert.match(formatted, /\(d\)\/\(dx\)\(x\u00b3\+2x\)=3x\u00b2\+2/);
+  assert.match(formatted, /x=\(-b \u00b1 \u221a\(b\u00b2-4ac\)\)\/\(2a\)/);
+  assert.match(formatted, /\(\(1\)\/\(2\)\)\/\(3\)/);
+  assert.match(formatted, /x\^\(2a\)/);
+  assert.match(formatted, /\(x\+1\)/);
+  assert.match(formatted, /90\u00b0/);
+  assert.doesNotMatch(formatted, /\\[a-zA-Z]/);
+
+  // A subtraction after a power is not part of the exponent.
+  const quadratic = normaliseAnswerFormat('x^2-5x+6=0', 'en');
+  assert.equal(quadratic, 'x\u00b2-5x+6=0');
+
+  // Narrow no-break spaces from the model become normal spaces.
+  assert.equal(
+    normaliseAnswerFormat('\u09b8\u09ae\u09c0\u0995\u09b0\u09a3\u202f2x + 3 = 11\u202f\u098f\u0995\u099f\u09bf\u0964', 'bn'),
+    '\u09b8\u09ae\u09c0\u0995\u09b0\u09a3 2x + 3 = 11 \u098f\u0995\u099f\u09bf\u0964',
+  );
+
+  // A backslash inside inline code is not maths and must stay unchanged.
+  assert.match(normaliseAnswerFormat('Use `C:\\temp` here.', 'en'), /`C:\\temp`/);
+
+  // LaTeX line breaks, with or without a spacing argument, become real breaks.
+  const broken = normaliseAnswerFormat(String.raw`(Equation 1)\\[2mm]
+x
+
+A = 15/20 \\
+B`, 'en');
+  assert.doesNotMatch(broken, /\\/);
+  assert.match(broken, /\(Equation 1\)\n+x/);
+  assert.match(broken, /15\/20\s+B/);
+});
+
+test('a calculation prompt asks for one verified answer at the end', () => {
+  assert.equal(isMathQuestion('Solve 2x^2 - 7x + 3 = 0 using the quadratic formula.'), true);
+  assert.equal(isMathQuestion('\u09b8\u09ae\u09be\u09a7\u09be\u09a8 \u0995\u09b0\u09cb: 3x - 7 = 14'), true);
+  assert.equal(isMathQuestion('What is photosynthesis?'), false);
+
+  const mathMessages = buildGeneralMessages({
+    question: 'Solve 2x^2 - 7x + 3 = 0 using the quadratic formula.',
+    mode: 'simple',
+    length: 'standard',
+    language: 'en',
+  });
+  assert.match(mathMessages[1].content, /MATHS SOLUTION SHAPE/);
+  assert.match(mathMessages[1].content, /no second different answer/);
+
+  const plainMessages = buildGeneralMessages({
+    question: 'What is photosynthesis?',
+    mode: 'simple',
+    length: 'standard',
+    language: 'en',
+  });
+  assert.doesNotMatch(plainMessages[1].content, /MATHS SOLUTION SHAPE/);
 });
 
 test('the grounded prompt carries the earlier turns', () => {

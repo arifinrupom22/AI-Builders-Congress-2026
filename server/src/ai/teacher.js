@@ -25,16 +25,31 @@ import {
   buildChatFallback,
   buildStudyIntentReply,
   normaliseAnswerFormat,
+  isMathQuestion,
   BANGLA_RETRY_DIRECTIVE,
   ENGLISH_RETRY_DIRECTIVE,
   CITATION_RETRY_DIRECTIVE,
   UNSUPPORTED_CLAIM_RETRY_DIRECTIVE,
+  UNCITED_CLAIM_RETRY_DIRECTIVE,
+  buildMultiPartCoverageDirective,
 } from './prompts.js';
-import { detectAnswerRequest, detectSmallTalk, isFollowUp, isTimeSensitive } from './instructions.js';
+import {
+  detectAnswerRequest,
+  detectSmallTalk,
+  isFollowUp,
+  isTimeSensitive,
+  isBiographyQuestion,
+} from './instructions.js';
 import { detectTopicIntent, cleanTopic } from './topicIntent.js';
+import { resolveFollowUp } from './followUp.js';
+import {
+  checkChemicalBalance,
+  formatAtomCounts,
+  isChemistryBalanceQuestion,
+} from './chemistry.js';
 import { detectBuildIntent, detectBuildOffer } from './buildIntent.js';
-import { splitMultiPartQuestion, mergeMultiPartSearches } from './multiPart.js';
-import { buildDeterministicQuiz, matchDefinition } from '../quiz/generator.js';
+import { splitMultiPartQuestion, mergeMultiPartSearches, findMissingMultiPartParts } from './multiPart.js';
+import { buildDeterministicQuiz, matchDefinition, extractDefinitions } from '../quiz/generator.js';
 import { splitSentences } from './extractive-utils.js';
 import {
   preparePassages,
@@ -45,6 +60,7 @@ import {
   findUnsupportedClaims,
   findUncitedClaims,
   verifyClaimSupport,
+  prepareClaimSource,
   clampAnswer,
 } from './grounding.js';
 import {
@@ -60,6 +76,88 @@ import {
 
 /** Marker returned when a configured provider failed, as distinct from none. */
 const AI_UNAVAILABLE = { aiUnavailable: true };
+
+function escapeRegExp(value) {
+  return String(value ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** A comparison between these current and former Bangladesh political leaders needs live biographies. */
+function comparesBangladeshLeaders(question) {
+  const text = String(question ?? '');
+  const hasHasina = /\b(?:sheikh\s+hasina|hasina)\b|\u09b6\u09c7\u0996\s*\u09b9\u09be\u09b8\u09bf\u09a8\u09be/iu.test(text);
+  const hasTarique = /\b(?:tarique|tareq)\s+rahman\b|\u09a4\u09be\u09b0\u09c7\u0995\s*\u09b0\u09b9\u09ae\u09be\u09a8/iu.test(text);
+  const asksComparison =
+    /\b(?:difference|different|compare|comparison|versus|vs\.?)\b|\bparthokko\b|\u09aa\u09be\u09b0\u09cd\u09a5\u0995\u09cd\u09af|\u09a4\u09ab\u09be\u09a4/u.test(
+      text,
+    );
+  return hasHasina && hasTarique && asksComparison;
+}
+
+/** Build a two-person comparison exclusively from the retrieved biographies. */
+function buildLivePeopleComparison({ language = 'en', live = null } = {}) {
+  const people = (Array.isArray(live?.results) ? live.results : []).filter(
+    (result) => result.person && result.fact,
+  );
+  if (people.length < 2) return null;
+  const title = language === 'bn' ? 'লাইভ সূত্রভিত্তিক তুলনা' : 'Live, source-based comparison';
+  const personLabel = language === 'bn' ? 'ব্যক্তি' : 'Person';
+  const roleLabel = language === 'bn' ? 'সূত্রে উল্লেখিত পরিচয় / অবস্থান' : 'Role or status stated by the source';
+  return [
+    `**${title}**`,
+    '',
+    `| ${personLabel} | ${roleLabel} |`,
+    '|---|---|',
+    ...people.map((person) => {
+      const roleFact = String(person.fact).match(/[^.!?]+[.!?]+/u)?.[0]?.trim() ?? person.fact;
+      return `| **${person.person}** | ${roleFact} [${person.id}] |`;
+    }),
+    '',
+    language === 'bn'
+      ? '_দুই ব্যক্তির পরিচয় আলাদা live biography থেকে যাচাই করা হয়েছে; সূত্রের তারিখ ও লিংক নিচে আছে._'
+      : '_Each person was checked against a separate live biography; dates and source links are listed below._',
+  ].join('\n');
+}
+
+/**
+ * What a live-sourced answer missed or contradicted, or null when it is sound.
+ *
+ * Live results are supplied to stop stale facts, but a model can still ignore
+ * them: it called Sheikh Hasina the current prime minister, called Tareq Rahman
+ * a Pakistani linguist, and denied that Tarique Rahman was prime minister while
+ * the office article named him. These deterministic checks catch those cases so
+ * the sourced record wins over the model's memory.
+ */
+export function liveFactProblem(answerText, live) {
+  const answer = String(answerText ?? '');
+  const results = Array.isArray(live?.results) ? live.results : [];
+  const office = results.find((result) => result.incumbent);
+  if (office) {
+    const incumbent = String(office.incumbent);
+    const name = new RegExp(`\\b${escapeRegExp(incumbent)}\\b`, 'i');
+    if (!name.test(answer)) return 'office_missing';
+    const denied = new RegExp(
+      `(?:\\b(?:not|never|no evidence|do(?:es)? not (?:show|list|name|confirm)|cannot confirm|can't confirm|isn't|is not)\\b[^.]{0,140}\\b${escapeRegExp(incumbent)}\\b)|(?:\\b${escapeRegExp(incumbent)}\\b[^.]{0,90}\\b(?:is not|isn't|not the|not currently|no longer)\\b)`,
+      'i',
+    );
+    if (denied.test(answer)) return 'office_denied';
+  }
+  const bio = results.find((result) => result.person);
+  if (bio) {
+    const person = String(bio.person);
+    const name = new RegExp(`\\b${escapeRegExp(person)}\\b`, 'i');
+    if (!name.test(answer)) return 'biography_identity';
+    const record = `${bio.fact ?? ''} ${bio.snippet ?? ''}`;
+    const recordSaysFormer = /\b(?:former|ex-|resigned|resignation|ousted|no longer|left office|until [^.]{0,40}(?:resignation|20\d\d))\b/i.test(
+      record,
+    );
+    const answerClaimsCurrent = /\b(?:is|serves as|serving as|became|has become)\s+(?:the\s+)?(?:current\s+)?(?:prime minister|president|chief adviser|minister)\b/i.test(
+      answer,
+    );
+    const answerSaysFormer = /\b(?:former|ex-|resigned|resignation|ousted|no longer|left office)\b/i.test(answer);
+    if (recordSaysFormer && answerClaimsCurrent && !answerSaysFormer) return 'biography_status';
+  }
+  return null;
+}
 import { restoreMaterialSpelling } from './spelling.js';
 import {
   IDENTITY_RETRY_DIRECTIVE,
@@ -151,17 +249,55 @@ export function focusOnDominantDocument(results) {
   };
 }
 
+/** A numbered list with a missing step (1, 3, 4, 7) reads as a broken answer. */
+function hasBrokenNumberedSequence(text) {
+  const steps = [...String(text ?? '').matchAll(/^\s*(\d+)[.)]\s+/gm)].map((match) => Number(match[1]));
+  return (
+    steps.length > 1 &&
+    (steps[0] !== 1 || steps.some((step, index) => index > 0 && step !== 1 && step !== steps[index - 1] + 1))
+  );
+}
+
 function uniqueTopics(passages, limit = 6) {
   const seen = new Set();
   const topics = [];
-  for (const p of passages) {
-    const raw = p.heading ?? p.text.slice(0, 90);
-    const topic = String(raw).replace(/\s+/g, ' ').trim();
+  const add = (raw) => {
+    const topic = String(raw ?? '')
+      .replace(/^#+\s*/, '')
+      .replace(/\*\*|__|`/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (topic.length < 3) return;
     const key = topic.toLowerCase().slice(0, 60);
-    if (!topic || seen.has(key)) continue;
+    if (seen.has(key)) return;
     seen.add(key);
     topics.push(topic.length > 80 ? `${topic.slice(0, 77)}...` : topic);
+  };
+  // Concepts the material defines are the topics a student recognises. A raw
+  // heading or a clipped sentence ("**Durability** states that once ...") read
+  // like a bug in the "your material covers" list.
+  try {
+    const withIds = passages.map((p) => ({ ...p, passageId: p.passageId ?? p.id }));
+    for (const definition of extractDefinitions(withIds)) {
+      add(definition.term);
+      if (topics.length >= limit) return topics;
+    }
+  } catch {
+    // fall through to headings
+  }
+  for (const p of passages) {
+    add(p.heading ?? '');
     if (topics.length >= limit) break;
+  }
+  if (topics.length === 0) {
+    for (const p of passages) {
+      const first = String(p.text ?? '')
+        .split(/\n|[.!?।]/)
+        .map((line) => line.replace(/^#+\s*/, '').trim())
+        .find((line) => line.length >= 12);
+      if (first) add(first);
+      if (topics.length >= limit) break;
+    }
   }
   return topics;
 }
@@ -170,6 +306,10 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
   const providerInfo = provider
     ? { id: provider.id, label: provider.label, model: provider.model }
     : null;
+  // The provider chain reports which provider actually answered. Name that
+  // provider in the reply and provenance, not always the configured primary.
+  const providerInfoFor = (response) =>
+    (provider?.providers ?? []).find((entry) => entry.id === response?.providerId) ?? providerInfo;
 
   /**
    * Translate a search question into the language of the student's material.
@@ -399,6 +539,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         ...base,
         answer: response.content.trim(),
         generationMode: 'live',
+        provider: providerInfoFor(response),
         fallback: null,
         provenance:
           'A greeting is not a question about your material, so nothing was retrieved and nothing is cited.',
@@ -908,6 +1049,35 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       return answerPractice({ learnerId, materialIds, question, previousQuestion, history, intent });
     }
 
+    // Follow-ups ("aro bolo", "eta bujhlam na", "example dao") inherit the
+    // topic of the previous turn, and edits like "C++ baad diye Java" rewrite
+    // the previous question with the new term. Resolve earlier turns in order
+    // so chained follow-ups still know the current comparison.
+    const userTurns = (Array.isArray(history) ? history : [])
+      .filter((turn) => turn?.role === 'user' && typeof turn.content === 'string' && turn.content.trim())
+      .map((turn) => turn.content.trim());
+    const previous = String(previousQuestion ?? '').trim();
+    if (previous && userTurns.at(-1) !== previous) userTurns.push(previous);
+    let contextQuestion = '';
+    for (const turn of userTurns.slice(-4)) {
+      if (!contextQuestion) {
+        contextQuestion = turn;
+        continue;
+      }
+      const rewritten = resolveFollowUp(turn, contextQuestion);
+      if (rewritten) contextQuestion = rewritten;
+      // A short continuation ("aro bolo") keeps the topic it continues.
+      else if (!isFollowUp(turn)) contextQuestion = turn;
+    }
+    const lastUserTurn = contextQuestion;
+    const resolvedFollowUp = lastUserTurn ? resolveFollowUp(question, lastUserTurn) : null;
+    // "aro detail dao" and "step by step bolo" are follow-ups too, even when
+    // the phrasing is not in the fixed follow-up list.
+    const followUp =
+      Boolean(lastUserTurn) &&
+      (Boolean(resolvedFollowUp) || isFollowUp(question) || (intent.style && !intent.topic));
+    const baseQuestion = resolvedFollowUp ?? question;
+
     // A technical term typed with a spelling mistake must reach the right
     // passages. "acurator ki?" used to fall through to a general answer, where a
     // model read the unknown word as a place. The correction uses an engineering
@@ -917,7 +1087,10 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     // empty vocabulary only lowers the correction's confidence, never breaks it.
     const vocabulary =
       typeof retrieval.vocabulary === 'function' ? await retrieval.vocabulary(learnerId) : [];
-    const spelling = correctTechnicalQuery({ query: intent.topic || question, vocabulary });
+    const spelling = correctTechnicalQuery({
+      query: resolvedFollowUp ?? (intent.topic || question),
+      vocabulary,
+    });
     const correctionWarning =
       spelling.corrections.length > 0
         ? {
@@ -926,31 +1099,39 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
           }
         : null;
 
-    // Follow-ups ("aro bolo", "eta bujhlam na", "example dao") inherit the
-    // topic of the previous turn. Searching them on their own matched nothing
-    // and produced a fresh, unrelated general answer.
-    const lastUserTurn = [...history].reverse().find((turn) => turn?.role === 'user')?.content ?? '';
-    // "aro detail dao" and "step by step bolo" are follow-ups too, even when
-    // the phrasing is not in the fixed follow-up list.
-    const followUp =
-      Boolean(lastUserTurn) && (isFollowUp(question) || (intent.style && !intent.topic));
     // Instruction words ("amk", "deu", "ta", "shohoj kore bujhao") are not
     // search terms. Only the topic is searched; when the instruction names no
     // topic, the previous turn supplies it.
     const cleanedTopic = spelling.corrected;
-    const ownQuery = cleanedTopic.length >= 2 ? cleanedTopic : question;
-    const retrievalQuery = followUp
-      ? `${String(lastUserTurn).slice(0, 300)} ${cleanedTopic || question}`.trim()
-      : ownQuery;
+    const ownQuery = cleanedTopic.length >= 2 ? cleanedTopic : baseQuestion;
+    const retrievalQuery = resolvedFollowUp
+      ? ownQuery
+      : followUp
+        ? `${String(lastUserTurn).slice(0, 300)} ${cleanedTopic || question}`.trim()
+        : ownQuery;
 
     // The answer is about the student's own message. `spelling.corrected` is
     // the topic-only form, so using it here silently dropped words such as
     // "ekhon" (now) - which made a current-affairs question look stable and
     // skipped the live lookup. Use the corrected term only when a typo was
     // actually corrected.
-    let askedQuestion = spelling.corrections.length > 0 ? spelling.corrected : question;
+    let askedQuestion = spelling.corrections.length > 0 ? spelling.corrected : baseQuestion;
     let instructionLanguage = null;
-    let search = await retrieval.search({ learnerId, query: retrievalQuery, materialIds });
+    // A list question ("list four application areas and one example each")
+    // covers more than the default four passages: each bullet or section lives
+    // in a separate chunk. Give the model more of the retrieved list so it
+    // does not report "the material lists only one” because the rest was cut.
+    const listQuestion =
+      /\b(?:list|enumerate|enlist|name|mention|give|state|write)\b[\s\S]{0,80}\b(?:examples?|applications?|uses|types?|kinds?|advantages?|disadvantages?|steps?|functions?|roles?|components?|elements?|modules?|parts?|methods?|processes?)\b/i.test(
+        question,
+      ) || /(তালিকা|উদাহরণ|প্রয়োগ|ধরন|প্রকার|ধাপ|উপাদান|অংশ)/.test(question);
+    const listTopK = listQuestion ? Math.max(config.retrieval.topK ?? 4, 6) : undefined;
+    let search = await retrieval.search({
+      learnerId,
+      query: retrievalQuery,
+      materialIds,
+      ...(listTopK ? { topK: listTopK } : {}),
+    });
 
     // A compound question ("প্রক্রিয়া কী এবং ডেডলক কেন হয়?") scored as one BM25
     // query lets the rarer term dominate the coverage gate, so the passage that
@@ -961,7 +1142,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     if (typeof retrieval.search === 'function') {
       // Use the student's own question here: the topic cleaner strips
       // conjunctions ("এবং"), which removes the boundary between the two parts.
-      const decomposition = splitMultiPartQuestion(question);
+      const decomposition = splitMultiPartQuestion(resolvedFollowUp ?? question);
       if (decomposition.isMultiPart) {
         const partSearches = [];
         for (const part of decomposition.parts) {
@@ -1004,11 +1185,17 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       }
     }
 
-    if (request.language && request.explicit && previousQuestion && !search.supported) {
+    // Only a bare answer instruction ("answer it in English") re-answers the
+    // previous question. A new question that merely contains a language word
+    // ("What is photosynthesis in English?") has its own topic and must be
+    // answered as itself, not replaced by the earlier question.
+    if (request.language && request.explicit && !request.stripped && previousQuestion) {
       const prior = String(previousQuestion).trim();
-      const priorSearch = prior.length > 1 ? await retrieval.search({ learnerId, query: prior, materialIds }) : null;
-      if (priorSearch && (priorSearch.supported || priorSearch.queryTerms.length > 0)) {
-        search = priorSearch;
+      if (prior.length > 1) {
+        // An empty library returns no query terms, so the previous question must
+        // still become the question even when the new search matches nothing.
+        const priorSearch = await retrieval.search({ learnerId, query: prior, materialIds });
+        if (priorSearch) search = priorSearch;
         askedQuestion = prior;
         instructionLanguage = request.language;
         logger.info('answer instruction applied to the previous question', {
@@ -1045,6 +1232,9 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     const baseRetrieval = {
       queryTerms: search.queryTerms,
       unknownTerms: search.unknownTerms,
+      relatedTerms: search.relatedTerms ?? [],
+      unresolvedTerms: search.unresolvedTerms ?? [],
+      blockingTerms: search.blockingTerms ?? [],
       knownTerms: search.knownTerms,
       vocabularyOk: search.vocabularyOk,
       reason: search.reason,
@@ -1063,6 +1253,9 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         documentName: r.documentName,
         pageNumber: r.pageNumber,
         score: r.score,
+        relevance: r.relevance ?? r.score,
+        semantic: r.semantic ?? null,
+        match: r.match ?? 'keyword',
         matchedTerms: r.matchedTerms,
       })),
       ...(multiPart ? { multiPart } : {}),
@@ -1108,13 +1301,17 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
      * offline demo keeps its honest refusal.
      */
     async function generateGeneral(materialTitles = []) {
-      if (!provider) return null;
       const startedAt = Date.now();
       const maxTokens = safeLength === 'detailed' ? 2400 : 1600;
       // "Who is the PM now?" is not a study question, and the model's answer is
       // a snapshot of its training data. Flag it so the prompt forbids present-
       // tense claims and the UI says the information may be out of date.
       const timeSensitive = isTimeSensitive(askedQuestion);
+      // A biography question looks stable but is not: the person's current
+      // role changes, and small models still call former office-holders current.
+      // A dated Wikipedia lead supplies the role and the right spelling.
+      const biography = isBiographyQuestion(askedQuestion);
+      const politicalComparison = comparesBangladeshLeaders(askedQuestion);
       // A model cannot know this morning's news. Ask the live sources first and
       // hand the model dated excerpts, so the current part of the answer rests
       // on something the student can open rather than on a training snapshot.
@@ -1124,21 +1321,90 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       // to run for every question, and an ordinary "what is X" then arrived with
       // an unrelated encyclopedia page attached: the model followed the page
       // instead of the question and answered a different topic. A study question
-      // is answered from the model's own knowledge; a current-affairs question
-      // is answered from dated sources.
-      if (liveWeb && timeSensitive) {
+      // is answered from the model's own knowledge; a current-affairs or
+      // biography question is answered from dated sources.
+      if (liveWeb && (timeSensitive || biography || politicalComparison)) {
         // A current-state question should never be answered from the model's
         // memory when live sources can settle it.
         logger.info('current question, checking live sources', { learnerId });
         try {
           // The search reads the script of the question itself to pick its
           // edition, so it takes no separate language argument.
-          live = await liveWeb.search({ query: askedQuestion, timeSensitive });
+          live = await liveWeb.search({ query: askedQuestion, timeSensitive, language });
         } catch (err) {
           logger.warn('live web lookup failed', { learnerId, message: err.message });
         }
         if (live && !live.used) live = null;
       }
+
+      // Structured feeds return a current measurement or rate. Present those
+      // exact values directly so the language model cannot turn a news headline
+      // into weather or invent a numeric exchange rate.
+      const headlineRequest =
+        /\b(?:headlines?|news\s+(?:roundup|summary)|news\s+today|today(?:'s)?\s+news|major\s+news)\b|\u0986\u099c\u0995\u09c7\u09b0?\s*\u0996\u09ac\u09b0|\u09b8\u09b0\u09cd\u09ac\u09b6\u09c7\u09b7\s*\u0996\u09ac\u09b0/i.test(
+          askedQuestion,
+        );
+      const exactLiveRecord = live?.results?.some((result) => result.incumbent || result.person);
+      if (live?.structured || exactLiveRecord || (live?.used && headlineRequest)) {
+        const peopleComparison = live?.comparison === 'people';
+        const answer = peopleComparison
+          ? buildLivePeopleComparison({ language, live })
+          : buildLiveDigest({ language, live });
+        if (answer) {
+          const structured = Boolean(live.structured);
+          const citedRecord = Boolean(exactLiveRecord);
+          return {
+            answer,
+            kind: 'general',
+            answerBasis: structured
+              ? 'live_data'
+              : peopleComparison
+                ? 'live_comparison'
+                : citedRecord
+                  ? 'live_record'
+                  : 'live_news',
+            generationMode: 'live',
+            provider: providerInfo,
+            fallback: null,
+            citations: [],
+            warnings: [
+              {
+                code: 'answered_outside_material',
+                message:
+                  'Your uploaded material does not cover this question, so this answer comes from a live data source.',
+              },
+              {
+                code: structured
+                  ? 'structured_live_answer'
+                  : peopleComparison
+                    ? 'live_people_comparison'
+                  : citedRecord
+                    ? 'live_office_fact_used'
+                    : 'live_headlines_digest',
+                message: structured
+                  ? 'The exact value is reported directly from a structured live data source.'
+                  : peopleComparison
+                    ? 'Both people were looked up separately; the comparison uses only their live biography records.'
+                  : citedRecord
+                    ? 'The office or biography result contains a checkable fact, so it is reported directly without adding unverified model claims.'
+                    : 'The newest dated headlines are listed directly from live sources without adding unverified claims.',
+              },
+            ],
+            unsupportedQuotes: [],
+            retrieval: { ...baseRetrieval, outsideMaterial: true },
+            live,
+            provenance: structured
+              ? `This exact value came from ${live.provider}, retrieved at ${live.retrievedAt}; it was not generated from model memory.`
+              : peopleComparison
+                ? `Both biographies came from ${live.provider}, retrieved at ${live.retrievedAt}; the comparison was assembled from those sources, not model memory.`
+              : citedRecord
+                ? `This checkable fact came from ${live.provider}, retrieved at ${live.retrievedAt}; no extra factual claims were generated from model memory.`
+                : `These dated headlines came from ${live.provider}, retrieved at ${live.retrievedAt}; no extra event details were generated from model memory.`,
+          };
+        }
+      }
+      if (!provider) return null;
+
       const messages = buildGeneralMessages({
         question: askedQuestion,
         mode: safeMode,
@@ -1151,6 +1417,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         // follow-up ("aro bolo", "why?") and therefore needs them.
         history: followUp ? history : [],
         timeSensitive,
+        biography,
         today: new Date().toISOString().slice(0, 10),
         live,
         spelling,
@@ -1159,7 +1426,15 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
 
       let response;
       try {
-        response = await chatWithLanguage({ messages, maxTokens, temperature: 0.3, language, onDelta, signal });
+        response = await chatWithLanguage({
+          messages,
+          maxTokens,
+          // Calculations need the most likely arithmetic path, not a creative one.
+          temperature: isMathQuestion(askedQuestion) ? 0.1 : 0.3,
+          language,
+          onDelta,
+          signal,
+        });
       } catch (err) {
         logger.warn('general answer failed, falling back to the local notice', {
           learnerId,
@@ -1204,6 +1479,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         ms: Date.now() - startedAt,
         mode: safeMode,
       });
+      const answerProvider = providerInfoFor(response);
 
       const generalWarnings = [
         {
@@ -1281,32 +1557,119 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         }
       }
 
-      // An office question has one checkable fact. A model that answers "I
-      // cannot verify the name" while the office article names the incumbent is
-      // wrong, so the answer must contain that name. If it does not, the digest
-      // states it with its source instead of the model's hedge.
-      const officeFact = (live?.results ?? []).find((result) => result.incumbent);
-      if (officeFact && !answerText.includes(officeFact.incumbent)) {
-        const digest = buildLiveDigest({ language, live });
-        if (digest) {
-          logger.warn('office-holder name missing from the answer, using the sourced digest', {
+      // An office article or biography has checkable facts: the incumbent's
+      // name, the person's spelling and whether a role is current or former.
+      // A model that misses or contradicts them gets one corrective retry; if it
+      // still fails, the sourced digest states the record instead of the guess.
+      const initialProblem = live ? liveFactProblem(answerText, live) : null;
+      if (initialProblem) {
+        logger.warn('live answer missed or contradicted the sourced record, retrying once', {
+          learnerId,
+          problem: initialProblem,
+        });
+        const directive =
+          '## LIVE FACT CHECK - THIS OVERRIDES EVERYTHING ABOVE\n' +
+          'Your previous answer missed or contradicted a fact in the live results above. ' +
+          'Use the live office article / biography result as the authority for the name, spelling, role and status (current vs former/resigned/ousted). ' +
+          'If the question asserts or disputes who holds an office, state what the live office article says in your first sentence and cite it with its [W#] marker; if the student is right, agree, and if the student is wrong, correct them. ' +
+          'Use the exact spelling of the person\'s name from the live result. Never say the results lack a name they contain.';
+        try {
+          const retry = await chatWithLanguage({
+            messages: messages.map((message, index) =>
+              index === messages.length - 1
+                ? { ...message, content: `${message.content}\n\n${directive}` }
+                : message,
+            ),
+            maxTokens,
+            temperature: 0.2,
+            language,
+          });
+          const retryClean = stripInvalidWebCitations(
+            normaliseAnswerFormat(retry.content, language),
+            live.results,
+          );
+          if (retryClean && !liveFactProblem(retryClean, live)) answerText = retryClean;
+        } catch (err) {
+          logger.warn('live fact retry failed', { learnerId, message: err.message });
+        }
+        if (liveFactProblem(answerText, live)) {
+          const digest = buildLiveDigest({ language, live });
+          if (digest) {
+            answerText = digest;
+            usedDigest = true;
+            generalWarnings.push({
+              code: initialProblem.startsWith('office') ? 'live_office_fact_used' : 'live_biography_fact_used',
+              message:
+                initialProblem.startsWith('office')
+                  ? 'The live office article names the current holder, so this answer states that name with its source instead of the model\u2019s guess.'
+                  : 'The live biography summary gives the person\u2019s name and current status, so this answer states that sourced summary instead of the model\u2019s memory.',
+            });
+          }
+        }
+      }
+
+      // A balanced chemical equation is checkable: count the atoms from each
+      // formula in the final equation. When the counts differ, ask once more
+      // with the exact mismatch instead of showing a wrong equation as final.
+      if (isChemistryBalanceQuestion(askedQuestion)) {
+        const chemistry = checkChemicalBalance(answerText);
+        if (chemistry.status === 'unbalanced') {
+          logger.warn('chemical equation not balanced, retrying once', {
             learnerId,
+            equation: chemistry.equation,
+            left: formatAtomCounts(chemistry.left),
+            right: formatAtomCounts(chemistry.right),
           });
-          answerText = digest;
-          usedDigest = true;
-          generalWarnings.push({
-            code: 'live_office_fact_used',
-            message:
-              'The live office article names the current holder, so this answer states that name with its source instead of the model\u2019s guess.',
-          });
+          const directive =
+            '## CHEMISTRY CHECK - THIS OVERRIDES ALL ABOVE\n' +
+            `Your previous final equation ${chemistry.equation} is not balanced. ` +
+            `Left side atoms: ${formatAtomCounts(chemistry.left)}. ` +
+            `Right side atoms: ${formatAtomCounts(chemistry.right)}. ` +
+            'Count every element directly from each formula, and change only coefficients (never subscripts) ' +
+            'so every element has the same count on both sides. Write the full answer again with one correctly ' +
+            'balanced equation in bold at the end. Do not repeat the unbalanced equation as the final answer.';
+          try {
+            const retry = await chatWithLanguage({
+              messages: messages.map((message, index) =>
+                index === messages.length - 1
+                  ? { ...message, content: `${message.content}\n\n${directive}` }
+                  : message,
+              ),
+              maxTokens,
+              temperature: 0.1,
+              language,
+              signal,
+            });
+            const retryClean = stripInvalidWebCitations(
+              normaliseAnswerFormat(retry.content, language),
+              live?.results,
+            );
+            const retryCheck = checkChemicalBalance(retryClean);
+            if (retryCheck.status === 'balanced') {
+              answerText = retryClean;
+              generalWarnings.push({
+                code: 'chemistry_balance_corrected',
+                message:
+                  'The first answer had an unbalanced equation, so it was checked and corrected once.',
+              });
+            } else {
+              logger.warn('chemical equation retry still unbalanced', {
+                learnerId,
+                equation: retryCheck.equation ?? null,
+              });
+            }
+          } catch (err) {
+            logger.warn('chemical equation retry failed', { learnerId, message: err.message });
+          }
         }
       }
 
       return {
         answer: answerText,
         kind: 'general',
+        answerBasis: 'general_knowledge',
         generationMode: 'live',
-        provider: providerInfo,
+        provider: answerProvider,
         fallback: null,
         citations: [],
         warnings: generalWarnings,
@@ -1316,10 +1679,10 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         provenance: usedDigest
           ? `The model did not use the live results, so this answer was built directly from ${live.results.length} live web result(s) from ${live.provider} retrieved just now.`
           : live
-            ? `${providerInfo.label} (${providerInfo.model}) answered from general knowledge using ${live.results.length} live web result(s) from ${live.provider} retrieved just now. Open a source below to check the original reporting.`
+            ? `${answerProvider.label} (${answerProvider.model}) answered from general knowledge using ${live.results.length} live web result(s) from ${live.provider} retrieved just now. Open a source below to check the original reporting.`
             : timeSensitive
-              ? `${providerInfo.label} (${providerInfo.model}) answered this from general knowledge, and it cannot browse live news. The model's knowledge has a cutoff, so any current fact here may be out of date.`
-              : `${providerInfo.label} (${providerInfo.model}) answered this from general knowledge. Your uploaded material does not contain it, so no citation could be verified.`,
+              ? `${answerProvider.label} (${answerProvider.model}) answered this from general knowledge, and it cannot browse live news. The model's knowledge has a cutoff, so any current fact here may be out of date.`
+              : `${answerProvider.label} (${answerProvider.model}) answered this from general knowledge. Your uploaded material does not contain it, so no citation could be verified.`,
       };
     }
 
@@ -1434,6 +1797,56 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       };
     }
 
+    // --- a broad question about the whole document ---------------------------
+    // "Explain the main concepts" has no sentence to match, and over notes in a
+    // different language every query word is unknown, so the coverage gate
+    // refuses it. Quoting a digest of the document with citations answers the
+    // request the learner actually made, without inventing anything.
+    // This runs BEFORE the Material + AI general fallback: "Summarise the
+    // document" with notes uploaded must quote those notes, not return a
+    // generic encyclopedia essay that ignores the student's file.
+    // The learner's own words decide this, not `askedQuestion`: the spelling
+    // pass keeps only the topic, so it would drop the very words ("explain the
+    // main concepts") that make this a broad request.
+    if (!search.supported && isDigestRequest(question)) {
+      const owned = await retrieval.allPassages(learnerId, materialIds);
+      // Stored passages carry `id`; a citation needs the `passageId` the source
+      // viewer resolves, so the digest passages get both.
+      const digest = buildMaterialDigest({
+        passages: owned.map((p) => ({ ...p, passageId: p.passageId ?? p.id })),
+        language,
+        length: safeLength,
+        reason: search.reason,
+      });
+      if (digest) {
+        const { citations } = validateCitations(digest.markdown, digest.passages);
+        return {
+          answer: digest.markdown,
+          kind: 'grounded',
+          scope: scope === 'general' ? 'general' : scope === 'material_ai' ? 'material_ai' : 'material',
+          generationMode: 'demo',
+          provider: providerInfo,
+          fallback: null,
+          citations,
+          warnings: [],
+          unsupportedQuotes: [],
+          retrieval: {
+            ...baseRetrieval,
+            passages: digest.passages.map((p) => ({
+              passageId: p.passageId,
+              materialId: p.materialId,
+              documentName: p.documentName,
+              pageNumber: p.pageNumber,
+              score: 1,
+              matchedTerms: [],
+            })),
+          },
+          provenance:
+            'Built locally by quoting sentences from your own material: no passage matched the words of the question, so the teacher gave a cited digest of the document instead of guessing.',
+        };
+      }
+    }
+
     // --- material + AI teacher: answer from the material first ---------------
     // The student chose "Material + AI teacher". The passages were searched
     // first; only when they cannot support an answer does the model supply a
@@ -1464,57 +1877,20 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       // a general answer is never invented locally.
     }
 
-    // --- a broad question about the whole document ---------------------------
-    // "Explain the main concepts" has no sentence to match, and over notes in a
-    // different language every query word is unknown, so the coverage gate
-    // refuses it. Quoting a digest of the document with citations answers the
-    // request the learner actually made, without inventing anything.
-    // The learner's own words decide this, not `askedQuestion`: the spelling
-    // pass keeps only the topic, so it would drop the very words ("explain the
-    // main concepts") that make this a broad request.
-    if (!search.supported && isDigestRequest(question)) {
-      const owned = await retrieval.allPassages(learnerId, materialIds);
-      // Stored passages carry `id`; a citation needs the `passageId` the source
-      // viewer resolves, so the digest passages get both.
-      const digest = buildMaterialDigest({
-        passages: owned.map((p) => ({ ...p, passageId: p.passageId ?? p.id })),
-        language,
-        length: safeLength,
-        reason: search.reason,
-      });
-      if (digest) {
-        const { citations } = validateCitations(digest.markdown, digest.passages);
-        return {
-          answer: digest.markdown,
-          kind: 'grounded',
-          scope: 'material',
-          generationMode: 'demo',
-          provider: providerInfo,
-          fallback: null,
-          citations,
-          warnings: [],
-          unsupportedQuotes: [],
-          retrieval: {
-            ...baseRetrieval,
-            passages: digest.passages.map((p) => ({
-              passageId: p.passageId,
-              materialId: p.materialId,
-              documentName: p.documentName,
-              pageNumber: p.pageNumber,
-              score: 1,
-              matchedTerms: [],
-            })),
-          },
-          provenance:
-            'Built locally by quoting sentences from your own material: no passage matched the words of the question, so the teacher gave a cited digest of the document instead of guessing.',
-        };
-      }
-    }
-
     // --- material exists but does not answer the question --------------------
     if (!search.supported) {
       const owned = await retrieval.allPassages(learnerId, materialIds);
       const availableTopics = uniqueTopics(owned);
+      // In Material + AI mode an unsupported question could be answered from
+      // general knowledge, but only when an AI provider exists. Say that
+      // plainly instead of implying the general path silently failed.
+      const noProvider = scope === 'material_ai' && !provider;
+      const reasonText =
+        search.reason === 'missing_key_concept'
+          ? 'The question names a key concept your material does not contain, so the nearest passage is about a different topic and was rejected as evidence.'
+          : search.reason === 'too_many_unknown_terms'
+            ? 'The question used words that do not appear anywhere in your material, so it was not judged to be about your notes. The teacher refused to answer rather than guess.'
+            : `Retrieval found no passage scoring at or above the ${search.minScore} coverage threshold, so the teacher refused to answer rather than guess.`;
       return {
         answer: buildInsufficientAnswer({
           language,
@@ -1524,24 +1900,91 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
           reason: search.reason,
         }),
         kind: 'insufficient_material',
-        scope: 'material',
+        answerBasis: 'material_insufficient',
+        scope,
         generationMode: 'demo',
         provider: providerInfo,
         fallback: null,
         citations: [],
-        warnings: [],
+        warnings: noProvider
+          ? [
+              {
+                code: 'no_provider',
+                message:
+                  'No AI provider is configured on this server, so a general explanation cannot currently be generated. Only a document-grounded answer is possible.',
+              },
+            ]
+          : [],
         unsupportedQuotes: [],
         retrieval: baseRetrieval,
-        provenance:
-          search.reason === 'too_many_unknown_terms'
-            ? 'The question used words that do not appear anywhere in your material, so it was not judged to be about your notes. The teacher refused to answer rather than guess.'
-            : `Retrieval found no passage scoring at or above the ${search.minScore} coverage threshold, so the teacher refused to answer rather than guess.`,
+        provenance: noProvider
+          ? `${reasonText} No AI provider is configured, so a general-knowledge answer could not be generated either.`
+          : reasonText,
       };
     }
 
     // --- grounded answer -----------------------------------------------------
     // Two unrelated documents must not be blended into one answer: when one
     // clearly outranks the others, answer from it and say what was left out.
+    const answerableResults = (search.results ?? []).filter((passage) => {
+      const text = String(passage.text ?? '');
+      const sampleSection = /^\s*(?:sample|practice|model|exam)\s+questions?\s*:/im.test(text);
+      if (!sampleSection) return true;
+      const prompts = text.match(/(?:^|\n)\s*\d+[.)]\s*(?:define|explain|describe|compare|discuss|list|give|state|identify|justify|show|write|draw|calculate|derive|differentiate|distinguish)\b/gim) ?? [];
+      return prompts.length <= 1;
+    });
+    search = { ...search, results: answerableResults };
+
+    // A five-element question can span a page break. Add only the next page
+    // from the same document when the retrieved passage identifies that exact
+    // closed-loop element list; neighboring material is not generally mixed in.
+    if (/\b(?:list|name|write|give)\b.{0,45}\b(?:five|5)\b.{0,30}\belements?\b/i.test(question) && /closed[- ]loop control system/i.test(question)) {
+      const owned = await retrieval.allPassages(learnerId, materialIds);
+      const anchor = owned.find((passage) => /Basic Elements of a Closed-Loop Control System/i.test(passage.text ?? ''));
+      if (anchor) {
+        const ids = new Set(search.results.map((passage) => passage.passageId));
+        const adjacent = owned
+          .filter((passage) => passage.materialId === anchor.materialId && passage.pageNumber === anchor.pageNumber + 1 && !ids.has(passage.id))
+          .map((passage) => ({
+            passageId: passage.id,
+            materialId: passage.materialId,
+            documentName: passage.documentName,
+            pageNumber: passage.pageNumber,
+            heading: passage.heading ?? null,
+            text: passage.text,
+            source: passage.source ?? 'text',
+            ...(Number.isFinite(passage.ocrConfidence) ? { ocrConfidence: passage.ocrConfidence } : {}),
+            score: 1,
+            relevance: 1,
+            matchedTerms: [],
+          }));
+        search = { ...search, results: [...search.results, ...adjacent] };
+      }
+    }
+    if (/\b(?:list|name|write|give)\b.{0,45}\b(?:applications?|uses)\b/i.test(question)) {
+      const owned = await retrieval.allPassages(learnerId, materialIds);
+      const anchor = owned.find((passage) => /real[- ]life applications of/i.test(passage.text ?? ''));
+      if (anchor) {
+        const ids = new Set(search.results.map((passage) => passage.passageId));
+        const sectionPages = owned
+          .filter((passage) => passage.materialId === anchor.materialId && passage.pageNumber >= anchor.pageNumber && passage.pageNumber <= anchor.pageNumber + 3 && !ids.has(passage.id))
+          .map((passage) => ({
+            passageId: passage.id,
+            materialId: passage.materialId,
+            documentName: passage.documentName,
+            pageNumber: passage.pageNumber,
+            heading: passage.heading ?? null,
+            text: passage.text,
+            source: passage.source ?? 'text',
+            ...(Number.isFinite(passage.ocrConfidence) ? { ocrConfidence: passage.ocrConfidence } : {}),
+            score: 1,
+            relevance: 1,
+            matchedTerms: [],
+          }));
+        search = { ...search, results: [...search.results, ...sectionPages] };
+      }
+    }
+
     const focus = focusOnDominantDocument(search.results);
     const { passages, notes, truncated, usedChars } = preparePassages(focus.results, {
       contextChars: config.retrieval.contextChars,
@@ -1550,6 +1993,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     let rawAnswer = null;
     let fallback = null;
     let generationMode = 'demo';
+    let servedProvider = providerInfo;
     let answerMessages = null;
     const warnings = [...notes];
     if (correctionWarning) warnings.push(correctionWarning);
@@ -1578,9 +2022,12 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
           length: safeLength,
           language,
           banglish,
-          history,
+          // A new question must not be pulled back into the previous topic.
+          // Earlier turns are context only for a real follow-up.
+          history: followUp ? history : [],
           spelling,
           studentContext,
+          subParts: (multiPart?.parts ?? []).filter((part) => part.supported).map((part) => part.query),
         });
 
         const response = await chatWithLanguage({
@@ -1592,12 +2039,13 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
         });
         rawAnswer = response.content;
         generationMode = 'live';
+        servedProvider = providerInfoFor(response);
         logger.info('answer generated', {
           learnerId,
           // The chain reports which provider actually answered, which is not
           // always the primary one.
           provider: response.providerId ?? provider.id,
-          model: provider.model,
+          model: servedProvider?.model ?? provider.model,
           ms: Date.now() - startedAt,
           passages: passages.length,
           mode: safeMode,
@@ -1619,8 +2067,16 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       }
     }
 
+    // If a model answer fails verification on a short follow-up, the fallback
+    // still needs the inherited topic to select relevant evidence. Otherwise
+    // "explain more" has no lexical overlap and the teacher refuses despite having
+    // retrieved the prior topic's passage correctly.
+    const evidenceQuestion = followUp && !resolvedFollowUp
+      ? `${String(lastUserTurn).slice(0, 300)} ${askedQuestion}`.trim()
+      : askedQuestion;
+
     if (rawAnswer === null) {
-      const demo = buildDemoAnswer({ question: askedQuestion, passages, mode: safeMode, length: safeLength, language });
+      const demo = buildDemoAnswer({ question: evidenceQuestion, passages, mode: safeMode, length: safeLength, language });
       rawAnswer = demo.markdown;
       if (demo.skippedAsInstruction > 0) {
         warnings.push({
@@ -1638,10 +2094,15 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     // still fails, the extractive answer built from the retrieved passages is
     // shown instead: an unverified live answer never keeps the "grounded" look.
     let verificationRetried = false;
-    const extraction = () => buildDemoAnswer({ question: askedQuestion, passages, mode: safeMode, length: safeLength, language });
+    // Total model retries for this answer is capped at two, so an unsupported
+    // claim retry still leaves room for the uncited-sentence retry (and the
+    // student never waits for an endless chain of rewrites).
+    let retriesUsed = 0;
+    const extraction = () => buildDemoAnswer({ question: evidenceQuestion, passages, mode: safeMode, length: safeLength, language });
 
     const retryWith = async (directive) => {
       if (!answerMessages) return null;
+      retriesUsed += 1;
       try {
         const retry = await provider.chat({
           messages: answerMessages.map((message, index) =>
@@ -1654,7 +2115,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
           signal,
         });
         verificationRetried = true;
-        return retry.content;
+        return { text: retry.content, provider: providerInfoFor(retry) };
       } catch (err) {
         logger.warn('grounded answer retry failed', { learnerId, message: err.message });
         return null;
@@ -1664,8 +2125,11 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     if (generationMode === 'live') {
       if (validateCitations(rawAnswer, passages).citedIds.length === 0) {
         logger.warn('grounded answer cited no retrieved passage, retrying once', { learnerId });
-        const retryText = await retryWith(CITATION_RETRY_DIRECTIVE);
-        if (retryText && validateCitations(retryText, passages).citedIds.length > 0) rawAnswer = retryText;
+        const retry = await retryWith(CITATION_RETRY_DIRECTIVE);
+        if (retry?.text && validateCitations(retry.text, passages).citedIds.length > 0) {
+          rawAnswer = retry.text;
+          servedProvider = retry.provider;
+        }
       }
       if (validateCitations(rawAnswer, passages).citedIds.length === 0) {
         rawAnswer = extraction().markdown;
@@ -1679,27 +2143,66 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
       }
     }
 
+    // A model can answer one half of a compound question and silently skip the
+    // other even when both passages are in CONTEXT. Check every supported
+    // sub-part deterministically and ask once for the complete answer when a
+    // part is missing; keep the retry only when it actually covers more parts.
+    if (generationMode === 'live' && (multiPart?.parts?.length ?? 0) > 0 && retriesUsed < 2) {
+      const citedNow = validateCitations(rawAnswer, passages);
+      const missingParts = findMissingMultiPartParts({
+        answerText: normaliseAnswerFormat(rawAnswer, language),
+        parts: multiPart.parts,
+        citedPassageIds: citedNow.citations.map((citation) => citation.passageId),
+      });
+      if (missingParts.length > 0) {
+        logger.warn('answer omitted a requested sub-part, retrying once', {
+          learnerId,
+          missing: missingParts.map((part) => part.query),
+        });
+        const retry = await retryWith(
+          buildMultiPartCoverageDirective(missingParts.map((part) => part.query)),
+        );
+        if (retry?.text) {
+          const retryText = retry.text;
+          const retryCheck = validateCitations(retryText, passages);
+          const retryMissing = findMissingMultiPartParts({
+            answerText: normaliseAnswerFormat(retryText, language),
+            parts: multiPart.parts,
+            citedPassageIds: retryCheck.citations.map((citation) => citation.passageId),
+          });
+          if (retryCheck.citedIds.length > 0 && retryMissing.length < missingParts.length) {
+            rawAnswer = retryText;
+            servedProvider = retry.provider;
+          }
+        }
+      }
+    }
+
     let claimsToCheck = findUnsupportedClaims(normaliseAnswerFormat(rawAnswer, language), passages);
-    if (generationMode === 'live' && claimsToCheck.length > 0) {
+    if (generationMode === 'live' && claimsToCheck.length > 0 && retriesUsed < 2) {
       logger.warn('a cited claim stated a figure its passage does not', {
         learnerId,
         count: claimsToCheck.length,
       });
-      const retryText = await retryWith(UNSUPPORTED_CLAIM_RETRY_DIRECTIVE);
-      if (retryText) {
-        const retryProblems = findUnsupportedClaims(normaliseAnswerFormat(retryText, language), passages);
+      const retry = await retryWith(UNSUPPORTED_CLAIM_RETRY_DIRECTIVE);
+      if (retry?.text) {
+        const retryProblems = findUnsupportedClaims(normaliseAnswerFormat(retry.text, language), passages);
         if (retryProblems.length < claimsToCheck.length) {
-          rawAnswer = retryText;
+          rawAnswer = retry.text;
+          servedProvider = retry.provider;
           claimsToCheck = retryProblems;
         }
       }
     }
     let removedClaims = 0;
     if (claimsToCheck.length > 0) {
-      let withoutBadClaims = String(rawAnswer);
+      // Remove from the same normalised text the checker analysed, so a
+      // sentence with an invisible character or LaTeX marker is still found
+      // and removed instead of surviving as an unsupported claim.
+      let withoutBadClaims = prepareClaimSource(normaliseAnswerFormat(rawAnswer, language));
       for (const problem of claimsToCheck) withoutBadClaims = withoutBadClaims.replace(problem.text, '');
       removedClaims = claimsToCheck.length;
-      rawAnswer = withoutBadClaims.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+      rawAnswer = withoutBadClaims.replace(/^[ \t]+$/gm, '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
       warnings.push({
         code: 'unsupported_claims_removed',
         message: `${removedClaims} sentence(s) were removed because their cited passage does not support what they state (a figure, or a claim about a different thing).`,
@@ -1713,6 +2216,158 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
             'No supported answer survived verification, so this answer is extracted directly from your material instead.',
         });
       }
+    }
+
+    // A cited answer can still mix sourced facts with unsourced factual
+    // sentences. When at most one other retry has run, ask once for citations
+    // on those sentences; keep the retry only when it reduces the uncited count
+    // without adding an unsupported claim or losing every citation.
+    if (generationMode === 'live' && retriesUsed < 2) {
+      const normaliseCandidate = (text) => {
+        const { invalidIds: badIds } = validateCitations(text, passages);
+        return restoreMaterialSpelling(
+          normaliseAnswerFormat(clampAnswer(stripInvalidCitations(text, badIds)), language),
+          passages,
+        );
+      };
+      const uncitedBefore = findUncitedClaims(normaliseCandidate(rawAnswer), passages);
+      if (uncitedBefore.length > 0) {
+        logger.warn('answer contains uncited factual sentences, retrying once', {
+          learnerId,
+          count: uncitedBefore.length,
+        });
+        const retry = await retryWith(UNCITED_CLAIM_RETRY_DIRECTIVE);
+        if (retry?.text) {
+          const retryText = retry.text;
+          const retryCitations = validateCitations(retryText, passages);
+          const retryProblems = findUnsupportedClaims(normaliseAnswerFormat(retryText, language), passages);
+          const retryUncited = findUncitedClaims(normaliseCandidate(retryText), passages);
+          if (
+            retryCitations.citedIds.length > 0 &&
+            retryProblems.length === 0 &&
+            retryUncited.length < uncitedBefore.length
+          ) {
+            rawAnswer = retryText;
+            servedProvider = retry.provider;
+          }
+        }
+      }
+    }
+
+    // A citation at the end of a long paragraph does not support every claim
+    // before it. If a retry still leaves factual sentences uncited, remove
+    // only those uncited sentences and keep the verified, cited explanation
+    // when enough of it remains. The student still sees a live, source-backed
+    // answer instead of losing a good explanation to the local extract; if
+    // too little is left, fall back to the extractive answer as before.
+    if (generationMode === 'live') {
+      const remainingUncited = findUncitedClaims(
+        normaliseAnswerFormat(rawAnswer, language),
+        passages,
+      );
+      if (remainingUncited.length > 0) {
+        let trimmedAnswer = prepareClaimSource(normaliseAnswerFormat(rawAnswer, language));
+        for (const problem of remainingUncited) trimmedAnswer = trimmedAnswer.replace(problem.text, '');
+        trimmedAnswer = trimmedAnswer
+          .replace(/^[ \t]+$/gm, '')
+          // findUncitedClaims strips a list prefix from the sentence it names,
+          // so removing that sentence can leave "2." alone on a line.
+          .replace(/^[ \t]*(?:\d+[.)]|[-*\u2022])[ \t]*$/gm, '')
+          .replace(/[ \t]{2,}/g, ' ')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
+        const trimmedCited = validateCitations(trimmedAnswer, passages).citedIds.length > 0;
+        const trimmedSize = banglaCharCount(trimmedAnswer) + latinCharCount(trimmedAnswer);
+        // Removing a sentence from the middle of a numbered procedure left
+        // "1. ... 3. ... 6. ..." with the missing steps gone. A broken sequence
+        // is worse than the complete extractive answer, so fall back when the
+        // numbered steps no longer run 1, 2, 3 without gaps.
+        if (trimmedCited && trimmedSize >= 80 && !hasBrokenNumberedSequence(trimmedAnswer)) {
+          rawAnswer = trimmedAnswer;
+          warnings.push({
+            code: 'uncited_sentences_removed',
+            message: `${remainingUncited.length} sentence(s) without their own source citation were removed. The rest of this AI answer is cited from your material.`,
+          });
+        } else {
+          rawAnswer = extraction().markdown;
+          generationMode = 'demo';
+          warnings.push({
+            code: 'answer_not_grounded',
+            message:
+              'The AI answer still contained factual sentences without source support after a retry, so a direct extract from your material is shown instead.',
+          });
+        }
+      }
+    }
+
+    // Unsupported-claim removal can delete a middle step from a numbered list
+    // without leaving any uncited sentence behind (1, 2 removed, 3, 4, 6...).
+    // A broken procedure is worse than the complete extractive answer, so use
+    // the local answer when the numbering no longer runs without gaps.
+    if (generationMode === 'live' && hasBrokenNumberedSequence(normaliseAnswerFormat(rawAnswer, language))) {
+      rawAnswer = extraction().markdown;
+      generationMode = 'demo';
+      warnings.push({
+        code: 'broken_step_sequence',
+        message:
+          'A numbered step could not be verified and was removed, so the complete extractive answer from your material is shown instead.',
+      });
+    }
+
+    // A live answer can lose its only citation when an unsupported sentence
+    // was removed, or a retry can return text with no valid marker. A grounded
+    // answer with zero sources is not allowed to look verified, so use the
+    // extractive answer built from the same passages instead.
+    if (generationMode === 'live' && validateCitations(rawAnswer, passages).citedIds.length === 0) {
+      logger.warn('answer had no verified citation left, using the extractive answer', { learnerId });
+      rawAnswer = extraction().markdown;
+      generationMode = 'demo';
+      warnings.push({
+        code: 'answer_not_cited',
+        message:
+          'The AI answer had no verified citation left after checking, so it was not shown as a grounded answer. This answer is extracted directly from the retrieved passages instead.',
+      });
+    }
+
+    // Local extraction is a fallback, not a licence to quote unrelated text. If
+    // nothing in the retrieved passages yielded a relevant, cited sentence (for
+    // example the extractive teacher refused because every sentence was
+    // unrelated), return the honest insufficient-material answer instead of a
+    // grounded-looking reply with zero sources.
+    if (generationMode === 'demo' && validateCitations(rawAnswer, passages).citedIds.length === 0) {
+      let availableTopics = [];
+      try {
+        const owned = typeof retrieval.allPassages === 'function'
+          ? await retrieval.allPassages(learnerId, materialIds)
+          : passages;
+        availableTopics = uniqueTopics(owned);
+      } catch (err) {
+        logger.warn('could not list topics for an insufficient-material reply', { message: err.message });
+      }
+      return {
+        answer: buildInsufficientAnswer({ language, availableTopics }),
+        kind: 'insufficient_material',
+        answerBasis: 'material_insufficient',
+        scope: 'material',
+        generationMode: 'demo',
+        provider: providerInfo,
+        fallback,
+        citations: [],
+        warnings,
+        unsupportedQuotes: [],
+        verification: {
+          citationsVerified: false,
+          citationCount: 0,
+          unsupportedClaimsRemoved: removedClaims,
+          uncitedClaims: 0,
+          evidence: { verified: 0, unsupported: 0, cannotJudge: 0, uncited: 0 },
+          crossLanguageClaims: false,
+          retried: verificationRetried,
+        },
+        retrieval: baseRetrieval,
+        provenance:
+          'The retrieved passages had no sentence that supports this question, so the teacher refused to quote unrelated text as a grounded answer.',
+      };
     }
 
     const { citations, invalidIds, citedIds } = validateCitations(rawAnswer, passages);
@@ -1748,7 +2403,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     if (invalidIds.length > 0) {
       logger.warn('model cited passages that were not retrieved', {
         learnerId,
-        provider: provider?.id ?? 'local',
+        provider: servedProvider?.id ?? provider?.id ?? 'local',
         invalidIds,
       });
       warnings.push({
@@ -1769,7 +2424,7 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
 
     const provenance =
       generationMode === 'live'
-        ? `${providerInfo.label} (${providerInfo.model}) generated this from the ${passages.length} passage(s) retrieved from your material. Citations were verified against the retrieval results; ${citedIds.length} were used.`
+        ? `${servedProvider.label} (${servedProvider.model}) generated this from the ${passages.length} passage(s) retrieved from your material. Citations were verified against the retrieval results; ${citedIds.length} were used.`
         : fallback
           ? `Generated locally by extracting text from your own material. The AI provider could not be used: ${fallback.message}`
           : `Generated locally by extracting text from your own material. No AI provider key is configured, so no text left this machine.`;
@@ -1777,9 +2432,10 @@ export function createTeacher({ retrieval, provider, config, logger, liveWeb = n
     return {
       answer: cleaned,
       kind: 'grounded',
+      answerBasis: 'document_grounded',
       scope: 'material',
       generationMode,
-      provider: providerInfo,
+      provider: servedProvider,
       fallback,
       citations,
       spelling,

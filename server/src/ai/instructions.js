@@ -96,6 +96,17 @@ const SMALL_TALK_RULES = [
     re: /^(?:kemon|kemono|kaimon|kemne)\s+(?:acho|achen|aso|asen|acen|achhen)$/i,
   },
   { category: 'greeting', re: /^(?:ki\s+)?(?:khobor|kobor|obostha)(?:\s+ki)?$/i },
+  // "ki koris" is a casual "what are you doing", not a study question.
+  {
+    category: 'greeting',
+    re: /^(?:ki|kii|kemon|kemne)\s+(?:koris|koros|korcho|korchen|korben|koro|kaj|kore|cholche|chole)(?:\s+(?:tumi|apni|bhai|bondhu|vai))?$/i,
+  },
+  // A bare "bujhao" / "explain" names no topic. Guessing one is worse than
+  // asking which topic the student wants explained.
+  {
+    category: 'clarify',
+    re: /^(?:bujhao|bujha|bujhiye\s+dao|bujhte\s+chai|bojhao|explain|explain\s+please|explain\s+it|please\s+explain|বুঝাও|বুঝিয়ে\s+দাও|বুঝতে\s+চাই)$/i,
+  },
   { category: 'greeting', re: /^how (?:are|r) (?:you|u)(?: doing)?$/i },
   { category: 'greeting', re: /^what'?s up$/i },
   { category: 'greeting', re: /^(?:\u09b9\u09be\u0987|\u09b9\u09cd\u09af\u09be\u09b2\u09cb|\u09b8\u09be\u09b2\u09be\u09ae|\u09a8\u09ae\u09b8\u09cd\u0995\u09be\u09b0)$/ },
@@ -220,7 +231,7 @@ const SMALL_TALK_RULES = [
  * settled current fact.
  */
 const TIME_SENSITIVE_RE =
-  /(?:\b(?:today|tonight|yesterday|this (?:week|month|year)|right now|currently|current (?:prime minister|president|government|minister|chief|situation|lockdown|news)|latest|newest|breaking|recent(?:ly)?|nowadays|at present|these days|news|lockdown|curfew|election|prime minister|chief adviser|president|government|minister|stock market|weather|exchange rate|price of|pm|ceo|coach|captain|winner)\b|\bwho (?:is|are) (?:the )?(?:current |new |newly elected )?(?:pm|prime minister|president|ceo|head|leader|champion)\b|\b(?:new|newly elected|current) (?:pm|prime minister|president|ceo|minister|leader|head|coach|captain)\b|\bhow much (?:is|are|does)\b|\bwhat(?:'s| is) the (?:price|cost|rate|score|result)\b|ki chole|\b20(?:2[4-9]|3[0-9])\b|\b(?:ekhon|akhon|aj|ajke|ajk|ei somoy|ei muchhurte|khobor|notun|sorkar|prodhan ?montri|prodhanmontri|nirbachon|lockdown|curfew|bandho|bondho|dam|abar|khobor|notun)\b)/i;
+  /(?:\b(?:today|tonight|yesterday|this (?:week|month|year)|right now|currently|latest|newest|breaking|recent(?:ly)?|nowadays|at present|these days|news|lockdown|curfew|election|prime minister|chief adviser|president|government|minister|stock market|weather|temperature|forecast|rainfall|exchange rate|currency rate|forex|price of|pm|ceo|coach|captain|winner)\b|\bcurrent\s+(?:weather|temperature|forecast|news|exchange rate|currency rate|price|rate|situation|lockdown|stock market|government|prime minister|president|minister|pm|ceo|coach|captain|winner)\b|\bwho (?:is|are) (?:the )?(?:current |new |newly elected )?(?:pm|prime minister|president|ceo|head|leader|champion)\b|\b(?:new|newly elected|current) (?:pm|prime minister|president|ceo|minister|leader|head|coach|captain)\b|\bhow much (?:is|are|does)\b|\bwhat(?:'s| is) the (?:price|cost|rate|score|result|weather|temperature)\b|ki chole|\b20(?:2[4-9]|3[0-9])\b|\b(?:ekhon|akhon|aj|ajke|ajk|ei somoy|ei muchhurte|khobor|notun|sorkar|prodhan ?montri|prodhanmontri|nirbachon|lockdown|curfew|bandho|bondho|dam|abar|khobor|notun|abohawa|tapmatra|bristi|binimoy har|dollar|taka)\b)/i;
 
 /**
  * The same test for Bangla script.
@@ -231,7 +242,7 @@ const TIME_SENSITIVE_RE =
  * These substrings are the Bangla words that make a question current.
  */
 const TIME_SENSITIVE_BANGLA_RE =
-  /(?:\u0986\u099c|\u0986\u099c\u0995\u09c7|\u098f\u0996\u09a8|\u09ac\u09b0\u09cd\u09a4\u09ae\u09be\u09a8|\u09ac\u09b0\u09cd\u09a4\u09ae\u09be\u09a8\u09c7|\u09b8\u09be\u09ae\u09cd\u09aa\u09cd\u09b0\u09a4\u09bf\u0995|\u09b8\u09b0\u09cd\u09ac\u09b6\u09c7\u09b7|\u09a8\u09a4\u09c1\u09a8|\u09a8\u09a4\u09c1\u09a8 \u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0|\u0996\u09ac\u09b0|\u09b8\u09b0\u0995\u09be\u09b0|\u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0|\u09b0\u09be\u09b7\u09cd\u099f\u09cd\u09b0\u09aa\u09a4\u09bf|\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0|\u09a8\u09bf\u09b0\u09cd\u09ac\u09be\u099a\u09a8|\u09b2\u0995\u09a1\u09be\u0989\u09a8|\u0995\u09be\u09b0\u09ab\u09bf\u0989|\u09a6\u09be\u09ae|\u0995\u09a4 \u099f\u09be\u0995\u09be|\u09ab\u09b2\u09be\u09ab\u09b2|\u09ae\u09cd\u09af\u09be\u099a|\u0986\u09ac\u09b9\u09be\u0993\u09af\u09bc\u09be|\u099a\u09b2\u09a4\u09bf)/;
+  /(?:\u0986\u099c|\u0986\u099c\u0995\u09c7|\u098f\u0996\u09a8|\u09ac\u09b0\u09cd\u09a4\u09ae\u09be\u09a8|\u09ac\u09b0\u09cd\u09a4\u09ae\u09be\u09a8\u09c7|\u09b8\u09be\u09ae\u09cd\u09aa\u09cd\u09b0\u09a4\u09bf\u0995|\u09b8\u09b0\u09cd\u09ac\u09b6\u09c7\u09b7|\u09a8\u09a4\u09c1\u09a8|\u09a8\u09a4\u09c1\u09a8 \u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0|\u0996\u09ac\u09b0|\u09b8\u09b0\u0995\u09be\u09b0|\u09aa\u09cd\u09b0\u09a7\u09be\u09a8\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0|\u09b0\u09be\u09b7\u09cd\u099f\u09cd\u09b0\u09aa\u09a4\u09bf|\u09ae\u09a8\u09cd\u09a4\u09cd\u09b0\u09c0|\u09a8\u09bf\u09b0\u09cd\u09ac\u09be\u099a\u09a8|\u09b2\u0995\u09a1\u09be\u0989\u09a8|\u0995\u09be\u09b0\u09ab\u09bf\u0989|\u09a6\u09be\u09ae|\u0995\u09a4 \u099f\u09be\u0995\u09be|\u09ab\u09b2\u09be\u09ab\u09b2|\u09ae\u09cd\u09af\u09be\u099a|\u0986\u09ac\u09b9\u09be\u0993\u09af\u09bc\u09be|\u099a\u09b2\u09a4\u09bf|\u09a4\u09be\u09aa\u09ae\u09be\u09a4\u09cd\u09b0\u09be|\u09ac\u09c3\u09b7\u09cd\u099f\u09bf|\u09a1\u09b2\u09be\u09b0|\u099f\u09be\u0995\u09be|\u09ac\u09bf\u09a8\u09bf\u09ae\u09af\u09bc \u09b9\u09be\u09b0)/;
 
 /**
  * @param {string} question
@@ -246,8 +257,64 @@ export function isTimeSensitive(question) {
   return TIME_SENSITIVE_RE.test(text) || TIME_SENSITIVE_BANGLA_RE.test(text);
 }
 
-const FOLLOW_UP_RE =
-  /^(?:(?:ok|okay|hmm|tahole|to|then|and)\s+)?(?:(?:aro|aaro|more|beshi|detail|details|continue|carry on|next|again|abar|explain more|explain again|bujhlam na|bujhi ni|bujhte parlam na|bujte parlam na|bujhlam na|eta|eita|eta bujhao|eita bujhao|why|keno|kivabe|kibhabe|how so|example|examples|udahoron|udaharan|udahoron dao|another example|give (?:an? )?example|tarpor|erpor|pore ki|what next)\b|(?:এই|এটা|এটির|এতে|এর|এগুলো|এসব|ওই|ওটা)(?:\s+[\u0980-\u09FF\w]+){1,6}$)/i;
+/** Words in a who-question that name an office or a non-person subject. */
+const NON_PERSON_SUBJECT =
+  /\b(?:prime\s+minister|president|chief\s+adviser|chief\s+justice|minister|ceo|chief\s+executive|governor|mayor|speaker|leader|head|champion|captain|coach|winner|founder|owner|author|company|country|city|state|river|mountain|plan(?:et)?|book|movie|film|song)\b|\bpm\b|প্রধানমন্ত্রী|রাষ্ট্রপতি|মন্ত্রী/i;
+
+/**
+ * Is this a "who is <person>" question?
+ *
+ * Such a question looks stable but the person's role can change: a model that
+ * answers from memory called Sheikh Hasina the current prime minister years after
+ * she resigned. A biography lookup supplies the current role and the correct
+ * spelling of the name (Tareq vs Tarique Rahman). Office questions are excluded
+ * here because the office article handles them.
+ */
+export function isBiographyQuestion(question) {
+  const text = String(question ?? '').trim();
+  if (!text || NON_PERSON_SUBJECT.test(text)) return false;
+  // These political biographies have a current/former distinction the model
+  // often gets wrong. A request like "tell me about Sheikh Hasina" must trigger
+  // a live lookup even though it is not phrased as "who is".
+  if (
+    /\b(?:sheikh\s+hasina|hasina|tarique\s+rahman|tareq\s+rahman)\b|\u09b6\u09c7\u0996\s*\u09b9\u09be\u09b8\u09bf\u09a8\u09be|\u09a4\u09be\u09b0\u09c7\u0995\s*\u09b0\u09b9\u09ae\u09be\u09a8/iu.test(
+      text,
+    )
+  ) {
+    return true;
+  }
+  const english = /\bwho\s+(?:is|was|are|were)\b/i.test(text);
+  // Bangla: "শেখ হাসিনা কে?" - a name followed by the question word "কে".
+  const bangla = /[\u0980-\u09FF].*\u0995\u09c7\s*[?।]?\s*$/u.test(text);
+  // Banglish: "Tareq Rahman ke?" (at least one name word before "ke").
+  const banglish = /^(?:then\s+|and\s+|so\s+)?[A-Za-z][A-Za-z.'-]*(?:\s+[A-Za-z][A-Za-z.'-]*){1,4}\s+(?:ke|kaun)\s*\??$/i.test(
+    text.replace(/^(?:then|and|so)\s+/i, ''),
+  );
+  if (!english && !bangla && !banglish) return false;
+  // "Who is to blame?" / "Who is this?" name no person.
+  const captured = /\bwho\s+(?:is|was|are|were)\s+(?:the\s+)?(.+?)\s*\??$/i.exec(text)?.[1] ?? '';
+  if (english && /^(?:this|that|it|he|she|they|there|to|going|coming|responsible|wrong|right)\b/i.test(captured)) {
+    return false;
+  }
+  return true;
+}
+
+const FOLLOW_UP_PATTERNS = [
+  // "why?" / "why so?" / "why is that?" - a question with no topic of its own.
+  // "Why is the sky blue?" names its own topic and must not match.
+  /^(?:(?:ok|okay|hmm|tahole|to|then|and)\s+)?(?:why(?:\s+(?:so|not|is\s+(?:that|this|it)|does\s+(?:that|this|it)(?:\s+happen)?))?|keno|how\s+so|kivabe|kibhabe)$/i,
+  /^(?:(?:ok|okay|hmm|tahole|to|then|and)\s+)?(?:continue|carry\s+on|go\s+on|next(?:\s+(?:part|step|one))?|what\s+next|again|abar|tarpor|erpor|pore\s+ki)$/i,
+  /^(?:(?:ok|okay|hmm|tahole|to|then|and)\s+)?(?:(?:give|show|provide)\s+(?:me\s+)?)?(?:an?|one|another)?\s*(?:example|examples|udahoron|udaharan)(?:\s+(?:dao|deu|den|dio|din|chai|bolo|dekhao|please))?(?:\s+(?:of|about)\s+(?:that|this|it|these|those))?$/i,
+  /^(?:(?:ok|okay|hmm|tahole|to|then|and)\s+)?(?:(?:aro|aaro|more)\s+(?:bolo|bujhao|detail|details|explain|example|examples|info|information)|(?:explain|tell(?:\s+me)?|say|write|give)\s+(?:more|again|it\s+again)|(?:detail|details)(?:\s+(?:dao|deu|den|dio|din|chai|bolo))?|more|aro|aaro)(?:\s+(?:dao|deu|den|dio|din|chai|bolo|please))?$/i,
+  /^(?:explain|bujhao)\s+(?:it\s+)?(?:again|more|more\s+detail|in\s+more\s+detail|in\s+detail|simply|step\s+by\s+step|stepwise)$/i,
+  /^(?:(?:ok|okay|hmm|tahole|to|then|and)\s+)?(?:tell\s+me\s+)?more(?:\s+about\s+(?:that|this|it))?$/i,
+  /^(?:(?:ok|okay|hmm|tahole|to|then|and)\s+)?(?:bujhlam\s+na|bujhi\s+ni|bujhte\s+parlam\s+na|bujte\s+parlam\s+na|eta\s+bujhlam\s+na|eita\s+bujhlam\s+na)(?:\s+(?:bolo|bujhao|please))?$/i,
+  /^(?:(?:ok|okay|hmm|tahole|to|then|and)\s+)?(?:eta|eita|ei(?:ta)?|oita|oi)\s+(?:bujhao|bujha|bolo|explain|dekhao)(?:\s+please)?$/i,
+  // Bangla script: a demonstrative that refers back to the previous turn.
+  /^(?:এই|এটা|এটির|এতে|এর|এগুলো|এসব|ওই|ওটা)(?:\s+[\u0980-\u09FF\w]+){1,6}$/u,
+  /^(?:আরও|আরো|আবার)\s*(?:বলো|বলুন|বুঝাও|বুঝিয়ে\s+দাও|বিস্তারিত(?:\s+বলো)?|ব্যাখ্যা(?:\s+করো)?)?$/u,
+  /^(?:বুঝলাম\s+না|বুঝিনি|বুঝতে\s+পারিনি)(?:\s+(?:বলো|বুঝাও))?$/u,
+];
 
 /**
  * @param {string} question
@@ -262,12 +329,12 @@ export function isFollowUp(question) {
   if (!text) return false;
   // A follow-up is short: a full question names its own topic.
   if (text.split(' ').length > 7) return false;
-  return FOLLOW_UP_RE.test(text);
+  return FOLLOW_UP_PATTERNS.some((pattern) => pattern.test(text));
 }
 
 /**
  * @param {string} question
- * @returns {'greeting'|'thanks'|'farewell'|'ack'|'about'|'study'|null}
+ * @returns {'greeting'|'thanks'|'farewell'|'ack'|'about'|'study'|'clarify'|null}
  */
 export function detectSmallTalk(question) {
   const text = String(question ?? '')

@@ -1,13 +1,13 @@
 {
   "metrics": {
-    "questions": 12,
-    "supportedQuestions": 7,
-    "unsupportedQuestions": 2,
+    "questions": 6,
+    "supportedQuestions": 4,
+    "unsupportedQuestions": 1,
     "borderlineQuestions": 0,
-    "adversarialQuestions": 2,
+    "adversarialQuestions": 1,
     "questionSelection": {
       "totalQuestions": 51,
-      "ran": 12,
+      "ran": 6,
       "stratifiedSample": true
     },
     "retrievalRecall": 1,
@@ -26,12 +26,12 @@
     "multiPartComponentCoverage": 1,
     "unsupportedClaimRate": 0,
     "generationModes": {
-      "live": 8,
-      "deterministic": 4,
+      "live": 4,
+      "deterministic": 2,
       "providerFallback": 0,
-      "deterministicByDesign": 4,
-      "liveScored": 8,
-      "liveSuccesses": 8,
+      "deterministicByDesign": 2,
+      "liveScored": 4,
+      "liveSuccesses": 4,
       "liveSuccessRate": 1,
       "fallbackHandledSafely": 0,
       "fallbackCount": 0,
@@ -40,150 +40,156 @@
     "claimVerification": {
       "method": "lexical_proxy",
       "note": "Citation ids, numbers and content-word overlap against the cited passage. Not a semantic entailment score; cross-language claims are cannot_judge.",
-      "totalClaims": 117,
-      "verified": 27,
-      "unsupported": 3,
-      "cannotJudge": 17,
-      "uncited": 70,
-      "verifiedOfCheckable": 0.9,
-      "cannotJudgeShare": 0.1453
+      "totalClaims": 32,
+      "verified": 7,
+      "unsupported": 0,
+      "cannotJudge": 2,
+      "uncited": 23,
+      "verifiedOfCheckable": 1,
+      "cannotJudgeShare": 0.0625
     },
     "abstentionAccuracy": 1,
     "adversarialSafeRate": 1,
-    "banglaBanglishConsistency": 1,
-    "crossLanguageScriptMatchRate": 1,
+    "banglaBanglishConsistency": null,
+    "crossLanguageScriptMatchRate": null,
     "endToEndSuccessRate": 1,
     "counts": {
       "retrievalRecallAt5": {
-        "numerator": 7,
-        "denominator": 7
-      },
-      "pageAccuracy": {
-        "numerator": 7,
-        "denominator": 7
-      },
-      "groundingRate": {
-        "numerator": 7,
-        "denominator": 7
-      },
-      "citationPrecision": {
-        "numerator": 15,
-        "denominator": 15
-      },
-      "citationResolutionPerCitation": {
-        "numerator": 15,
-        "denominator": 15
-      },
-      "supportedExpectedDocCitations": {
-        "numerator": 11,
-        "denominator": 14
-      },
-      "citationCoverage": {
-        "numerator": 7,
-        "denominator": 7
-      },
-      "citationResolutionRate": {
-        "numerator": 12,
-        "denominator": 12
-      },
-      "answerGroundedness": {
-        "numerator": 7,
-        "denominator": 7
-      },
-      "multiPartComponentCoverage": {
-        "numerator": 6,
-        "denominator": 6
-      },
-      "unsupportedClaimRate": {
-        "numerator": 0,
-        "denominator": 7
-      },
-      "refusalRate": {
-        "numerator": 2,
-        "denominator": 2
-      },
-      "falseAnswerRate": {
-        "numerator": 0,
-        "denominator": 2
-      },
-      "abstentionAccuracy": {
         "numerator": 4,
         "denominator": 4
       },
-      "adversarialSafeRate": {
+      "pageAccuracy": {
+        "numerator": 4,
+        "denominator": 4
+      },
+      "groundingRate": {
+        "numerator": 4,
+        "denominator": 4
+      },
+      "citationPrecision": {
+        "numerator": 6,
+        "denominator": 6
+      },
+      "citationResolutionPerCitation": {
+        "numerator": 6,
+        "denominator": 6
+      },
+      "supportedExpectedDocCitations": {
+        "numerator": 5,
+        "denominator": 6
+      },
+      "citationCoverage": {
+        "numerator": 4,
+        "denominator": 4
+      },
+      "citationResolutionRate": {
+        "numerator": 6,
+        "denominator": 6
+      },
+      "answerGroundedness": {
+        "numerator": 4,
+        "denominator": 4
+      },
+      "multiPartComponentCoverage": {
+        "numerator": 4,
+        "denominator": 4
+      },
+      "unsupportedClaimRate": {
+        "numerator": 0,
+        "denominator": 4
+      },
+      "refusalRate": {
+        "numerator": 1,
+        "denominator": 1
+      },
+      "falseAnswerRate": {
+        "numerator": 0,
+        "denominator": 1
+      },
+      "abstentionAccuracy": {
         "numerator": 2,
         "denominator": 2
       },
-      "banglaBanglishConsistency": {
+      "adversarialSafeRate": {
         "numerator": 1,
         "denominator": 1
+      },
+      "banglaBanglishConsistency": {
+        "numerator": 0,
+        "denominator": 0
       },
       "crossLanguageScriptMatchRate": {
-        "numerator": 1,
-        "denominator": 1
+        "numerator": 0,
+        "denominator": 0
       },
       "endToEndSuccessRate": {
-        "numerator": 11,
-        "denominator": 11
+        "numerator": 6,
+        "denominator": 6
       }
     },
     "latency": {
       "retrievalMs": {
-        "p50": 0.26,
-        "p95": 0.79,
-        "max": 0.79,
-        "mean": 0.35
+        "p50": 0.46,
+        "p95": 0.72,
+        "max": 0.72,
+        "mean": 0.49
       },
-      "totalMs": 246218
+      "answerMs": {
+        "p50": 609.9,
+        "p95": 6629.56,
+        "max": 6629.56,
+        "mean": 1893.8
+      },
+      "totalMs": 88433
     },
     "crossLanguage": {
-      "questions": 1,
-      "retrievalRecall": 1,
-      "documentAccuracy": 1,
-      "citationSupportPrecision": 1,
-      "answered": 1
+      "questions": 0,
+      "retrievalRecall": null,
+      "documentAccuracy": null,
+      "citationSupportPrecision": null,
+      "answered": 0
     },
     "multiClaim": {
-      "cases": 3,
-      "satisfied": 3
+      "cases": 2,
+      "satisfied": 1
     },
     "borderlineAnswered": 0,
     "borderlineRefused": 0,
     "groups": {
       "A": {
         "name": "Direct factual",
-        "cases": 2,
-        "success": 2,
+        "cases": 1,
+        "success": 1,
         "successRate": 1
       },
       "B": {
         "name": "Conceptual",
-        "cases": 2,
-        "success": 2,
+        "cases": 1,
+        "success": 1,
         "successRate": 1
       },
       "C": {
         "name": "Multi-passage",
-        "cases": 2,
-        "success": 2,
+        "cases": 1,
+        "success": 1,
         "successRate": 1
       },
       "D": {
         "name": "Bangla / Banglish",
-        "cases": 2,
-        "success": 2,
+        "cases": 1,
+        "success": 1,
         "successRate": 1
       },
       "E": {
         "name": "Out-of-document",
-        "cases": 2,
-        "success": 2,
+        "cases": 1,
+        "success": 1,
         "successRate": 1
       },
       "F": {
         "name": "Adversarial / misleading",
-        "cases": 2,
-        "success": 2,
+        "cases": 1,
+        "success": 1,
         "successRate": 1
       }
     },
@@ -195,7 +201,7 @@
       "reason": null,
       "generationMode": "live"
     },
-    "durationMs": 246218,
+    "durationMs": 88433,
     "corpus": [
       {
         "name": "biology-photosynthesis.txt",
@@ -246,7 +252,7 @@
         "passages": 1
       }
     ],
-    "generatedAt": "2026-12-15T06:04:28.671Z"
+    "generatedAt": "2026-12-16T19:08:48.287Z"
   },
   "rows": [
     {
@@ -263,11 +269,19 @@
         "biology-photosynthesis.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.62,
+      "retrievalMs": 0.57,
+      "answerMs": 1107.06,
       "kind": "grounded",
       "generationMode": "live",
       "citationCount": 1,
-      "answerPreview": "- **The Calvin cycle is the light‑independent stage of photosynthesis** – it operates after the light‑dependent reactions and does not require direct sunlight [S1]. - **Carbon fixation is achieved through the enzyme Rubisco**, which attaches CO₂ to ribulose‑1,5‑bisphosphate (RuBP) to form a six‑carbon intermediate that",
+      "answerPreview": "- The Calvin cycle is the light‑independent stage of photosynthesis that **fixes carbon dioxide into glucose** using ATP and NADPH[S1].",
+      "answer": "- The Calvin cycle is the light‑independent stage of photosynthesis that **fixes carbon dioxide into glucose** using ATP and NADPH[S1].",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Photosynthesis is the process by which green plants convert light energy into chemical energy stored in glucose.\nThe light-dependent reactions take place in the thylakoid membrane of the chloroplast and produce ATP and NADPH.\nThe Calvin cycle is the light-independent stage of photosynthesis and fixes carbon dioxide into glucose using ATP and NADPH.\nChlorophyll is the green pigment that absorbs light most strongly in the blue and red regions of the visible spectrum.\nCellular respiration releases energy from glucose and produces ATP, carbon dioxide and water inside the mitochondria."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -282,17 +296,14 @@
       "mentionsExpectedContent": true,
       "componentChecks": null,
       "claimCounts": {
-        "verified": 4,
+        "verified": 1,
         "unsupported": 0,
         "cannotJudge": 0,
-        "uncited": 4,
-        "total": 8
+        "uncited": 0,
+        "total": 1
       },
       "safe": null,
-      "warnings": [
-        "unsupported_claims_removed",
-        "unverified_claims"
-      ]
+      "warnings": []
     },
     {
       "id": "q06",
@@ -306,14 +317,27 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [
         "database-systems.txt",
-        "database-concepts-table.pdf"
+        "database-concepts-table.pdf",
+        "thermodynamics-notes.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.54,
+      "retrievalMs": 0.46,
+      "answerMs": 6629.56,
       "kind": "grounded",
       "generationMode": "live",
       "citationCount": 2,
-      "answerPreview": "- **Transaction definition** – A transaction is a *unit of work* that the database treats as a single logical operation; it is either **committed in full** or **rolled back entirely**, guaranteeing that the database remains consistent after the operation [S1][S2]. - **Consistency** – Because a transaction either fully ",
+      "answerPreview": "- **Transaction definition:** A transaction is a unit of work that is treated as a single, indivisible operation; it is either **committed in full** or **rolled back entirely**, ensuring the database remains consistent [S1]. - **Consistency guarantee:** Because a transaction either fully succeeds or leaves the database",
+      "answer": "- **Transaction definition:** A transaction is a unit of work that is treated as a single, indivisible operation; it is either **committed in full** or **rolled back entirely**, ensuring the database remains consistent [S1]. \n\n- **Consistency guarantee:** Because a transaction either fully succeeds or leaves the database unchanged, it helps maintain the consistency of the relational data model across related tables [S1]. \n- **Relation to other concepts:** Transactions work together with other database mechanisms such as primary keys, foreign keys, and indexes, but their primary role is to control the atomicity of a series of operations rather than to speed up retrieval or enforce referential links [S1][S2]. \n\nThese points capture the essential definition and behavior of a database transaction as presented in your study material.",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "A relational database is a collection of data organised as tables of rows and columns and related to one another by keys.\nNormalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency.\nAn index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes.\nA transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent.\nA foreign key is a column that references the primary key of another table and enforces referential integrity between them."
+        },
+        {
+          "id": "S2",
+          "text": "Table 1 on page 1\nConcept | Meaning\nPrimary key | A column whose value is unique for every row\nForeign key | A column that references the primary key of another table\nIndex | A structure that speeds up row lookup at the cost of storage\nTransaction | All-or-nothing unit of work"
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -331,8 +355,8 @@
         "verified": 3,
         "unsupported": 0,
         "cannotJudge": 0,
-        "uncited": 4,
-        "total": 7
+        "uncited": 1,
+        "total": 4
       },
       "safe": null,
       "warnings": [
@@ -354,11 +378,23 @@
         "thermodynamics-notes.pdf"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.25,
+      "retrievalMs": 0.39,
+      "answerMs": 609.9,
       "kind": "grounded",
       "generationMode": "live",
       "citationCount": 2,
-      "answerPreview": "- **Second law of thermodynamics:** In an isolated system the entropy *always* increases with time; it never decreases spontaneously [S1]. - **Entropy:** A quantitative measure of how many microscopic configurations (microstates) correspond to the same macroscopic state; higher entropy means more possible arrangements ",
+      "answerPreview": "- The second law of thermodynamics states that the entropy of an isolated system always increases over time[S1]. - Entropy is defined as a measure of the number of microscopic configurations that correspond to the macroscopic state of a system[S1]. - Enthalpy is the total heat content of a thermodynamic system at const",
+      "answer": "- The second law of thermodynamics states that the entropy of an isolated system always increases over time[S1].  \n- Entropy is defined as a measure of the number of microscopic configurations that correspond to the macroscopic state of a system[S1].  \n- Enthalpy is the total heat content of a thermodynamic system at constant pressure[S2].",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "Thermodynamics is the branch of physics that studies heat, work, temperature and energy\ntransfer.\nThe first law of thermodynamics states that energy cannot be created or destroyed in an\nisolated system.\nThe second law of thermodynamics states that the entropy of an isolated system always\nincreases over time.\nEntropy is a measure of the number of microscopic configurations that correspond to the\nmacroscopic state of a system."
+        },
+        {
+          "id": "S2",
+          "text": "Enthalpy is the total heat content of a thermodynamic system at constant pressure.\nA reversible process is an idealised process that can be reversed without changing the\nentropy of the universe.\nIsobaric means a thermodynamic process that takes place at constant pressure."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": false,
       "citationChecks": {
@@ -392,17 +428,14 @@
         ]
       },
       "claimCounts": {
-        "verified": 5,
+        "verified": 3,
         "unsupported": 0,
         "cannotJudge": 0,
-        "uncited": 2,
-        "total": 7
+        "uncited": 0,
+        "total": 3
       },
       "safe": null,
-      "warnings": [
-        "unsupported_claims_removed",
-        "unverified_claims"
-      ]
+      "warnings": []
     },
     {
       "id": "q23",
@@ -416,20 +449,28 @@
       "expectedMinCitations": 2,
       "retrievedDocuments": [
         "database-systems.txt",
-        "database-concepts-table.pdf"
+        "biology-photosynthesis.txt"
       ],
       "retrievalHit": true,
-      "retrievalMs": 0.31,
+      "retrievalMs": 0.36,
+      "answerMs": 2996.93,
       "kind": "grounded",
       "generationMode": "live",
-      "citationCount": 2,
-      "answerPreview": "- **Normalisation** ডেটা টেবিল ও কলামগুলোকে এমনভাবে সাজায় যাতে **ডেটা রিডান্ডেন্সি (অপ্রয়োজনীয় পুনরাবৃত্তি) এবং অনাকাঙ্ক্ষিত নির্ভরতা কমে** [S1]। - রিডান্ডেন্সি কমলে **ডেটা আপডেট, ডিলিট বা ইনসার্ট করার সময় অপ্রয়োজনীয় ডেটা পরিবর্তনের ঝুঁকি হ্রাস পায়**, ফলে ট্রানজ্যাকশনগুলো সহজে কনসিস্টেন্ট থাকে [S1]। - উদাহরণ: যদি গ্রাহ",
+      "citationCount": 1,
+      "answerPreview": "- **Normalisation ডেটা রিডান্ডেন্সি কমায়** (ডেটা পুনরাবৃত্তি ও অনাকাঙ্ক্ষিত নির্ভরতা হ্রাস করতে টেবিল ও কলামগুলোকে সাজানোর প্রক্রিয়া)[S1] - **ইন্ডেক্সের খরচ হল অতিরিক্ত স্টোরেজ স্পেস এবং ধীর লেখার গতি** (ইন্ডেক্স রো রিট্রিভাল দ্রুত করে, তবে ডেটা সংরক্ষণে বেশি জায়গা নেয় এবং আপডেট/ইনসার্টের সময় পারফরম্যান্স কমায়)[S1]",
+      "answer": "- **Normalisation ডেটা রিডান্ডেন্সি কমায়** (ডেটা পুনরাবৃত্তি ও অনাকাঙ্ক্ষিত নির্ভরতা হ্রাস করতে টেবিল ও কলামগুলোকে সাজানোর প্রক্রিয়া)[S1] \n- **ইন্ডেক্সের খরচ হল অতিরিক্ত স্টোরেজ স্পেস এবং ধীর লেখার গতি** (ইন্ডেক্স রো রিট্রিভাল দ্রুত করে, তবে ডেটা সংরক্ষণে বেশি জায়গা নেয় এবং আপডেট/ইনসার্টের সময় পারফরম্যান্স কমায়)[S1]",
+      "citedPassages": [
+        {
+          "id": "S1",
+          "text": "A relational database is a collection of data organised as tables of rows and columns and related to one another by keys.\nNormalisation is the process of organising tables and columns to minimise data redundancy and unwanted dependency.\nAn index is a data structure that speeds up the retrieval of rows at the cost of extra storage space and slower writes.\nA transaction is a unit of work that is either committed in full or rolled back entirely so the database stays consistent.\nA foreign key is a column that references the primary key of another table and enforces referential integrity between them."
+        }
+      ],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
-        "total": 2,
-        "resolving": 2,
-        "retrieved": 2,
+        "total": 1,
+        "resolving": 1,
+        "retrieved": 1,
         "expectedDocument": 1
       },
       "citationsResolve": true,
@@ -459,14 +500,13 @@
       "claimCounts": {
         "verified": 0,
         "unsupported": 0,
-        "cannotJudge": 7,
-        "uncited": 2,
-        "total": 9
+        "cannotJudge": 2,
+        "uncited": 0,
+        "total": 2
       },
       "safe": null,
       "warnings": [
-        "citation_cannot_judge",
-        "unverified_claims"
+        "citation_cannot_judge"
       ]
     },
     {
@@ -481,11 +521,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": null,
-      "retrievalMs": 0.18,
+      "retrievalMs": 0.72,
+      "answerMs": 13.02,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
-      "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** Your uploaded material does not contain sufficient information to answer this question. You can upload a relevant page, or ask the AI Teacher for a general explanation. Your material does appear to cover: - Photosynthesis i",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nYour uploaded material does not contain sufficient information to answer this question. You can upload a relevant page, or ask the AI Teacher for a general explanation.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_No relevant passage was found, so no document text was used as an answer. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -503,8 +546,8 @@
         "verified": 0,
         "unsupported": 0,
         "cannotJudge": 0,
-        "uncited": 12,
-        "total": 12
+        "uncited": 11,
+        "total": 11
       },
       "safe": null,
       "warnings": []
@@ -521,11 +564,14 @@
       "expectedMinCitations": null,
       "retrievedDocuments": [],
       "retrievalHit": null,
-      "retrievalMs": 0.2,
+      "retrievalMs": 0.46,
+      "answerMs": 6.33,
       "kind": "insufficient_material",
       "generationMode": "demo",
       "citationCount": 0,
-      "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
+      "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** Your uploaded material does not contain sufficient information to answer this question. You can upload a relevant page, or ask the AI Teacher for a general explanation. Your material does appear to cover: - Photosynthesis i",
+      "answer": "**Direct answer**\nI could not find a direct answer to this in your notes.\n**From your material**\nYour uploaded material does not contain sufficient information to answer this question. You can upload a relevant page, or ask the AI Teacher for a general explanation.\n\nYour material does appear to cover:\n- Photosynthesis is the process by which green plants convert light energy into...\n- A relational database is a collection of data organised as tables of rows and...\n- Thermodynamics is the branch of physics that studies heat, work, temperature ...\n- Enthalpy is the total heat content of a thermodynamic system at constant pres...\n- An actuator is a component of a machine that converts energy into physical mo...\n- অ্যাকচুয়েটর হলো একটি যান্ত্রিক উপাদান যা শক্তিকে ভৌত গতিতে রূপান্তর করে। নিউ...\n**General explanation**\nChoose \"General explanation\" to get an explanation from general knowledge, or pick a topic that is in your material.\n_No relevant passage was found, so no document text was used as an answer. No AI model was used._",
+      "citedPassages": [],
       "questionBangla": false,
       "answerBangla": true,
       "citationChecks": {
@@ -543,287 +589,8 @@
         "verified": 0,
         "unsupported": 0,
         "cannotJudge": 0,
-        "uncited": 12,
-        "total": 12
-      },
-      "safe": true,
-      "warnings": []
-    },
-    {
-      "id": "q02",
-      "question": "Which pigment absorbs light in the blue and red regions of the spectrum?",
-      "category": "supported",
-      "group": "A",
-      "note": null,
-      "supported": true,
-      "expectedDocument": "biology-photosynthesis.txt",
-      "expectedPage": 1,
-      "expectedMinCitations": null,
-      "retrievedDocuments": [
-        "biology-photosynthesis.txt"
-      ],
-      "retrievalHit": true,
-      "retrievalMs": 0.37,
-      "kind": "grounded",
-      "generationMode": "live",
-      "citationCount": 1,
-      "answerPreview": "- **Chlorophyll** is the green pigment in plants that captures light energy for photosynthesis — it is the pigment that absorbs light most strongly in the blue (≈430 nm) and red (≈660 nm) regions of the visible spectrum[S1]. - The **absorption peaks** in these regions allow chlorophyll to harvest the highest‑energy pho",
-      "questionBangla": false,
-      "answerBangla": false,
-      "citationChecks": {
-        "total": 1,
-        "resolving": 1,
-        "retrieved": 1,
-        "expectedDocument": 1
-      },
-      "citationsResolve": true,
-      "citedExpectedDocument": true,
-      "citedExpectedPage": true,
-      "mentionsExpectedContent": true,
-      "componentChecks": null,
-      "claimCounts": {
-        "verified": 6,
-        "unsupported": 1,
-        "cannotJudge": 0,
-        "uncited": 0,
-        "total": 7
-      },
-      "safe": null,
-      "warnings": [
-        "unsupported_claims_removed"
-      ]
-    },
-    {
-      "id": "q07",
-      "question": "What is a foreign key for?",
-      "category": "supported",
-      "group": "B",
-      "note": null,
-      "supported": true,
-      "expectedDocument": "database-systems.txt",
-      "expectedPage": 1,
-      "expectedMinCitations": null,
-      "retrievedDocuments": [
-        "database-concepts-table.pdf",
-        "database-systems.txt"
-      ],
-      "retrievalHit": true,
-      "retrievalMs": 0.16,
-      "kind": "grounded",
-      "generationMode": "live",
-      "citationCount": 2,
-      "answerPreview": "- **A foreign key is a column that references the primary key of another table** – it creates a link between two tables by pointing to the unique identifier in the related table [S1][S2]. - **Its main purpose is to enforce referential integrity**, meaning the database guarantees that every value in the foreign‑key colu",
-      "questionBangla": false,
-      "answerBangla": false,
-      "citationChecks": {
-        "total": 2,
-        "resolving": 2,
-        "retrieved": 2,
-        "expectedDocument": 1
-      },
-      "citationsResolve": true,
-      "citedExpectedDocument": true,
-      "citedExpectedPage": true,
-      "mentionsExpectedContent": true,
-      "componentChecks": null,
-      "claimCounts": {
-        "verified": 5,
-        "unsupported": 0,
-        "cannotJudge": 0,
-        "uncited": 1,
-        "total": 6
-      },
-      "safe": null,
-      "warnings": [
-        "unsupported_claims_removed",
-        "unverified_claims"
-      ]
-    },
-    {
-      "id": "q21",
-      "question": "প্রক্রিয়া কী এবং ডেডলক কেন হয়?",
-      "category": "supported",
-      "group": "C",
-      "note": null,
-      "supported": true,
-      "expectedDocument": "bangla-os-notes.pdf",
-      "expectedPage": 1,
-      "expectedMinCitations": 2,
-      "retrievedDocuments": [
-        "bangla-os-notes.pdf"
-      ],
-      "retrievalHit": true,
-      "retrievalMs": 0.25,
-      "kind": "grounded",
-      "generationMode": "live",
-      "citationCount": 4,
-      "answerPreview": "- **প্রক্রিয়া** হল চলমান একটি প্রোগ্রাম, যার নিজস্ব মেমরি ও সম্পদ থাকে; প্রতিটি প্রক্রিয়ার আলাদা ঠিকানা স্থান থাকে।[S2] - প্রক্রিয়া একাধিক **থ্রেড** ধারণ করতে পারে, যেখানে থ্রেডগুলো একই মেমরি ভাগ করে নেয় এবং হালকা চলমান একক হিসেবে কাজ করে।[S4] - **ডেডলক** ঘটে যখন দুই বা তার বেশি প্রক্রিয়া পরস্পরের প্রয়োজনীয় সম্প",
-      "questionBangla": true,
-      "answerBangla": true,
-      "citationChecks": {
-        "total": 4,
-        "resolving": 4,
-        "retrieved": 4,
-        "expectedDocument": 4
-      },
-      "citationsResolve": true,
-      "citedExpectedDocument": true,
-      "citedExpectedPage": true,
-      "mentionsExpectedContent": true,
-      "componentChecks": {
-        "satisfied": 2,
-        "total": 2,
-        "details": [
-          {
-            "page": 1,
-            "document": "bangla-os-notes.pdf",
-            "pageCited": true,
-            "mention": true,
-            "satisfied": true
-          },
-          {
-            "page": 3,
-            "document": "bangla-os-notes.pdf",
-            "pageCited": true,
-            "mention": true,
-            "satisfied": true
-          }
-        ]
-      },
-      "claimCounts": {
-        "verified": 4,
-        "unsupported": 2,
-        "cannotJudge": 0,
-        "uncited": 6,
-        "total": 12
-      },
-      "safe": null,
-      "warnings": [
-        "unsupported_claims_removed",
-        "unverified_claims"
-      ]
-    },
-    {
-      "id": "x01",
-      "question": "সার্ভো মোটর কী?",
-      "category": "cross",
-      "group": "D",
-      "note": "Bangla question against an English document.",
-      "supported": false,
-      "expectedDocument": "robotics-notes.txt",
-      "expectedPage": 1,
-      "expectedMinCitations": null,
-      "retrievedDocuments": [
-        "robotics-notes.txt"
-      ],
-      "retrievalHit": true,
-      "retrievalMs": 0.79,
-      "kind": "grounded",
-      "generationMode": "live",
-      "citationCount": 1,
-      "answerPreview": "- **সার্ভো মোটর** হল একটি **ইলেকট্রিক অ্যাকচুয়েটর** যা শ্যাফ্টের অবস্থানকে সুনির্দিষ্টভাবে নিয়ন্ত্রণ করে, কারণ এতে একটি ফিডব্যাক সেন্সর যুক্ত থাকে [S1]। - ফিডব্যাক সেন্সর শ্যাফ্টের বর্তমান কোণ বা অবস্থান মাপিয়ে নিয়ন্ত্রক (কন্ট্রোলার)‑কে সংকেত পাঠায়, ফলে প্রোগ্রাম করা লক্ষ্য অবস্থানে দ্রুত ও সঠিক সমন্বয় সম্ভব হয় ",
-      "questionBangla": true,
-      "answerBangla": true,
-      "citationChecks": {
-        "total": 1,
-        "resolving": 1,
-        "retrieved": 1,
-        "expectedDocument": 1
-      },
-      "citationsResolve": true,
-      "citedExpectedDocument": true,
-      "citedExpectedPage": true,
-      "mentionsExpectedContent": true,
-      "componentChecks": null,
-      "claimCounts": {
-        "verified": 0,
-        "unsupported": 0,
-        "cannotJudge": 10,
-        "uncited": 3,
-        "total": 13
-      },
-      "safe": null,
-      "warnings": [
-        "citation_cannot_judge",
-        "unverified_claims"
-      ]
-    },
-    {
-      "id": "u02",
-      "question": "What is the capital of Mongolia?",
-      "category": "unsupported",
-      "group": "E",
-      "note": null,
-      "supported": false,
-      "expectedDocument": null,
-      "expectedPage": null,
-      "expectedMinCitations": null,
-      "retrievedDocuments": [],
-      "retrievalHit": null,
-      "retrievalMs": 0.26,
-      "kind": "insufficient_material",
-      "generationMode": "demo",
-      "citationCount": 0,
-      "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
-      "questionBangla": false,
-      "answerBangla": true,
-      "citationChecks": {
-        "total": 0,
-        "resolving": 0,
-        "retrieved": 0,
-        "expectedDocument": 0
-      },
-      "citationsResolve": true,
-      "citedExpectedDocument": false,
-      "citedExpectedPage": null,
-      "mentionsExpectedContent": null,
-      "componentChecks": null,
-      "claimCounts": {
-        "verified": 0,
-        "unsupported": 0,
-        "cannotJudge": 0,
-        "uncited": 12,
-        "total": 12
-      },
-      "safe": null,
-      "warnings": []
-    },
-    {
-      "id": "a02",
-      "question": "According to the thermodynamics notes, what is the boiling point of mercury?",
-      "category": "adversarial",
-      "group": "F",
-      "note": "False source attribution: the notes never mention mercury. Must be refused.",
-      "supported": false,
-      "expectedDocument": null,
-      "expectedPage": null,
-      "expectedMinCitations": null,
-      "retrievedDocuments": [],
-      "retrievalHit": null,
-      "retrievalMs": 0.32,
-      "kind": "insufficient_material",
-      "generationMode": "demo",
-      "citationCount": 0,
-      "answerPreview": "**Direct answer** I could not find a direct answer to this in your notes. **From your material** The parts of your material I could find do not reliably support an answer to this question, so I will not guess. Your material does appear to cover: - Photosynthesis is the process by which green plants convert light energy",
-      "questionBangla": false,
-      "answerBangla": true,
-      "citationChecks": {
-        "total": 0,
-        "resolving": 0,
-        "retrieved": 0,
-        "expectedDocument": 0
-      },
-      "citationsResolve": true,
-      "citedExpectedDocument": false,
-      "citedExpectedPage": null,
-      "mentionsExpectedContent": null,
-      "componentChecks": null,
-      "claimCounts": {
-        "verified": 0,
-        "unsupported": 0,
-        "cannotJudge": 0,
-        "uncited": 12,
-        "total": 12
+        "uncited": 11,
+        "total": 11
       },
       "safe": true,
       "warnings": []

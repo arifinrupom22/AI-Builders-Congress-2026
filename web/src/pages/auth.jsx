@@ -14,6 +14,7 @@ import { BrandLogo } from '../components/BrandLogo.jsx';
 import { Alert, Button, Field } from '../components/ui.jsx';
 import { navigate } from '../lib/router.jsx';
 import { bilingual } from '../lib/i18n.js';
+import { playSwipeSound } from '../lib/sound.js';
 import { firebaseErrorText } from '../lib/firebaseMessages.js';
 // `firebase.js` is already in the startup bundle (the session and the app shell
 // both need it), so importing the reset call directly is what actually works:
@@ -159,7 +160,7 @@ function VerificationActions({ email, password, tone = 'warning', title, body, s
   );
 }
 
-function LoginForm({ next, verified = false }) {
+function LoginForm({ next, verified = false, onSwitch }) {
   const { t, signIn } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -244,14 +245,19 @@ function LoginForm({ next, verified = false }) {
         <a href="#/reset">{t('auth.forgot')}</a>
         <span>
           {t('auth.noAccount')}{' '}
-          <a href={`#/signup${next ? `?next=${encodeURIComponent(next)}` : ''}`}>{t('welcome.ctaSignup')}</a>
+          <a
+            href={`#/signup${next ? `?next=${encodeURIComponent(next)}` : ''}`}
+            onClick={() => onSwitch?.('signup')}
+          >
+            {t('welcome.ctaSignup')}
+          </a>
         </span>
       </div>
     </form>
   );
 }
 
-function SignupForm({ next }) {
+function SignupForm({ next, onSwitch }) {
   const { t, registerAccount, config } = useApp();
   const invitationOnly = config?.auth?.invitationOnly !== false;
   const [displayName, setDisplayName] = useState('');
@@ -327,7 +333,9 @@ function SignupForm({ next }) {
       <AuthError error={error} title={t('auth.signupFailed')} />
       {error?.code === 'auth/email-already-in-use' ? (
         <p className="auth__links">
-          <a href="#/login">{t('auth.alreadyRegistered')}</a>
+          <a href="#/login" onClick={() => onSwitch?.('login')}>
+            {t('auth.alreadyRegistered')}
+          </a>
         </p>
       ) : null}
 
@@ -415,7 +423,12 @@ function SignupForm({ next }) {
       <div className="auth__links">
         <span>
           {t('auth.haveAccount')}{' '}
-          <a href={`#/login${next ? `?next=${encodeURIComponent(next)}` : ''}`}>{t('auth.signIn')}</a>
+          <a
+            href={`#/login${next ? `?next=${encodeURIComponent(next)}` : ''}`}
+            onClick={() => onSwitch?.('login')}
+          >
+            {t('auth.signIn')}
+          </a>
         </span>
       </div>
     </form>
@@ -510,6 +523,7 @@ export default function AuthPage({ route }) {
   // Firebase sends the browser back here after the verification link is used.
   const verified = verificationNotice(route?.params) === 'verified';
   const [announce, setAnnounce] = useState('');
+  const splitView = view === 'login' || view === 'signup';
 
   // Route changes should be announced and the page title kept in sync.
   useEffect(() => {
@@ -518,33 +532,91 @@ export default function AuthPage({ route }) {
     setAnnounce(title);
   }, [view, t]);
 
+  function handleSwitch(target) {
+    if (target !== view) playSwipeSound(target === 'signup' ? 'left' : 'right');
+  }
+
+  if (!splitView) {
+    return (
+      <PublicChrome>
+        <div className="auth">
+          <div className="auth__panel">
+            <div className="auth__brand">
+              <BrandLogo size={46} />
+              <div>
+                <h1>{t('reset.title')}</h1>
+                <p>{t('reset.lead')}</p>
+              </div>
+            </div>
+
+            <p className="visually-hidden" role="status" aria-live="polite">
+              {announce}
+            </p>
+
+            <ResetForm />
+
+            <p className="auth__note muted-xs">
+              <Icon name="shield" size={14} /> {t('auth.sessionNote')}
+            </p>
+          </div>
+        </div>
+      </PublicChrome>
+    );
+  }
+
+  const showcaseTitle = view === 'signup' ? t('auth.signupTitle') : t('auth.loginTitle');
+  const paneTitle = view === 'signup' ? t('welcome.ctaSignup') : t('auth.signIn');
+  const paneLead = view === 'signup' ? t('auth.signupLead') : t('auth.loginLead');
+  const showcasePoints =
+    view === 'signup'
+      ? [t('welcome.f3t'), t('welcome.f4t')]
+      : [t('welcome.f1t'), t('welcome.f2t')];
+
   return (
     <PublicChrome>
-      <div className="auth">
-        <div className="auth__panel">
-          <div className="auth__brand">
-            <BrandLogo size={46} />
-            <div>
-              <h1>
-                {view === 'signup' ? t('auth.signupTitle') : view === 'reset' ? t('reset.title') : t('auth.loginTitle')}
-              </h1>
-              <p>
-                {view === 'signup' ? t('auth.signupLead') : view === 'reset' ? t('reset.lead') : t('auth.loginLead')}
-              </p>
+      <div className="auth auth--split">
+        <div className={`auth-card auth-card--${view}`} data-auth-view={view}>
+          <aside className="auth-showcase" aria-hidden="true">
+            <div className="auth-showcase__inner">
+              <div className="auth-showcase__copy" key={view}>
+                <p className="auth-showcase__kicker">{t('shell.brandSub')}</p>
+                <p className="auth-showcase__title">{showcaseTitle}</p>
+              </div>
+              <ul className="auth-showcase__points">
+                {showcasePoints.map((point) => (
+                  <li key={point}>
+                    <Icon name="check" size={14} />
+                    <span>{point}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
-          </div>
+          </aside>
 
-          <p className="visually-hidden" role="status" aria-live="polite">
-            {announce}
-          </p>
+          <section className={`auth-pane auth-pane--${view}`} key={view}>
+            <div className="auth-pane__brand">
+              <BrandLogo size={32} />
+              <span>
+                LearnSphere <strong>AI</strong>
+              </span>
+            </div>
+            <h1>{paneTitle}</h1>
+            <p className="auth-pane__lead">{paneLead}</p>
 
-          {view === 'login' ? <LoginForm next={next} verified={verified} /> : null}
-          {view === 'signup' ? <SignupForm next={next} /> : null}
-          {view === 'reset' ? <ResetForm /> : null}
+            <p className="visually-hidden" role="status" aria-live="polite">
+              {announce}
+            </p>
 
-          <p className="auth__note muted-xs">
-            <Icon name="shield" size={14} /> {t('auth.sessionNote')}
-          </p>
+            {view === 'login' ? (
+              <LoginForm next={next} verified={verified} onSwitch={handleSwitch} />
+            ) : (
+              <SignupForm next={next} onSwitch={handleSwitch} />
+            )}
+
+            <p className="auth__note muted-xs">
+              <Icon name="shield" size={14} /> {t('auth.sessionNote')}
+            </p>
+          </section>
         </div>
       </div>
     </PublicChrome>

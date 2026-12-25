@@ -87,14 +87,16 @@ export function authRouter({ config, authService }) {
   }
 
   router.get('/session', (req, res) => {
+    const authenticated = Boolean(req.auth?.authenticated);
     res.json({
       user: req.auth?.user ?? null,
-      authenticated: Boolean(req.auth?.authenticated),
+      authenticated,
       mode: config.auth.mode,
       // Local mode is a single-user demo: the profile header scopes data but
-      // does not protect it. The UI repeats this warning.
+      // does not protect it. A verified Firebase session is an account, so the
+      // local-profile warning does not apply to it.
       limitations:
-        config.auth.mode === 'local'
+        config.auth.mode === 'local' && !authenticated
           ? ['This deployment uses study profiles, not accounts. Anyone who can reach the API can use any profile id.']
           : [],
     });
